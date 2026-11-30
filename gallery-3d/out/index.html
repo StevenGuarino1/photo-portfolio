@@ -14243,8 +14243,9 @@
   } else {
     // On its own, the lobby's window shows a sketch of the site instead.
     siteSketch().then((snap) => SITE.paint(snap));
-    // You start out on the lighthouse gallery, at the railing in the storm.
-    goTo("lighthouse", "gallery");
+    // You start in the lobby at its entrance end, facing down the hall to the
+    // main doors outside (Steven, 2026-11-30; it used to start on the
+    // lighthouse gallery).
     syncMenu();
     renderer.setAnimationLoop(frame);
   }

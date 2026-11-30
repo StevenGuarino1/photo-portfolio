@@ -163,12 +163,71 @@
       far.rotation.y = Math.PI;
       R.add(far);
       walls.push([-W, LEN, W, LEN]);
+      // The main way outside (2026-11-30): tall double doors in the middle of
+      // the far wall, straight ahead as you come in. Closed for now; the outside
+      // isn't built yet. Daylight leaks round them so they read from the far end.
+      {
+        const DW = 3.2;  // opening width
+        const DH = 3.9;  // opening height
+        const zf = LEN - 0.02;
+        const day = 0xdfe9f2;
+        const leakMat = new THREE.MeshBasicMaterial({ color: day, toneMapped: false, fog: false });
+        // The light behind: a pale panel the doors sit in front of, so the gaps glow.
+        const behind = new THREE.Mesh(new THREE.PlaneGeometry(DW, DH), leakMat);
+        behind.position.set(0, DH / 2, zf);
+        behind.rotation.y = Math.PI;
+        R.add(behind);
+        // Two leaves, a hair apart, short of the floor.
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x1b1814, roughness: 0.75, metalness: 0.15 });
+        const gap = 0.012;
+        const lw = DW / 2 - gap - 0.02;
+        for (const s of [-1, 1]) {
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw, DH - 0.06, 0.06), leafMat);
+          leaf.position.set(s * (gap + lw / 2), (DH - 0.06) / 2 + 0.035, zf - 0.04);
+          R.add(leaf);
+          // A long bar handle on each, near the meeting edge.
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.35, metalness: 0.8 }));
+          bar.position.set(s * (gap + 0.16), 1.15, zf - 0.11);
+          R.add(bar);
+          for (const dy of [-0.5, 0.5]) {
+            const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), bar.material);
+            peg.rotation.x = Math.PI / 2;
+            peg.position.set(s * (gap + 0.16), 1.15 + dy, zf - 0.075);
+            R.add(peg);
+          }
+        }
+        // A deep surround, so it's the one doorway in the hall that looks like a way out.
+        const surMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
+        const T = 0.22;
+        const D = 0.18;
+        const sur = (w, h, x, y) => {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, D), surMat);
+          b.position.set(x, y, LEN - D / 2);
+          R.add(b);
+        };
+        sur(DW + 2 * T, T, 0, DH + T / 2);
+        sur(T, DH, -DW / 2 - T / 2, DH / 2);
+        sur(T, DH, DW / 2 + T / 2, DH / 2);
+        // Daylight spilling across the floor in front.
+        const spill = new THREE.Mesh(new THREE.PlaneGeometry(DW * 1.6, 3.2), new THREE.MeshBasicMaterial({
+          map: glowTex, color: day, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+        }));
+        spill.rotation.x = -Math.PI / 2;
+        spill.position.set(0, 0.012, LEN - 1.2);
+        R.add(spill);
+        const plate = labelMesh(["Outside"], "minimal", 1.5);
+        plate.position.set(0, DH + T + 0.36, LEN - 0.03);
+        plate.rotation.y = Math.PI;
+        R.add(plate);
+      }
       const near = wallFaces(W * 2, H, wallMat, null, null);
       near.position.set(0, 0, Z0);
       R.add(near);
       walls.push([-W, Z0, W, Z0]);
       // The way in: a window onto the portfolio site (see 95-site.js).
       SITE.attach(R, Z0);
+      // Beside it, the dashboard screen (see 96-dash.js).
+      DASH.attach(R, Z0);
 
       const leaks = [];
       const lobbyTone = new THREE.Color(0x171717);

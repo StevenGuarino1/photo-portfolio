@@ -36,6 +36,8 @@
     let W = 2.6;
     let H = 1.625;
     let CY = 1.7;
+    let X = 0;       // the window's centre across the wall (it shares the wall with the dashboard screen)
+    let aspectNow = 1.6;
 
     // The window: a dark frame on the wall and the picture of the site in
     // it, drawn as it is (unlit, untouched by fog or tone mapping).
@@ -52,19 +54,32 @@
       });
       layout(innerWidth / innerHeight);
     }
+    // The window and the dashboard screen (96-dash.js) share the entrance
+    // wall as a pair (Steven, 2026-11-30): centred together, the same height,
+    // each as big as the wall allows at its own shape.
+    const MARGIN = 0.35; // from each side wall
+    const GAP = 0.45;    // between the two frames
+    const MAXH = 2.6;
+    const t = 0.09;      // frame bar
     function layout(aspect) {
-      W = Math.min(2.6, 3.1 * aspect);
-      H = W / aspect;
-      CY = Math.max(1.7, H / 2 + 0.35);
+      aspectNow = aspect;
+      const ad = DASH.aspect;
+      const avail = LOBBY.half * 2 - MARGIN * 2 - GAP - t * 4;
+      H = Math.min(MAXH, avail / (aspect + ad));
+      W = H * aspect;
+      const Wd = H * ad;
+      const total = W + Wd + GAP + t * 4;
+      X = -total / 2 + t + W / 2;
+      CY = Math.max(1.75, H / 2 + 0.5);
+      DASH.place(H, X + W / 2 + t + GAP + t + Wd / 2, CY);
       if (!plane) return;
       plane.scale.set(W, H, 1);
-      plane.position.set(0, CY, Z0 + 0.06);
-      const t = 0.09;
+      plane.position.set(X, CY, Z0 + 0.06);
       const set = (b, w, h, x, y) => { b.scale.set(w, h, 0.12); b.position.set(x, y, Z0 + 0.05); };
-      set(bars[0], W + 2 * t, t, 0, CY + H / 2 + t / 2);
-      set(bars[1], W + 2 * t, t, 0, CY - H / 2 - t / 2);
-      set(bars[2], t, H, -W / 2 - t / 2, CY);
-      set(bars[3], t, H, W / 2 + t / 2, CY);
+      set(bars[0], W + 2 * t, t, X, CY + H / 2 + t / 2);
+      set(bars[1], W + 2 * t, t, X, CY - H / 2 - t / 2);
+      set(bars[2], t, H, X - W / 2 - t / 2, CY);
+      set(bars[3], t, H, X + W / 2 + t / 2, CY);
     }
     const load = (src) => new Promise((res) => {
       const im = new Image();
@@ -152,9 +167,9 @@
     // Where the camera has to be for the window to fill the screen.
     function fillPose() {
       const d = H / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      return { x: 0, z: Z0 + 0.06 + d, y: CY - EYE, yaw: 0, pitch: 0 };
+      return { x: X, z: Z0 + 0.06 + d, y: CY - EYE, yaw: 0, pitch: 0 };
     }
-    return { attach, paint, fillPose, get Z0() { return Z0; } };
+    return { attach, paint, fillPose, relayout: () => layout(aspectNow), get Z0() { return Z0; }, get X() { return X; } };
   })();
 
   // Opened on its own (not from the site), the lobby's window still shows
@@ -252,7 +267,7 @@
       // Back to the resolution the device can keep up with (see enter).
       renderer.setPixelRatio(pixelRatio());
       hush(2400);
-      await tween({ x: 0, z: SITE.Z0 + 5.2, y: 0, yaw: 0, pitch: -0.02 }, 1900);
+      await tween({ x: SITE.X, z: SITE.Z0 + 5.2, y: 0, yaw: 0, pitch: -0.02 }, 1900);
       roomsOnHold = false;
       state = "walking";
       running = true;
@@ -285,7 +300,7 @@
       if (!audio) startAudio();
       if (e.code === "KeyE" && state === "walking" && here === regions.lobby) {
         // Near the window and looking at it.
-        const dx = 0 - me.x;
+        const dx = SITE.X - me.x;
         const dz = SITE.Z0 - me.z;
         const d = Math.hypot(dx, dz);
         const facing = (-Math.sin(me.yaw) * dx - Math.cos(me.yaw) * dz) / d;

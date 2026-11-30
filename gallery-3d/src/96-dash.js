@@ -1,67 +1,84 @@
   // ---------- The dashboard screen ----------
-  // A second screen on the lobby's entrance wall, to the right of the site's
-  // window: Steven's "Overnight desk" dashboard. Only the public-safe tabs
-  // (AI news and Earth) are shown, as pictures taken by dash_snap.py, and it
+  // A second screen on the lobby's entrance wall, beside the site's window:
+  // Steven's "Overnight desk" dashboard. Only the public-safe tabs (AI news
+  // and Earth) are shown, as pictures taken by dash_snap.py, and it
   // crossfades between them. Nothing on it links to the real dashboard.
+  // Where it goes and how big is worked out with the site's window, as a
+  // pair (see layout in 95-site.js), which calls place().
   const DASH = (() => {
     const PICS = ["dash/ai.jpg", "dash/earth.jpg"];
     const HOLD = 12000; // ms on each picture
     const FADE = 1600;
-    const X = 2.55;     // centre, metres right of the site window (which never gets wider than 2.6)
-    const CY = 1.75;
-    const WIDTH = 1.9;
     const loader = new THREE.TextureLoader();
+    let aspect = 1582 / 904; // the pictures' shape; corrected once one loads
+    let spot = null;         // { h, x, cy } from the shared layout
+    let z0 = -1;
     let screens = [];
+    let back = null;
+    let bars = null;
+    let label = null;
     let shown = 0;
     let since = 0;
 
-    function attach(R, z0) {
-      const group = new THREE.Group();
-      R.add(group);
-      // A thin dark bezel like the site window's, and a matte back so the wall
-      // never shows through while a picture is loading.
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x050505 }));
-      back.position.z = z0 + 0.055;
-      group.add(back);
-      const bars = [0, 1, 2, 3].map(() => {
+    function apply() {
+      if (!spot || !back) return;
+      const { h, x, cy } = spot;
+      const w = h * aspect;
+      const t = 0.09;
+      back.scale.set(w, h, 1);
+      back.position.set(x, cy, z0 + 0.055);
+      const set = (b, bw, bh, bx, by) => { b.scale.set(bw, bh, 0.12); b.position.set(bx, by, z0 + 0.05); };
+      set(bars[0], w + 2 * t, t, x, cy + h / 2 + t / 2);
+      set(bars[1], w + 2 * t, t, x, cy - h / 2 - t / 2);
+      set(bars[2], t, h, x - w / 2 - t / 2, cy);
+      set(bars[3], t, h, x + w / 2 + t / 2, cy);
+      for (const s of screens) { s.scale.set(w, h, 1); s.position.set(x, cy, s.position.z); }
+      label.position.set(x, cy - h / 2 - 0.3, z0 + 0.06);
+    }
+
+    function place(h, x, cy) {
+      spot = { h, x, cy };
+      apply();
+    }
+
+    function attach(R, wallZ) {
+      z0 = wallZ;
+      // A matte back so the wall never shows through while a picture loads,
+      // and a dark bezel like the site window's.
+      back = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+      back.userData.keep = true;
+      R.add(back);
+      bars = [0, 1, 2, 3].map(() => {
         const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 0.9 }));
-        group.add(b);
+        b.userData.keep = true;
+        R.add(b);
         return b;
       });
-      const place = (aspect) => {
-        const w = WIDTH;
-        const h = w / aspect;
-        back.scale.set(w, h, 1);
-        back.position.set(X, CY, z0 + 0.055);
-        const t = 0.06;
-        const set = (b, bw, bh, x, y) => { b.scale.set(bw, bh, 0.1); b.position.set(x, y, z0 + 0.05); };
-        set(bars[0], w + 2 * t, t, X, CY + h / 2 + t / 2);
-        set(bars[1], w + 2 * t, t, X, CY - h / 2 - t / 2);
-        set(bars[2], t, h, X - w / 2 - t / 2, CY);
-        set(bars[3], t, h, X + w / 2 + t / 2, CY);
-        for (const s of screens) { s.scale.set(w, h, 1); s.position.set(X, CY, s.position.z); }
-        label.position.set(X, CY - h / 2 - 0.22, z0 + 0.06);
-      };
       // The name under it, in the lobby's plain plate style.
-      const label = labelMesh(["Overnight desk"], "minimal", 0.9);
-      group.add(label);
+      label = labelMesh(["Overnight desk"], "minimal", 0.9);
+      label.userData.keep = true;
+      R.add(label);
       screens = PICS.map((src, i) => {
         const mat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false, transparent: true, opacity: i === 0 ? 1 : 0 });
         const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+        m.userData.keep = true;
         m.position.z = z0 + 0.06 + i * 0.001;
         m.visible = false;
-        group.add(m);
+        R.add(m);
         loader.load(src, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 8;
           mat.map = tex;
           mat.needsUpdate = true;
           m.visible = true;
-          if (i === 0) place(tex.image.width / tex.image.height);
+          if (i === 0) {
+            aspect = tex.image.width / tex.image.height;
+            SITE.relayout(); // the pair's sizes depend on this shape
+          }
         });
         return m;
       });
-      place(16 / 9);
+      apply();
     }
 
     // Crossfade: the next picture fades in over the current one.
@@ -79,5 +96,5 @@
       if (k === 1) { shown = next; since = now; }
     })(0);
 
-    return { attach };
+    return { attach, place, get aspect() { return aspect; } };
   })();

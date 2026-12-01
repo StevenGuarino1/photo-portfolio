@@ -1364,7 +1364,7 @@
     running = true;
     startAudio();
     if (!TOUCH) capture();
-    toast(regions.lobby.def.name);
+    toast(here.def.name, here.def.hint ?? "");
   });
 
   $("homeBtn").addEventListener("click", () => goTo("lobby"));

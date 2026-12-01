@@ -556,7 +556,7 @@
   const clamp = THREE.MathUtils.clamp;
   const smooth = THREE.MathUtils.smoothstep;
   const lerp = THREE.MathUtils.lerp;
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 3000);
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 4200);
   camera.rotation.order = "YXZ";
   // On a tall phone screen, widen the view so you don't feel boxed in. A
   // room can narrow it, looking through a sight (`zoom` in its api).
@@ -1417,6 +1417,7 @@
       steer: clamp((held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x, -1, 1),
       pedal: clamp((held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y, -1, 1),
       brake: held.has("brake"),
+      boost: held.has("run"),
       analog: stickVec.x !== 0 || stickVec.y !== 0,
     };
   }
@@ -8956,7 +8957,7 @@
       const SEG = fine ? 32 : R.Q.density >= 0.6 ? 24 : 16;
       const SUN = new THREE.Vector3(-0.5, 0.3, 0.81).normalize();
 
-      R.scene.fog = new THREE.Fog(0xcfc3ad, 240, 2900);
+      R.scene.fog = new THREE.Fog(0xcfc3ad, 260, 3700);
       R.add(new THREE.HemisphereLight(0xb8cde6, 0x5d5a3c, 0.95));
       const sun = new THREE.DirectionalLight(0xffd6a6, 2.4);
       R.shadows(sun, 42, 300);
@@ -9080,16 +9081,23 @@
       // near squares cover it, it's sunk out of the way underneath them.
       // Worked out a few rows a frame (at truck speed you cross a square every
       // second and a half; all at once it would stutter), then swapped in.
-      const FAR = { size: 5600, seg: fine ? 120 : 84 };
+      // Its points sit on one fixed grid over the whole world, so when it's
+      // rebuilt round a new square every peak is drawn through the same
+      // points as before and stays exactly where it was. (Centred on each
+      // square instead, the grid slid a little every time and the mountains
+      // visibly reshaped as you drove, Steven 2026-11-30.) 7.6 km across, so
+      // its edge is deep in the haze.
+      const FAR = { size: 7600, seg: fine ? 152 : 104 };
       let farMesh = null;
       let farJob = null;
       function farStart(cx, cz) {
         const n = FAR.seg + 1;
         const step = FAR.size / FAR.seg;
+        const snap = (v) => Math.floor(v / step) * step;
         farJob = {
           cx, cz, n, step, j: 0,
-          ox: (cx + 0.5) * CH - FAR.size / 2,
-          oz: (cz + 0.5) * CH - FAR.size / 2,
+          ox: snap((cx + 0.5) * CH - FAR.size / 2),
+          oz: snap((cz + 0.5) * CH - FAR.size / 2),
           inner: (RAD + 0.5) * CH - step - 4,
           pos: new Float32Array(n * n * 3),
           col: new Float32Array(n * n * 3),
@@ -9491,7 +9499,7 @@
         if (!nearTruck) return;
         truck.enter();
         hint.hidden = true;
-        toast("Race truck", TOUCH ? "Stick up to go, down to brake, sideways to steer · tap to change view" : "W go · S brake / reverse · A D steer · Space brake · V view · F get out");
+        toast("Race truck", TOUCH ? "Stick up to go, down to brake, sideways to steer · hold Boost for rockets · tap to change view" : "W go · S brake / reverse · A D steer · Shift rockets · V view · F get out");
       }
       truck.onExit = (spot) => {
         const w = R.toWorld(spot.x, spot.z);
@@ -9565,7 +9573,7 @@
           } else {
             actionShown = null;
             // Gone back to the lobby (H) from the driver's seat: it stays parked.
-            if (truck.st.driving) Object.assign(truck.st, { driving: false, exiting: false, v: 0, w: 0, throttle: 0 });
+            if (truck.st.driving) Object.assign(truck.st, { driving: false, exiting: false, v: 0, w: 0, throttle: 0, burning: false, burn: 0, pods: 0 });
           }
           if (t > wind.next) {
             wind.start = t;
@@ -9656,8 +9664,25 @@
   //   fades and gravel and grass drag at it.
   // - It bumps off the building and trees, and scrapes along the guardrails
   //   on the outside of the bends instead of going through them.
+  //
+  // Rockets (Steven, 2026-11-30: "if you press shift rockets come out of
+  // the side and it speeds up significantly"). Not part of the real class,
+  // obviously. Hold Shift (or the Boost button on a phone): two pods slide
+  // out of the bodywork behind the cab and light, 48 kN between them (about
+  // 9 m/s² more on 5.3 t), past the limiter up to 250 km/h, tapering off
+  // over the last 10 km/h. A tank lasts 5 s and refills in 10 when you
+  // let go. Measured: 160 to 200 km/h in 1.6 s; boosting over and over
+  // for 7 km hands off, it never left the tarmac. Above 160 the fins on the pods press it down (grip rising to
+  // 1.6×, like a wing's downforce, which grows with speed), so the tightest
+  // bends, ~400 m, can still just be held at 250: v²/r = 69.4² / 400 =
+  // 12 m/s² against 7.5 × 1.6. Push harder and it scrubs speed or rides the
+  // guardrail, as before.
 
   const TRUCK = {
+    THRUST: 48000, // N, both rockets
+    BOOST_TOP: 250 / 3.6,
+    BURN: 5, // seconds a full tank lasts
+    REFILL: 10, // seconds to refill it
     M: 5300, // kg
     P: 820e3, // W
     VMAX: 160 / 3.6, // the limiter, m/s
@@ -9827,11 +9852,51 @@
       }
     }
 
+    // The rocket pods: tucked inside the bodywork behind the cab, sliding
+    // out of the sides on struts when you boost.
+    const podMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.4, metalness: 0.6 });
+    const nozzleMat = new THREE.MeshStandardMaterial({ color: 0x8d9094, roughness: 0.3, metalness: 0.7, side: THREE.DoubleSide });
+    const flameGeo = new THREE.ConeGeometry(0.15, 1, 12, 1, true).translate(0, 0.5, 0).rotateX(-Math.PI / 2);
+    const fireMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+    const pods = [-1, 1].map((s) => {
+      const g = new THREE.Group();
+      const casing = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 1.4, 14).rotateX(Math.PI / 2), podMat);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.35, 14).rotateX(Math.PI / 2).translate(0, 0, 0.875), paint);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.25, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.82), nozzleMat);
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.32, 0.42).translate(0, 0.27, -0.45), paint);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.5).translate(-s * 0.3, 0, 0.1), trim);
+      const flame = new THREE.Mesh(flameGeo, fireMat(0xff7a1e, 0.8));
+      const core = new THREE.Mesh(flameGeo, fireMat(0xfff0c8, 0.95));
+      flame.position.z = core.position.z = -0.94;
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffa050, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      glow.position.z = -1.05;
+      glow.scale.setScalar(1.6);
+      for (const m of [casing, nose, nozzle, fin, strut]) m.castShadow = true;
+      g.add(casing, nose, nozzle, fin, strut, flame, core, glow);
+      g.position.set(s * 0.95, 1.55, -0.35);
+      g.visible = false;
+      body.add(g);
+      return { s, g, flame, core, glow };
+    });
+    const rocketLight = new THREE.PointLight(0xff8a3a, 0, 24, 1.6);
+    rocketLight.position.set(0, 1.6, -2.4);
+    body.add(rocketLight);
+    // Smoke trailing from them, in the room (it stays where it was made).
+    let puffClock = 0;
+    const puffs = Array.from({ length: 72 }, () => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x8f8a82, transparent: true, opacity: 0, depthWrite: false }));
+      s.visible = false;
+      R.add(s);
+      return { s, age: 0, life: 1, vx: 0, vy: 0, vz: 0 };
+    });
+    let nextPuff = 0;
+
     // ---------- State ----------
     const st = {
       x: at.x, z: at.z, h: at.h, y: env.ground(at.x, at.z),
       v: 0, w: 0, steer: 0, assist: 1, k: 0,
       gear: 0, rpm: 700, cut: 0, throttle: 0, brake: 0, boost: 0, rev: 0,
+      fuel: 1, pods: 0, burn: 0, burning: false,
       lat: 0, lon: 0, roll: 0, rollV: 0, pitch: 0, pitchV: 0,
       gTilt: 0, gRoll: 0, grade: 0, surface: "concrete",
       shake: 0, scrape: 0, bump: 0,
@@ -9887,7 +9952,7 @@
       // The gearbox: up at 2,380 rpm with a short cut in drive, down below
       // 1,250.
       const sp = Math.abs(st.v);
-      st.rpm = Math.max(st.gear === 0 ? 900 + st.throttle * 500 : 700, (S.RPM_TOP * sp) / S.GEARS[st.gear]);
+      st.rpm = Math.min(2650, Math.max(st.gear === 0 ? 900 + st.throttle * 500 : 700, (S.RPM_TOP * sp) / S.GEARS[st.gear]));
       if (st.v >= 0 && st.cut <= 0 && st.rpm > 2380 && st.gear < S.GEARS.length - 1 && st.throttle > 0.2) {
         st.gear++;
         st.cut = 0.2;
@@ -9906,9 +9971,10 @@
         F = st.throttle * Math.min(S.TRACTION * (surf.grip / 7.5), power / Math.max(sp, 1)) * (1 - smooth(st.v, S.VMAX - 1.2, S.VMAX));
       }
       if (reverse) F = -reverse * 14000 * (1 - smooth(-st.v, 4, 5.5));
+      if (st.burning) F += S.THRUST * (1 - smooth(st.v, S.BOOST_TOP - 2.8, S.BOOST_TOP));
       const dir = Math.sign(st.v);
       let resist = S.KD * st.v * sp + surf.roll * S.M * G * dir;
-      if (!st.throttle && !reverse && sp > 1) resist += 0.25 * S.M * dir; // the exhaust brake
+      if (!st.throttle && !reverse && !st.burning && sp > 1) resist += 0.25 * S.M * dir; // the exhaust brake
       const slope = S.M * G * Math.sin(st.gTilt);
       const a = (F - resist - slope) / S.M;
       const before = st.v;
@@ -9934,7 +10000,9 @@
       }
       const s = Math.sign(st.steer) * Math.abs(st.steer) ** (input.analog ? 1.6 : 1.2);
       const vv = Math.max(sp, 0.5);
-      const kLim = Math.min(Math.tan(S.LOCK) / S.WB, surf.grip / (vv * vv));
+      // Above the limiter's speed the pods' fins add downforce (see top).
+      const grip = surf.grip * (1 + 0.6 * smooth(sp, S.VMAX, S.BOOST_TOP));
+      const kLim = Math.min(Math.tan(S.LOCK) / S.WB, grip / (vv * vv));
       let k = -s * kLim; // steering right turns the heading toward -x
       // The help on the road: follow the bend, and hands-off, line up.
       const o = env.across(st.x, st.z);
@@ -9961,7 +10029,7 @@
       st.h += st.w * dt;
       st.lat = st.v * st.w;
       // Pushing the tyres near their limit scrubs speed off.
-      const over = Math.abs(st.lat) - 0.85 * surf.grip;
+      const over = Math.abs(st.lat) - 0.85 * grip;
       if (over > 0) st.v -= Math.sign(st.v) * over * 0.6 * dt;
 
       const [fx, fz] = fwd();
@@ -10029,6 +10097,17 @@
     }
 
     function step(dt, input) {
+      // The rockets: pods out, then lit while there's fuel. Once the tank
+      // runs dry it needs a little back before they'll light again.
+      const can = st.burning ? st.fuel > 0 : st.fuel > 0.15;
+      const want = (input.boost || touchBoost) && can && !st.exiting;
+      st.pods += clamp((want ? 1 : 0) - st.pods, -dt * 3, dt * 5);
+      const burning = want && st.pods > 0.85;
+      if (burning && !st.burning) st.events.push("ignite");
+      st.burning = burning;
+      if (burning) st.fuel = Math.max(0, st.fuel - dt / S.BURN);
+      else if (!want) st.fuel = Math.min(1, st.fuel + dt / S.REFILL);
+      st.burn += ((burning ? 1 : 0) - st.burn) * Math.min(1, dt * (burning ? 12 : 6));
       // Small steps, so a slow frame can't carry it through a tree.
       const n = Math.max(1, Math.ceil(dt / (1 / 90)));
       for (let i = 0; i < n; i++) physics(dt / n, input);
@@ -10057,10 +10136,10 @@
         st.lookPitch *= Math.exp(-dt * 2);
       }
       const sp = Math.abs(st.v);
-      const shake = st.shake * (0.5 + sp / 44);
+      const shake = st.shake * (0.5 + sp / 44) + st.burn * 0.5;
       const jx = (Math.random() - 0.5) * shake * 0.06;
       const jy = (Math.random() - 0.5) * shake * 0.05;
-      cam.fov = 1 + 0.17 * smooth(sp, 8, 44);
+      cam.fov = 1 + 0.17 * smooth(sp, 8, 44) + 0.13 * smooth(sp, 44, 69) + 0.05 * st.burn;
       if (st.view === 1) {
         // From the driver's seat: left side of the cab, 2.7 m up.
         const [fx, fz] = fwd();
@@ -10104,6 +10183,50 @@
       cam.roll = -st.lat * 0.003;
     }
 
+    // The pods sliding out, the flames flickering, smoke streaming back.
+    function rockets(dt) {
+      const lit = st.burn > 0.02;
+      for (const p of pods) {
+        p.g.visible = st.pods > 0.01;
+        p.g.position.x = p.s * (0.95 + 0.6 * st.pods);
+        const f = st.burn * (0.8 + Math.random() * 0.4);
+        p.flame.scale.set(1 + 0.3 * st.burn, 1 + 0.3 * st.burn, 0.01 + f * 2.8);
+        p.core.scale.set(0.55, 0.55, 0.01 + f * 1.4);
+        p.flame.visible = p.core.visible = p.glow.visible = lit;
+        p.glow.material.opacity = st.burn;
+      }
+      rocketLight.intensity = lit ? st.burn * 55 * (0.85 + Math.random() * 0.3) : 0;
+      puffClock += dt;
+      if (st.burning && puffClock > 1 / 30) {
+        puffClock = 0;
+        const [fx, fz] = fwd();
+        const [lx, lz] = left();
+        for (const s of [-1, 1]) {
+          const P = puffs[nextPuff];
+          nextPuff = (nextPuff + 1) % puffs.length;
+          const side = s * 1.55;
+          P.s.position.set(st.x + lx * side - fx * 1.4, st.y + 1.55, st.z + lz * side - fz * 1.4);
+          P.vx = fx * st.v * 0.25 + (Math.random() - 0.5) * 2;
+          P.vz = fz * st.v * 0.25 + (Math.random() - 0.5) * 2;
+          P.vy = 0.6 + Math.random();
+          P.age = 0;
+          P.life = 0.9 + Math.random() * 0.6;
+          P.s.visible = true;
+        }
+      }
+      for (const P of puffs) {
+        if (!P.s.visible) continue;
+        P.age += dt;
+        if (P.age >= P.life) { P.s.visible = false; continue; }
+        const k = P.age / P.life;
+        P.s.position.x += P.vx * dt;
+        P.s.position.y += P.vy * dt;
+        P.s.position.z += P.vz * dt;
+        P.s.scale.setScalar(0.8 + k * 4.5);
+        P.s.material.opacity = 0.4 * (1 - k) * Math.min(1, P.age * 8);
+      }
+    }
+
     // ---------- Showing it ----------
     // Body roll and pitch on springs: leaning out of the bends, squatting as
     // it pulls away, diving under braking. Stiff, as race trucks are.
@@ -10122,6 +10245,7 @@
           if (w.front) w.pivot.rotation.y = lock;
         }
         steeringWheel.rotation.z = -st.steer * 2.4;
+        rockets(dt);
       }
       root.position.set(st.x, st.y, st.z);
       root.rotation.y = st.h;
@@ -10134,17 +10258,40 @@
     // The speedometer, bottom centre while you drive.
     const hud = document.createElement("div");
     hud.style.cssText = "position:fixed;left:50%;bottom:calc(40px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:9;display:none;padding:8px 18px 9px;border-radius:14px;background:rgba(14,14,16,.5);color:#f4f1ea;font:600 30px/1 Poppins,system-ui,sans-serif;text-align:center;pointer-events:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font-variant-numeric:tabular-nums";
+    hud.innerHTML = `<span></span><span style="font-size:12px;font-weight:500;opacity:.7;margin-left:6px"></span><div style="margin:7px auto 0;width:110px;height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden"><div style="height:100%;width:100%;background:#ff8a3a;border-radius:2px"></div></div>`;
+    const [hudKmh, hudGear] = hud.querySelectorAll("span");
+    const hudFuel = hud.querySelector("div > div");
     document.body.appendChild(hud);
+    // On a touch screen, a button to hold for the rockets.
+    let touchBoost = false;
+    const boostBtn = document.createElement("button");
+    boostBtn.textContent = "Boost";
+    boostBtn.style.cssText = "position:fixed;right:calc(22px + env(safe-area-inset-right,0px));bottom:calc(46px + env(safe-area-inset-bottom,0px));z-index:9;display:none;width:84px;height:84px;border-radius:50%;border:0;background:rgba(214,84,28,.78);color:#fff;font:700 15px Poppins,system-ui,sans-serif;letter-spacing:.04em;touch-action:none;-webkit-user-select:none;user-select:none";
+    boostBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); touchBoost = true; boostBtn.setPointerCapture(e.pointerId); boostBtn.style.background = "rgba(255,130,40,.95)"; });
+    const release = () => { touchBoost = false; boostBtn.style.background = "rgba(214,84,28,.78)"; };
+    for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) boostBtn.addEventListener(ev, release);
+    boostBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+    document.body.appendChild(boostBtn);
     let hudText = "";
+    let fuelShown = -1;
     function gauge(show) {
       hud.style.display = show ? "block" : "none";
-      if (!show) return;
+      boostBtn.style.display = show && TOUCH ? "block" : "none";
+      if (!show) { release(); return; }
       const kmh = Math.round(Math.abs(st.v) * 3.6);
       const g = st.v < -0.3 ? "R" : st.v < 0.3 && !st.throttle ? "N" : String(st.gear + 1);
       const text = `${kmh}|${g}`;
-      if (text === hudText) return;
-      hudText = text;
-      hud.innerHTML = `${kmh}<span style="font-size:12px;font-weight:500;opacity:.7;margin-left:6px">km/h · ${g}</span>`;
+      if (text !== hudText) {
+        hudText = text;
+        hudKmh.textContent = kmh;
+        hudGear.textContent = `km/h · ${g}`;
+      }
+      const fuel = Math.round(st.fuel * 100);
+      if (fuel !== fuelShown) {
+        fuelShown = fuel;
+        hudFuel.style.width = `${fuel}%`;
+        hudFuel.style.background = st.fuel > 0.15 ? "#ff8a3a" : "#8a8580";
+      }
     }
 
     // ---------- Getting in and out ----------
@@ -10175,6 +10322,8 @@
       st.v = 0;
       st.w = 0;
       st.throttle = 0;
+      st.burning = false;
+      st.burn = st.pods = 0;
       st.events.push("stop");
       screen.visible = true;
       // Out of the driver's door, facing the way the truck points.
@@ -10232,6 +10381,13 @@
     const grit = A.filter("bandpass", 420, 0.8);
     const gritAmp = A.gain(0);
     A.hiss().connect(grit).connect(gritAmp).connect(out);
+    // The rockets: a deep roar with a ragged crackle on top.
+    const roarLow = A.filter("lowpass", 520, 0.6);
+    const rocketAmp = A.gain(0);
+    A.hiss().connect(roarLow).connect(rocketAmp).connect(out);
+    const roarHigh = A.filter("bandpass", 1500, 0.6);
+    const crackleAmp = A.gain(0);
+    A.hiss().connect(roarHigh).connect(crackleAmp).connect(out);
     const rail = A.filter("bandpass", 2300, 1.8);
     const railAmp = A.gain(0);
     A.hiss().connect(rail).connect(railAmp).connect(out);
@@ -10271,12 +10427,15 @@
         const rough = st.surface === "concrete" ? 0 : st.surface === "gravel" ? 0.9 : 0.6;
         gritAmp.gain.setTargetAtTime(rough * 0.16 * smooth(sp, 0.5, 15) * (0.7 + Math.random() * 0.6), now, 0.03);
         railAmp.gain.setTargetAtTime(st.scrape * 0.12 * (0.6 + Math.random() * 0.8), now, 0.02);
+        rocketAmp.gain.setTargetAtTime(st.burn * 0.5 * (0.85 + Math.random() * 0.3), now, 0.03);
+        crackleAmp.gain.setTargetAtTime(st.burn * (Math.random() < 0.5 ? 0.04 : 0.13), now, 0.01);
         for (const e of st.events.splice(0)) {
           if (e === "shift") { burst(clunkAmp, 0.2, 0.18); burst(blowAmp, 0.03, 0.25); }
           else if (e === "down") burst(clunkAmp, 0.08, 0.12);
           else if (e === "air" || e === "stop") burst(airAmp, 0.07, 0.9);
           else if (e === "bump") burst(clunkAmp, 0.5 * st.bump + 0.15, 0.45);
           else if (e === "start") burst(clunkAmp, 0.25, 0.6);
+          else if (e === "ignite") { burst(clunkAmp, 0.55, 0.5); burst(blowAmp, 0.14, 0.5); }
         }
       },
     };

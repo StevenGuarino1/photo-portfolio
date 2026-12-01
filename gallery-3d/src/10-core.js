@@ -83,7 +83,7 @@
   const clamp = THREE.MathUtils.clamp;
   const smooth = THREE.MathUtils.smoothstep;
   const lerp = THREE.MathUtils.lerp;
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 3000);
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 4200);
   camera.rotation.order = "YXZ";
   // On a tall phone screen, widen the view so you don't feel boxed in. A
   // room can narrow it, looking through a sight (`zoom` in its api).
@@ -944,6 +944,7 @@
       steer: clamp((held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x, -1, 1),
       pedal: clamp((held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y, -1, 1),
       brake: held.has("brake"),
+      boost: held.has("run"),
       analog: stickVec.x !== 0 || stickVec.y !== 0,
     };
   }

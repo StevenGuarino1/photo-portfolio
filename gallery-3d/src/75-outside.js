@@ -184,7 +184,7 @@
       const SEG = fine ? 32 : R.Q.density >= 0.6 ? 24 : 16;
       const SUN = new THREE.Vector3(-0.5, 0.3, 0.81).normalize();
 
-      R.scene.fog = new THREE.Fog(0xcfc3ad, 240, 2900);
+      R.scene.fog = new THREE.Fog(0xcfc3ad, 260, 3700);
       R.add(new THREE.HemisphereLight(0xb8cde6, 0x5d5a3c, 0.95));
       const sun = new THREE.DirectionalLight(0xffd6a6, 2.4);
       R.shadows(sun, 42, 300);
@@ -308,16 +308,23 @@
       // near squares cover it, it's sunk out of the way underneath them.
       // Worked out a few rows a frame (at truck speed you cross a square every
       // second and a half; all at once it would stutter), then swapped in.
-      const FAR = { size: 5600, seg: fine ? 120 : 84 };
+      // Its points sit on one fixed grid over the whole world, so when it's
+      // rebuilt round a new square every peak is drawn through the same
+      // points as before and stays exactly where it was. (Centred on each
+      // square instead, the grid slid a little every time and the mountains
+      // visibly reshaped as you drove, Steven 2026-11-30.) 7.6 km across, so
+      // its edge is deep in the haze.
+      const FAR = { size: 7600, seg: fine ? 152 : 104 };
       let farMesh = null;
       let farJob = null;
       function farStart(cx, cz) {
         const n = FAR.seg + 1;
         const step = FAR.size / FAR.seg;
+        const snap = (v) => Math.floor(v / step) * step;
         farJob = {
           cx, cz, n, step, j: 0,
-          ox: (cx + 0.5) * CH - FAR.size / 2,
-          oz: (cz + 0.5) * CH - FAR.size / 2,
+          ox: snap((cx + 0.5) * CH - FAR.size / 2),
+          oz: snap((cz + 0.5) * CH - FAR.size / 2),
           inner: (RAD + 0.5) * CH - step - 4,
           pos: new Float32Array(n * n * 3),
           col: new Float32Array(n * n * 3),
@@ -719,7 +726,7 @@
         if (!nearTruck) return;
         truck.enter();
         hint.hidden = true;
-        toast("Race truck", TOUCH ? "Stick up to go, down to brake, sideways to steer · tap to change view" : "W go · S brake / reverse · A D steer · Space brake · V view · F get out");
+        toast("Race truck", TOUCH ? "Stick up to go, down to brake, sideways to steer · hold Boost for rockets · tap to change view" : "W go · S brake / reverse · A D steer · Shift rockets · V view · F get out");
       }
       truck.onExit = (spot) => {
         const w = R.toWorld(spot.x, spot.z);
@@ -793,7 +800,7 @@
           } else {
             actionShown = null;
             // Gone back to the lobby (H) from the driver's seat: it stays parked.
-            if (truck.st.driving) Object.assign(truck.st, { driving: false, exiting: false, v: 0, w: 0, throttle: 0 });
+            if (truck.st.driving) Object.assign(truck.st, { driving: false, exiting: false, v: 0, w: 0, throttle: 0, burning: false, burn: 0, pods: 0 });
           }
           if (t > wind.next) {
             wind.start = t;

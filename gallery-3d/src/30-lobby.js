@@ -157,45 +157,52 @@
         }
         piece(z, LEN);
       }
-      // The far end, and the entrance end.
-      const far = wallFaces(W * 2, H, wallMat, null, null);
+      // The far end, with the main way outside in the middle of it, and the
+      // entrance end.
+      const DW = MAIN_DOOR.half * 2; // the main doorway
+      const DH = MAIN_DOOR.h;
+      const far = wallFaces(W * 2, H, wallMat, MAIN ? { x: 0, half: MAIN_DOOR.half, h: DH } : null, null);
       far.position.set(0, 0, LEN);
       far.rotation.y = Math.PI;
       R.add(far);
-      walls.push([-W, LEN, W, LEN]);
+      if (MAIN) walls.push([-W, LEN, -MAIN_DOOR.half, LEN], [MAIN_DOOR.half, LEN, W, LEN]);
+      else walls.push([-W, LEN, W, LEN]);
       // The main way outside (2026-11-30): tall double doors in the middle of
-      // the far wall, straight ahead as you come in. Closed for now; the outside
-      // isn't built yet. Daylight leaks round them so they read from the far end.
+      // the far wall, straight ahead as you come in. They swing open into the
+      // hall as you come near (see the tick after ROOMS.lobby), and the
+      // Outside (75-outside.js) shows through, daylight round the edges first.
       {
-        const DW = 3.2;  // opening width
-        const DH = 3.9;  // opening height
         const zf = LEN - 0.02;
         const day = 0xdfe9f2;
-        const leakMat = new THREE.MeshBasicMaterial({ color: day, toneMapped: false, fog: false });
-        // The light behind: a pale panel the doors sit in front of, so the gaps glow.
-        const behind = new THREE.Mesh(new THREE.PlaneGeometry(DW, DH), leakMat);
-        behind.position.set(0, DH / 2, zf);
-        behind.rotation.y = Math.PI;
-        R.add(behind);
-        // Two leaves, a hair apart, short of the floor.
+        // Two leaves, a hair apart, short of the floor, each hung on a hinge
+        // at the side of the opening.
         const leafMat = new THREE.MeshStandardMaterial({ color: 0x1b1814, roughness: 0.75, metalness: 0.15 });
+        const barMat = new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.35, metalness: 0.8 });
         const gap = 0.012;
-        const lw = DW / 2 - gap - 0.02;
-        for (const s of [-1, 1]) {
+        const lw = DW / 2 - gap;
+        MAIN_DOOR.leaves = [-1, 1].map((s) => {
+          const hinge = new THREE.Group();
+          hinge.userData.keep = true; // it moves: left out of the merge
+          hinge.position.set(s * DW / 2, 0, zf - 0.04);
+          // Everything on a leaf is placed from its hinge, towards the middle.
           const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw, DH - 0.06, 0.06), leafMat);
-          leaf.position.set(s * (gap + lw / 2), (DH - 0.06) / 2 + 0.035, zf - 0.04);
-          R.add(leaf);
-          // A long bar handle on each, near the meeting edge.
-          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.35, metalness: 0.8 }));
-          bar.position.set(s * (gap + 0.16), 1.15, zf - 0.11);
-          R.add(bar);
+          leaf.position.set(-s * lw / 2, (DH - 0.06) / 2 + 0.035, 0);
+          leaf.castShadow = true;
+          hinge.add(leaf);
+          // A long bar handle near the meeting edge.
+          const bx = -s * (lw - 0.16);
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), barMat);
+          bar.position.set(bx, 1.15, -0.07);
+          hinge.add(bar);
           for (const dy of [-0.5, 0.5]) {
-            const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), bar.material);
+            const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), barMat);
             peg.rotation.x = Math.PI / 2;
-            peg.position.set(s * (gap + 0.16), 1.15 + dy, zf - 0.075);
-            R.add(peg);
+            peg.position.set(bx, 1.15 + dy, -0.035);
+            hinge.add(peg);
           }
-        }
+          R.add(hinge);
+          return { hinge, s };
+        });
         // A deep surround, so it's the one doorway in the hall that looks like a way out.
         const surMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
         const T = 0.22;
@@ -208,13 +215,18 @@
         sur(DW + 2 * T, T, 0, DH + T / 2);
         sur(T, DH, -DW / 2 - T / 2, DH / 2);
         sur(T, DH, DW / 2 + T / 2, DH / 2);
-        // Daylight spilling across the floor in front.
-        const spill = new THREE.Mesh(new THREE.PlaneGeometry(DW * 1.6, 3.2), new THREE.MeshBasicMaterial({
-          map: glowTex, color: day, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+        // Daylight spilling across the floor in front: faint while they're
+        // shut, a long pool of it once they're open.
+        const spill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+          map: glowTex, color: day, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
         }));
+        spill.userData.keep = true;
         spill.rotation.x = -Math.PI / 2;
         spill.position.set(0, 0.012, LEN - 1.2);
+        spill.scale.set(DW * 1.6, 3.2, 1);
         R.add(spill);
+        MAIN_DOOR.spill = spill;
+        MAIN_DOOR.spillZ = LEN;
         const plate = labelMesh(["Outside"], "minimal", 1.5);
         plate.position.set(0, DH + T + 0.36, LEN - 0.03);
         plate.rotation.y = Math.PI;
@@ -344,9 +356,11 @@
       mergeStatic(R.root);
 
       // A doorway whose room isn't built yet is closed for the moment.
-      const barriers = () => doors.filter((door) => !regions[door.room].loaded).map((door) => {
-        const p0 = door.center.clone().addScaledVector(door.tangent, -DOOR_HALF - 0.1);
-        const p1 = door.center.clone().addScaledVector(door.tangent, DOOR_HALF + 0.1);
+      // A doorway is shut to you while its room isn't built, and the main
+      // doors while they're still mostly closed.
+      const barriers = () => doors.filter((door) => !regions[door.room].loaded || (door.slot.main && MAIN_DOOR.open < 0.6)).map((door) => {
+        const p0 = door.center.clone().addScaledVector(door.tangent, -door.half - 0.1);
+        const p1 = door.center.clone().addScaledVector(door.tangent, door.half + 0.1);
         return [p0.x, p0.z, p1.x, p1.z];
       });
 
@@ -382,3 +396,22 @@
       return {};
     },
   };
+
+  // The main doors swing open into the hall as you come within a few metres
+  // of them (from either side) and close again behind you once you're well
+  // away. Runs on its own so it works whichever region you're in.
+  (function mainDoors(now, last = now) {
+    requestAnimationFrame((t) => mainDoors(t, now));
+    if (!MAIN || !MAIN_DOOR.leaves) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    const d = Math.hypot(me.x - MAIN.base.x, me.z - MAIN.base.z);
+    const want = regions.outside?.loaded && d < 8 ? 1 : 0;
+    MAIN_DOOR.open += (want - MAIN_DOOR.open) * Math.min(1, dt * (want ? 1.4 : 0.9));
+    const k = smooth(MAIN_DOOR.open, 0, 1);
+    // Inwards, towards the hall (-z): the left leaf turns one way, the right the other.
+    for (const { hinge, s } of MAIN_DOOR.leaves) hinge.rotation.y = -s * k * 1.45;
+    const sp = MAIN_DOOR.spill;
+    sp.material.opacity = 0.12 + k * 0.22;
+    sp.scale.y = 3.2 + k * 5;
+    sp.position.z = MAIN_DOOR.spillZ - sp.scale.y / 2 + 0.4;
+  })(performance.now());

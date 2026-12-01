@@ -21,6 +21,11 @@
   // The lobby is a long hall, doors down both sides every SPACING metres;
   // each opens onto a short vestibule leading to its room.
   const LOBBY = { half: 4, height: 5, spacing: 7, start: 4, corridor: 5, corridorHalf: 1.2, corridorH: 3.1 };
+  // The main way outside (2026-11-30): a wide doorway in the middle of the
+  // hall's far wall, double doors and no vestibule (see 30-lobby.js and the
+  // Outside room in 75-outside.js).
+  const MAIN_DOOR = { half: 1.55, h: 3.85, open: 0 };
+  let MAIN = null; // its slot, once placed
 
   // ---------- Settings, remembered between visits ----------
 
@@ -425,8 +430,15 @@
     LOBBY.length = LOBBY.start + Math.ceil(SLOTS.length / 2) * LOBBY.spacing;
     for (const slot of SLOTS) {
       if (!slot.room || !ROOMS[slot.room]) continue;
+      placeSlot(slot, slot.base.clone().addScaledVector(slot.dir, LOBBY.corridor), DOOR_HALF, DOOR_H);
+    }
+    // The main doors: straight through the far wall, no vestibule.
+    if (ROOMS.outside) {
+      MAIN = { room: "outside", main: true, dir: new THREE.Vector3(0, 0, 1), base: new THREE.Vector3(0, 0, LOBBY.length) };
+      placeSlot(MAIN, MAIN.base.clone(), MAIN_DOOR.half, MAIN_DOOR.h);
+    }
+    function placeSlot(slot, at, half, h) {
       const def = ROOMS[slot.room];
-      const at = slot.base.clone().addScaledVector(slot.dir, LOBBY.corridor);
       const e = def.entrance;
       const rot = heading(-slot.dir.x, -slot.dir.z) - heading(e.nx, e.nz);
       const c = Math.cos(rot);
@@ -438,10 +450,10 @@
       regions[slot.room] = reg;
       const door = {
         room: slot.room, slot, center: at, normal: slot.dir.clone(),
-        tangent: new THREE.Vector3(slot.dir.z, 0, -slot.dir.x), half: DOOR_HALF, h: DOOR_H,
+        tangent: new THREE.Vector3(slot.dir.z, 0, -slot.dir.x), half, h,
         box: new THREE.Box3(),
       };
-      door.box.setFromCenterAndSize(new THREE.Vector3(at.x, DOOR_H / 2, at.z), new THREE.Vector3(Math.abs(door.tangent.x) * 1.6 + 0.4, DOOR_H, Math.abs(door.tangent.z) * 1.6 + 0.4));
+      door.box.setFromCenterAndSize(new THREE.Vector3(at.x, h / 2, at.z), new THREE.Vector3(Math.abs(door.tangent.x) * half * 2 + 0.4, h, Math.abs(door.tangent.z) * half * 2 + 0.4));
       door.into = makePortal(door, 1, reg.ref);
       door.out = makePortal(door, -1, 1);
       door.clipInto = new THREE.Plane().setFromNormalAndCoplanarPoint(door.normal, at);
@@ -1047,7 +1059,7 @@
         // Out in the hall, the vestibule's own doorway hides most of it.
         const s = door.slot;
         const along = (camera.position.x - s.base.x) * s.dir.x + (camera.position.z - s.base.z) * s.dir.z;
-        if (along < 0) rect = meet(rect, openingRect(s.base, door.tangent, DOOR_HALF, DOOR_H));
+        if (along < 0 && !s.main) rect = meet(rect, openingRect(s.base, door.tangent, DOOR_HALF, DOOR_H));
         if (rect) views.push({ reg, door, portal: door.into, rect });
       }
     } else if (here.door && sideOf(here.door) > -0.5) {
@@ -1394,7 +1406,7 @@
   function renderRoomList() {
     const list = $("roomList");
     const items = [["lobby", "spawn", regions.lobby?.def]];
-    for (const slot of SLOTS) if (slot.room && regions[slot.room]) {
+    for (const slot of MAIN ? [MAIN, ...SLOTS] : SLOTS) if (slot.room && regions[slot.room]) {
       items.push([slot.room, "spawn", regions[slot.room].def]);
       for (const [spot, s] of Object.entries(regions[slot.room].def.spots ?? {})) items.push([slot.room, spot, { name: s.name, color: regions[slot.room].def.color }]);
     }

@@ -761,7 +761,7 @@
   // ---------- Input ----------
 
   const held = new Set();
-  const KEYS = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r", KeyQ: "tl", KeyE: "tr" };
+  const KEYS = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r", KeyQ: "tl", KeyE: "tr", Space: "brake" };
   const stickVec = { x: 0, y: 0 };
   let menuOpen = false;
   let viewerOpen = false;
@@ -936,7 +936,31 @@
     me.y += (floor - me.y) * Math.min(1, dt * 9);
   }
 
+  // A room can take the controls (the truck outside, 76-truck.js): its
+  // `drive(dt, input)` returns true while it has them, and its `view()`
+  // says where the camera goes, in the room's own coordinates.
+  function controls() {
+    return {
+      steer: clamp((held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x, -1, 1),
+      pedal: clamp((held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y, -1, 1),
+      brake: held.has("brake"),
+      analog: stickVec.x !== 0 || stickVec.y !== 0,
+    };
+  }
+  let viewFov = false;
   function placeCamera(t) {
+    const v = here?.api?.view?.();
+    if (v) {
+      const w = here.toWorld(v.x, v.z);
+      camera.position.set(w.x, v.y, w.z);
+      camera.rotation.set(v.pitch, v.yaw + here.rot, v.roll ?? 0);
+      const fov = baseFov * (v.fov ?? 1);
+      if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      viewFov = true;
+      camera.updateMatrixWorld();
+      return;
+    }
+    if (viewFov) { viewFov = false; camera.fov = baseFov / zoomNow; camera.updateProjectionMatrix(); }
     const m = motion();
     const bob = Math.sin(me.stride * 5.5) * 0.018 * m;
     const fx = here?.api?.cameraFx?.(t) ?? null;
@@ -1514,7 +1538,7 @@
     // A photo shown full screen covers everything: nothing to draw.
     if (viewerOpen) return;
     govern(raw * 1000, lastWork, now);
-    if (running && !menuOpen) walk(dt);
+    if (running && !menuOpen && !here?.api?.drive?.(dt, controls())) walk(dt);
     placeCamera(t);
     cull();
     const cor = corridorInfo();

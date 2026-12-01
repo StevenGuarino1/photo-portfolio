@@ -1,8 +1,9 @@
   // ---------- Outside ----------
   // Through the main doors at the end of the hall (Steven, 2026-11-30): open
-  // country in the late afternoon. A two-lane road winds away from the
+  // country in the late afternoon. A wide two-lane road sweeps away from the
   // building through rolling hills, with mountains standing round the
-  // horizon. All of it is worked out from noise as you go, in 64 m squares
+  // horizon, and a race truck parked on the forecourt to drive down it
+  // (76-truck.js). All of it is worked out from noise as you go, in 64 m squares
   // a few hundred metres round you, with a coarse sheet of the same land out
   // to the horizon, so the road never ends. Behind you the gallery is a long
   // dark block with one door and your name over it.
@@ -50,24 +51,91 @@
       return s / n; // 0..1
     }
 
-    // The road: straight out of the door across the forecourt, then winding
-    // left and right and gently up and down, never too tight to drive.
-    const roadX = (z) => smooth(z, 20, 110) * (28 * Math.sin(z / 180 + 0.6) + 12 * Math.sin(z / 66 + 1.7) + 4 * Math.sin(z / 31));
-    const roadY = (z) => smooth(z, 25, 170) * (6 + 8 * Math.sin(z / 260 + 2.1) + 3.5 * Math.sin(z / 95 + 0.3));
-    const ROAD = 3.4; // half the paved width
-    const SHOULDER = 4.6; // half the width including the gravel
+    // The road (made wider and laid out for driving fast, Steven,
+    // 2026-11-30): straight out of the door across the forecourt, then
+    // sweeping left and right and gently up and down for ever.
+    //
+    // It's laid out by its heading: h(z) is the angle it makes with straight
+    // ahead (+z), a slow swing with a quicker one on top. How sharp a bend is
+    // (its curvature, 1 / radius) is how fast that heading turns, so keeping
+    // the swings long keeps every bend open. Checked over 60 km: the
+    // tightest are about 400 m in radius (one at 290 m by the door, where
+    // you're still getting going). At the truck's 160 km/h that's a pull
+    // sideways of at most v²/r = 44.4² / 400 = 4.9 m/s², well inside the 7.5
+    // its tyres hold (76-truck.js), so every bend can be taken flat out with
+    // the wheel about two thirds over. The bends are banked, up to 5%.
+    // The road's sideways position x(z) is the heading added up a metre at a
+    // time, kept in a table that grows as you go.
+    const SWING = [[0.48, 450, 0.2], [0.26, 180, 1.1]]; // [radians, metres, phase]
+    const H0 = 40;
+    const H1 = 260; // the swings fade in over these metres from the door
+    function heading(z) {
+      if (z <= H0) return 0;
+      let s = 0;
+      for (const [a, l, p] of SWING) s += a * Math.sin(z / l + p);
+      return smooth(z, H0, H1) * s;
+    }
+    // Signed curvature: positive bends toward +x.
+    function kappa(z) {
+      if (z <= H0) return 0;
+      let s = 0;
+      let ds = 0;
+      for (const [a, l, p] of SWING) { s += a * Math.sin(z / l + p); ds += (a / l) * Math.cos(z / l + p); }
+      const t = Math.min(1, (z - H0) / (H1 - H0));
+      const k = smooth(z, H0, H1) * ds + (t < 1 ? (6 * t * (1 - t)) / (H1 - H0) : 0) * s;
+      return k * Math.cos(heading(z));
+    }
+    let TX = new Float64Array(8192); // x at z = 0, 1, 2 ... metres
+    let TS = new Float64Array(8192); // distance along the road to there
+    let filled = 1;
+    function grow(n) {
+      if (n < filled) return;
+      if (n + 2 > TX.length) {
+        let size = TX.length;
+        while (size < n + 2) size *= 2;
+        const a = new Float64Array(size); a.set(TX); TX = a;
+        const b = new Float64Array(size); b.set(TS); TS = b;
+      }
+      for (let i = filled; i <= n; i++) {
+        const h = heading(i - 0.5);
+        TX[i] = TX[i - 1] + Math.tan(h);
+        TS[i] = TS[i - 1] + 1 / Math.cos(h);
+      }
+      filled = n + 1;
+    }
+    const table = (T, z) => {
+      const i = Math.floor(z);
+      grow(i + 1);
+      const arr = T === 0 ? TX : TS;
+      return arr[i] + (arr[i + 1] - arr[i]) * (z - i);
+    };
+    const roadX = (z) => (z <= 0 ? 0 : table(0, z));
+    const roadS = (z) => (z <= 0 ? z : table(1, z)); // distance along it, for the paint
+    const roadY = (z) => smooth(z, 25, 400) * (10 + 13 * Math.sin(z / 330 + 2.1) + 4 * Math.sin(z / 125 + 0.3));
+    const LANE = 3.6; // the edge lines, out from the centre
+    const ROAD = 5.5; // half the paved width (two lanes and a hard shoulder each side)
+    const SHOULDER = 7.2; // half the width including the gravel
     const START = 15; // where the road leaves the forecourt
+    // Banking: the inside of a bend lower, up to 5%, full by 420 m radius.
+    const bank = (z) => 0.05 * clamp(kappa(z) * 420, -1, 1);
+    // How far (x, z) is from the road's centre line, square across it
+    // (positive on the +x side).
+    const across = (x, z) => (x - roadX(z)) * Math.cos(heading(z));
+    // Guardrails on the outside of the bends tighter than 900 m.
+    const RAIL = SHOULDER - 0.25;
+    const rail = (z, side) => z > START + 30 && side * kappa(z) < -1 / 900;
 
-    // The ground's height anywhere: the road's level along it, hills rising
-    // away from it on both sides, mountains far off, and level ground round
-    // the building.
+    // The ground's height anywhere: the road's level along it (tilted where
+    // it's banked), hills rising away from it on both sides, mountains far
+    // off, and level ground round the building.
     function height(x, z) {
       const ry = roadY(z);
-      const d = Math.abs(x - roadX(z));
+      const o = across(x, z);
+      const d = Math.abs(o);
       const away = smooth(d, SHOULDER + 1, 80);
       const hills = 4 + 24 * (fbm(x / 150, z / 150, 4) * 0.5 + 0.5) + 5 * fbm(x / 38 + 7, z / 38 - 3, 3);
       const m = ridged(x / 900 + 3.7, z / 900 - 5.1, 5);
-      let y = ry + away * (hills + d * 0.03) + 700 * m * m * smooth(d, 110, 520);
+      let y = ry - bank(z) * clamp(o, -SHOULDER - 2, SHOULDER + 2) + away * (hills + d * 0.03) + 700 * m * m * smooth(d, 110, 520);
       const bx = Math.max(Math.abs(x) - 44, 0);
       const bz = Math.max(-72 - z, z - 16, 0);
       return y * smooth(Math.hypot(bx, bz), 4, 45);
@@ -90,14 +158,14 @@
       return out;
     }
 
-    return { noise, fbm, hash, roadX, roadY, height, colourAt, ROAD, SHOULDER, START, tmp };
+    return { noise, fbm, hash, roadX, roadY, roadS, heading, kappa, bank, across, rail, height, colourAt, LANE, ROAD, SHOULDER, RAIL, START, tmp };
   })();
 
   ROOMS.outside = {
     name: "Outside",
     short: "Outside",
     tagline: "A road through the hills",
-    hint: "The road goes on as far as you walk",
+    hint: "A race truck waits on the forecourt",
     color: 0xdfe9f2,
     leak: 0xdfe9f2,
     leakStyle: "sun",
@@ -109,7 +177,7 @@
     spawn: { x: 0, z: 4, yaw: Math.PI, pitch: 0.02 },
     spots: { road: { name: "Down the road", x: OUT.roadX(420), z: 420, yaw: Math.PI, pitch: 0.02 } },
     build(R) {
-      const { roadX, roadY, height, colourAt, ROAD, SHOULDER, START } = OUT;
+      const { roadX, roadY, roadS, heading, bank, across, rail, height, colourAt, LANE, ROAD, SHOULDER, RAIL, START } = OUT;
       const CH = 64; // a square of land, metres
       const fine = R.Q.density >= 1;
       const RAD = fine ? 4 : R.Q.density >= 0.6 ? 3 : 2; // squares out from yours
@@ -238,30 +306,49 @@
 
       // The far sheet: the same land, coarse, out to the horizon. Where the
       // near squares cover it, it's sunk out of the way underneath them.
+      // Worked out a few rows a frame (at truck speed you cross a square every
+      // second and a half; all at once it would stutter), then swapped in.
       const FAR = { size: 5600, seg: fine ? 120 : 84 };
       let farMesh = null;
-      function farSheet(cx, cz) {
+      let farJob = null;
+      function farStart(cx, cz) {
         const n = FAR.seg + 1;
         const step = FAR.size / FAR.seg;
-        const ox = (cx + 0.5) * CH - FAR.size / 2;
-        const oz = (cz + 0.5) * CH - FAR.size / 2;
-        const inner = (RAD + 0.5) * CH - step - 4;
-        const pos = new Float32Array(n * n * 3);
-        const col = new Float32Array(n * n * 3);
-        const c = new THREE.Color();
-        for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-          const x = ox + i * step;
-          const z = oz + j * step;
-          let y = H(x, z);
-          const k = (j * n + i) * 3;
-          const dx = (H(x + step, z) - y) / step;
-          colourAt(x, y, z, Math.abs(dx) * 1.2, c);
-          // A little under the real ground everywhere, so near land that
-          // overlaps it always wins; well under where the near land is.
-          y -= Math.max(Math.abs(x - (cx + 0.5) * CH), Math.abs(z - (cz + 0.5) * CH)) < inner ? 40 : 6;
-          pos.set([x, y, z], k);
-          col.set([c.r, c.g, c.b], k);
+        farJob = {
+          cx, cz, n, step, j: 0,
+          ox: (cx + 0.5) * CH - FAR.size / 2,
+          oz: (cz + 0.5) * CH - FAR.size / 2,
+          inner: (RAD + 0.5) * CH - step - 4,
+          pos: new Float32Array(n * n * 3),
+          col: new Float32Array(n * n * 3),
+        };
+      }
+      const farC = new THREE.Color();
+      function farRows(rows) {
+        const J = farJob;
+        const { n, step, ox, oz, inner, cx, cz, pos, col } = J;
+        for (let r = 0; r < rows && J.j < n; r++, J.j++) {
+          const j = J.j;
+          for (let i = 0; i < n; i++) {
+            const x = ox + i * step;
+            const z = oz + j * step;
+            let y = H(x, z);
+            const k = (j * n + i) * 3;
+            const dx = (H(x + step, z) - y) / step;
+            colourAt(x, y, z, Math.abs(dx) * 1.2, farC);
+            // A little under the real ground everywhere, so near land that
+            // overlaps it always wins; well under where the near land is.
+            y -= Math.max(Math.abs(x - (cx + 0.5) * CH), Math.abs(z - (cz + 0.5) * CH)) < inner ? 40 : 6;
+            pos[k] = x; pos[k + 1] = y; pos[k + 2] = z;
+            col[k] = farC.r; col[k + 1] = farC.g; col[k + 2] = farC.b;
+          }
         }
+        if (J.j < n) return false;
+        farJob = null;
+        farSheet(J);
+        return true;
+      }
+      function farSheet({ n, pos, col }) {
         const idx = [];
         for (let j = 0; j < FAR.seg; j++) for (let i = 0; i < FAR.seg; i++) {
           const a = j * n + i;
@@ -278,37 +365,105 @@
       }
 
       // ---- The road ----
-      // Paint across its width: gravel, a white edge line, asphalt, a dashed
-      // yellow centre line, and the same again on the other side. One repeat
-      // is 12 m along.
-      const roadTex = canvasTex(128, 512, (g, w, h) => {
+      // Paint across its width, 14.4 m: gravel, a hard shoulder with a
+      // rumble strip, a solid white edge line, two lanes of asphalt worn
+      // darker where the wheels run, a dashed white centre line (4.5 m on,
+      // 7.5 m off), the odd repair patch and crack. One repeat is 24 m along.
+      const PAINT = 24;
+      const roadTex = canvasTex(512, 1024, (g, w, h) => {
         const r = rng(57);
-        const u = (m) => (m / (SHOULDER * 2)) * w; // metres across -> pixels
-        g.fillStyle = "#8b8273";
+        const u = (m) => ((m + SHOULDER) / (SHOULDER * 2)) * w; // metres from the centre -> pixels
+        const pv = h / PAINT; // pixels a metre along
+        // Gravel.
+        g.fillStyle = "#857c6c";
         g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 900; i++) {
-          g.fillStyle = `rgba(${60 + r() * 80}, ${55 + r() * 70}, ${50 + r() * 60}, 0.5)`;
-          g.fillRect(r() * w, r() * h, 1.5, 1.5);
+        for (let i = 0; i < 5000; i++) {
+          const v = 70 + r() * 90;
+          g.fillStyle = `rgba(${v + 10}, ${v}, ${v - 12}, 0.55)`;
+          g.fillRect(r() * w, r() * h, 1.6, 1.6);
         }
-        g.fillStyle = "#3d3c3b";
-        g.fillRect(u(SHOULDER - ROAD), 0, u(ROAD * 2), h);
-        for (let i = 0; i < 1400; i++) {
-          g.fillStyle = `rgba(${r() < 0.5 ? 20 : 95}, ${r() < 0.5 ? 20 : 92}, 90, ${0.15 + r() * 0.2})`;
-          g.fillRect(u(SHOULDER - ROAD) + r() * u(ROAD * 2), r() * h, 1.2, 1.2);
+        // Asphalt, the hard shoulders a touch paler and older.
+        g.fillStyle = "#3a3a3b";
+        g.fillRect(u(-ROAD), 0, u(ROAD) - u(-ROAD), h);
+        g.fillStyle = "#444240";
+        g.fillRect(u(-ROAD), 0, u(-LANE) - u(-ROAD), h);
+        g.fillRect(u(LANE), 0, u(ROAD) - u(LANE), h);
+        // Aggregate: the stones in it, light and dark.
+        for (let i = 0; i < 26000; i++) {
+          const light = r() < 0.45;
+          g.fillStyle = light ? `rgba(150, 146, 138, ${0.12 + r() * 0.22})` : `rgba(18, 18, 20, ${0.15 + r() * 0.25})`;
+          g.fillRect(u(-ROAD) + r() * (u(ROAD) - u(-ROAD)), r() * h, 1 + r() * 1.4, 1 + r() * 1.4);
         }
-        g.fillStyle = "#e9e6dc";
-        g.fillRect(u(SHOULDER - ROAD + 0.12), 0, u(0.14), h);
-        g.fillRect(u(SHOULDER + ROAD - 0.26), 0, u(0.14), h);
-        g.fillStyle = "#e0b43c";
-        g.fillRect(u(SHOULDER - 0.07), 0, u(0.14), h / 2);
+        // Where the wheels run, darker and smoother.
+        for (const lane of [-1.8, 1.8]) {
+          for (const off of [-0.95, 0.95]) {
+            const x = u(lane + off);
+            const grad = g.createLinearGradient(x - 14, 0, x + 14, 0);
+            grad.addColorStop(0, "rgba(20, 20, 22, 0)");
+            grad.addColorStop(0.5, "rgba(20, 20, 22, 0.22)");
+            grad.addColorStop(1, "rgba(20, 20, 22, 0)");
+            g.fillStyle = grad;
+            g.fillRect(x - 14, 0, 28, h);
+          }
+        }
+        // Repair patches and cracks, kept off the repeat's top and bottom.
+        for (const [x0, w0, y0, h0] of [[-3.3, 2.4, 3, 2.2], [0.6, 2.7, 14.5, 3.1], [-1.6, 1.4, 19.5, 1.2]]) {
+          g.fillStyle = "rgba(24, 24, 26, 0.55)";
+          g.fillRect(u(x0), y0 * pv, u(x0 + w0) - u(x0), h0 * pv);
+          g.strokeStyle = "rgba(12, 12, 12, 0.6)";
+          g.lineWidth = 1.5;
+          g.strokeRect(u(x0), y0 * pv, u(x0 + w0) - u(x0), h0 * pv);
+        }
+        g.strokeStyle = "rgba(14, 14, 15, 0.7)";
+        for (let i = 0; i < 9; i++) {
+          let x = u(-ROAD) + r() * (u(ROAD) - u(-ROAD));
+          let y = (2 + r() * 18) * pv;
+          g.lineWidth = 0.8 + r();
+          g.beginPath();
+          g.moveTo(x, y);
+          for (let k = 0; k < 7; k++) { x += (r() - 0.5) * 18; y += r() * 14; g.lineTo(x, y); }
+          g.stroke();
+        }
+        // Rumble strips: grooves milled into the hard shoulder.
+        g.fillStyle = "rgba(16, 16, 17, 0.55)";
+        for (let y = 0; y < h; y += 0.3 * pv) {
+          g.fillRect(u(-LANE - 0.65), y, u(-LANE - 0.25) - u(-LANE - 0.65), 0.12 * pv);
+          g.fillRect(u(LANE + 0.25), y, u(LANE + 0.65) - u(LANE + 0.25), 0.12 * pv);
+        }
+        // The lines: a bit worn, so the asphalt shows through here and there.
+        const line = (x0, y0, len) => {
+          g.fillStyle = "#e8e6de";
+          g.fillRect(u(x0 - 0.075), y0 * pv, u(x0 + 0.075) - u(x0 - 0.075), len * pv);
+          g.fillStyle = "rgba(60, 60, 60, 0.35)";
+          for (let i = 0; i < len * 40; i++) g.fillRect(u(x0 - 0.075) + r() * (u(0.15) - u(0)), (y0 + r() * len) * pv, 1.2, 1.2);
+        };
+        line(-LANE, 0, PAINT);
+        line(LANE, 0, PAINT);
+        line(0, 1, 4.5);
+        line(0, 13, 4.5);
       }, { repeat: true });
       roadTex.wrapS = THREE.ClampToEdgeWrapping;
+      roadTex.anisotropy = Math.min(16, MAX_ANISO);
       const roadMat = new THREE.MeshLambertMaterial({ map: roadTex, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const postGeo = new THREE.BoxGeometry(0.1, 1.0, 0.1).translate(0, 0.5, 0);
       const postMat = new THREE.MeshLambertMaterial({ color: 0xe8e6e0 });
       const reflGeo = new THREE.BoxGeometry(0.11, 0.14, 0.03).translate(0, 0.86, 0);
       const reflMat = new THREE.MeshBasicMaterial({ color: 0xffa640, toneMapped: false });
-      const slope = (z) => (roadX(z + 0.5) - roadX(z - 0.5));
+      // Guardrails: a galvanised W-beam on posts every 4 m.
+      const railTex = canvasTex(64, 64, (g, w, h) => {
+        const grad = g.createLinearGradient(0, 0, 0, h);
+        for (const [k, c] of [[0, "#7d8286"], [0.18, "#c9ccce"], [0.32, "#8e9296"], [0.5, "#5e6366"], [0.68, "#8e9296"], [0.82, "#c9ccce"], [1, "#7d8286"]]) grad.addColorStop(k, c);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+      });
+      const railMat = new THREE.MeshStandardMaterial({ map: railTex, roughness: 0.45, metalness: 0.5, side: THREE.DoubleSide });
+      const railPostGeo = new THREE.BoxGeometry(0.15, 0.85, 0.12).translate(0, 0.42, 0);
+      const railPostMat = new THREE.MeshLambertMaterial({ color: 0x6a6e72 });
+      // A point on the road surface, `o` metres across from the centre.
+      const onRoad = (z, o, lift) => {
+        const h = heading(z);
+        return [roadX(z) + Math.cos(h) * o, roadY(z) - bank(z) * o + lift, z - Math.sin(h) * o];
+      };
       function roadPiece(sz) {
         const z0 = Math.max(sz * CH, START);
         const z1 = (sz + 1) * CH;
@@ -318,20 +473,12 @@
         const pos = [];
         const uv = [];
         const idx = [];
-        let along = 0;
-        let last = null;
+        const zs = [];
         for (let k = 0; k <= steps; k++) {
           const z = z0 + ((z1 - z0) * k) / steps;
-          const x = roadX(z);
-          const y = roadY(z) + 0.04;
-          const s = slope(z);
-          const l = Math.hypot(1, s);
-          const nx = 1 / l;
-          const nz = -s / l;
-          if (last) along += Math.hypot(x - last.x, z - last.z);
-          last = { x, z };
-          const v = (z0 + along) / 12; // continuous across pieces, near enough
-          pos.push(x - nx * SHOULDER, y, z - nz * SHOULDER, x + nx * SHOULDER, y, z + nz * SHOULDER);
+          zs.push(z);
+          const v = roadS(z) / PAINT; // follows the road's length, so the paint joins up
+          pos.push(...onRoad(z, -SHOULDER, 0.05), ...onRoad(z, SHOULDER, 0.05));
           uv.push(0, v, 1, v);
           if (k) {
             const a = (k - 1) * 2;
@@ -346,19 +493,54 @@
         const strip = new THREE.Mesh(geo, roadMat);
         strip.receiveShadow = true;
         g.add(strip);
-        // White marker posts every 40 m on both sides, amber reflectors.
+        // Guardrails, as ribbons along each run of rail on either side.
+        const rp = [];
+        const ruv = [];
+        const ri = [];
+        const railPosts = [];
+        for (const side of [-1, 1]) {
+          let run = -1;
+          zs.forEach((z, k) => {
+            if (!rail(z, side)) { run = -1; return; }
+            const a = onRoad(z, side * RAIL, 0.5);
+            const b = onRoad(z, side * RAIL, 0.84);
+            const n = rp.length / 3;
+            rp.push(...a, ...b);
+            const v = roadS(z) / 4;
+            ruv.push(v, 0, v, 1);
+            if (run >= 0) ri.push(run, n, run + 1, run + 1, n, n + 1);
+            run = n;
+            if (k % 2 === 0) railPosts.push([...onRoad(z, side * (RAIL + 0.1), 0), heading(z)]);
+          });
+        }
+        if (ri.length) {
+          const rg = new THREE.BufferGeometry();
+          rg.setAttribute("position", new THREE.Float32BufferAttribute(rp, 3));
+          rg.setAttribute("uv", new THREE.Float32BufferAttribute(ruv, 2));
+          rg.setIndex(ri);
+          rg.computeVertexNormals();
+          const beam = new THREE.Mesh(rg, railMat);
+          beam.castShadow = true;
+          g.add(beam);
+        }
+        if (railPosts.length) {
+          const posts = new THREE.InstancedMesh(railPostGeo, railPostMat, railPosts.length);
+          const m = new THREE.Matrix4();
+          railPosts.forEach(([x, y, z, h], i) => posts.setMatrixAt(i, m.makeRotationY(h).setPosition(x, y, z)));
+          g.add(posts);
+        }
+        // White marker posts every 40 m where there's no rail, amber
+        // reflectors.
         const spots = [];
         for (let z = Math.ceil(z0 / 40) * 40; z < z1; z += 40) {
-          const s = slope(z);
-          const l = Math.hypot(1, s);
-          for (const side of [-1, 1]) spots.push([roadX(z) + (side * (SHOULDER + 0.4)) / l, z - (side * (SHOULDER + 0.4) * s) / l, roadY(z)]);
+          for (const side of [-1, 1]) if (!rail(z, side)) spots.push([...onRoad(z, side * (SHOULDER + 0.4), 0), heading(z)]);
         }
         if (spots.length) {
           const posts = new THREE.InstancedMesh(postGeo, postMat, spots.length);
           const refl = new THREE.InstancedMesh(reflGeo, reflMat, spots.length);
           const m = new THREE.Matrix4();
-          spots.forEach(([x, z, y], i) => {
-            m.makeRotationY(Math.atan2(slope(z), 1)).setPosition(x, y, z);
+          spots.forEach(([x, y, z, h], i) => {
+            m.makeRotationY(h).setPosition(x, y, z);
             posts.setMatrixAt(i, m);
             refl.setMatrixAt(i, m);
           });
@@ -387,7 +569,7 @@
         for (let i = 0; i < tries; i++) {
           const x = cx * CH + r() * CH;
           const z = cz * CH + r() * CH;
-          if (Math.abs(x - roadX(z)) < SHOULDER + 5) continue;
+          if (Math.abs(across(x, z)) < SHOULDER + 7) continue;
           if (Math.abs(x) < 50 && z > -80 && z < 22) continue; // the building and its forecourt
           const y = height(x, z);
           const up = y - roadY(z);
@@ -453,16 +635,31 @@
           else if (o.isMesh && o.geometry !== pineGeo && o.geometry !== broadGeo && o.geometry !== trunkGeo && o.geometry !== postGeo && o.geometry !== reflGeo) o.geometry.dispose();
         });
       };
-      // Plan what to build for the square you're standing in: nearest first.
+      // Plan what to build for the square you're in, nearest first: the
+      // squares round you, and a strip of land three squares wide along the
+      // road further on the way you're heading, so at speed the road runs on
+      // into the distance instead of stopping a few hundred metres out.
+      const CORR = fine ? 6 : R.Q.density >= 0.6 ? 5 : 4;
+      let ahead = 1; // +1 heading away from the building, -1 back toward it
       function replan(ci, cj) {
         centre = { i: ci, j: cj };
-        for (const [k, s] of squares) if (Math.max(Math.abs(s.i - ci), Math.abs(s.j - cj)) > RAD + 1) { drop(s.group); squares.delete(k); }
-        for (const [sz, g] of roads) if (Math.abs(sz - cj) > RAD + 1) { drop(g); roads.delete(sz); }
-        queue = [];
+        const want = new Map();
+        const roadWant = new Map();
         for (let j = cj - RAD; j <= cj + RAD; j++) {
-          if (!roads.has(j)) queue.push({ road: j, d: Math.abs(j - cj) - 0.5 });
-          for (let i = ci - RAD; i <= ci + RAD; i++) if (!squares.has(keyOf(i, j))) queue.push({ i, j, d: Math.max(Math.abs(i - ci), Math.abs(j - cj)) });
+          roadWant.set(j, Math.abs(j - cj) - 0.5);
+          for (let i = ci - RAD; i <= ci + RAD; i++) want.set(keyOf(i, j), { i, j, d: Math.max(Math.abs(i - ci), Math.abs(j - cj)) });
         }
+        for (let k = 1; k <= CORR; k++) {
+          const j = cj + ahead * (RAD + k);
+          roadWant.set(j, RAD + k - 0.5);
+          const i0 = Math.floor(roadX((j + 0.5) * CH) / CH);
+          for (let i = i0 - 1; i <= i0 + 1; i++) if (!want.has(keyOf(i, j))) want.set(keyOf(i, j), { i, j, d: RAD + k });
+        }
+        for (const [k, s] of squares) if (!want.has(k) && Math.max(Math.abs(s.i - ci), Math.abs(s.j - cj)) > RAD + 1) { drop(s.group); squares.delete(k); }
+        for (const [sz, g] of roads) if (!roadWant.has(sz) && Math.abs(sz - cj) > RAD + 1) { drop(g); roads.delete(sz); }
+        queue = [];
+        for (const [j, d] of roadWant) if (!roads.has(j)) queue.push({ road: j, d });
+        for (const [k, w] of want) if (!squares.has(k)) queue.push(w);
         queue.sort((a, b) => a.d - b.d);
       }
       function work(n) {
@@ -477,48 +674,126 @@
         const sp = ROOMS.outside.spawn;
         replan(Math.floor(sp.x / CH), Math.floor(sp.z / CH));
         work(fine ? 12 : 8);
-        farSheet(centre.i, centre.j);
+        farStart(centre.i, centre.j);
+        farRows(1e6);
         farFor = `${centre.i},${centre.j}`;
       }
 
       // The wind: a steady blow with gusts, for the sound.
       const wind = { gust: 0, next: 4, start: -10, len: 3 };
       let blockAt = -1;
+      const forecourt = (x, z) => z > -0.5 && z < 18 && Math.abs(x) < 15;
+      const floor = (x, z) => (forecourt(x, z) ? 0 : height(x, z));
+      const groundKind = (x, z) => {
+        if (forecourt(x, z)) return "concrete";
+        const d = Math.abs(across(x, z));
+        return z > START && d < ROAD ? "concrete" : z > START && d < SHOULDER ? "gravel" : "grass";
+      };
+      // Tree trunks within `r` metres of (x, z).
+      function treesNear(x, z, r) {
+        const near = [];
+        for (const s of squares.values()) {
+          if (Math.abs((s.i + 0.5) * CH - x) > CH / 2 + r || Math.abs((s.j + 0.5) * CH - z) > CH / 2 + r) continue;
+          for (const b of s.block) if (Math.abs(b.x - x) < r && Math.abs(b.z - z) < r) near.push(b);
+        }
+        return near;
+      }
+
+      // ---- The truck, parked on the forecourt (76-truck.js) ----
+      const truck = makeTruck(R, { ...OUT, ground: floor, kind: groundKind, trees: [] }, { x: 6, z: 9.5, h: -0.12 });
+      let nearTruck = false;
+      let actionShown = null;
+      const showAction = (label) => {
+        if (actionShown === label || here !== R.reg) return;
+        actionShown = label;
+        roomActionBtn.hidden = !label;
+        if (label) roomActionBtn.textContent = label;
+      };
+      function getIn() {
+        const st = truck.st;
+        if (st.driving) {
+          st.exiting = true;
+          if (Math.abs(st.v) > 1.5) toast("Pulling up", "Getting out once it stops");
+          return;
+        }
+        if (!nearTruck) return;
+        truck.enter();
+        hint.hidden = true;
+        toast("Race truck", TOUCH ? "Stick up to go, down to brake, sideways to steer · tap to change view" : "W go · S brake / reverse · A D steer · Space brake · V view · F get out");
+      }
+      truck.onExit = (spot) => {
+        const w = R.toWorld(spot.x, spot.z);
+        me.x = w.x;
+        me.z = w.z;
+        me.y = floor(spot.x, spot.z);
+        me.yaw = spot.yaw + R.reg.rot;
+        me.pitch = 0;
+        actionShown = null;
+      };
+
       const api = {
-        floor: (x, z) => {
-          if (z > -0.5 && z < 18 && Math.abs(x) < 15) return 0; // the forecourt
-          return height(x, z);
-        },
-        ground: (x, z) => {
-          if (z > -0.5 && z < 18 && Math.abs(x) < 15) return "concrete";
-          const d = Math.abs(x - roadX(z));
-          return z > START && d < ROAD ? "concrete" : z > START && d < SHOULDER ? "gravel" : "grass";
-        },
+        floor,
+        ground: groundKind,
         walls: [[-44, 0, -MAIN_DOOR.half - 0.05, 0], [MAIN_DOOR.half + 0.05, 0, 44, 0], [-44, 0, -44, -72], [44, 0, 44, -72], [-44, -72, 44, -72]],
         blockers: [],
         wind,
-        update(t, dt) {
+        truck,
+        action: { label: "Drive", run: getIn },
+        onKey(code) {
+          if (code === "KeyF") getIn();
+          if (code === "KeyV" && truck.st.driving) truck.st.view = 1 - truck.st.view;
+        },
+        // A tap (or a click with the mouse captured) changes the view.
+        onFire() { if (truck.st.driving) truck.st.view = 1 - truck.st.view; },
+        drive(dt, input) {
+          if (!truck.st.driving) return false;
+          truck.step(dt, input);
+          if (!truck.st.driving) return false; // just got out
+          const w = R.toWorld(truck.st.x, truck.st.z);
+          me.x = w.x;
+          me.z = w.z;
+          me.y = truck.st.y;
+          return true;
+        },
+        view: () => (truck.st.driving ? truck.cam : null),
+        update(t, dt, info) {
           sky.position.copy(R.camLocal);
+          truck.pose(dt);
+          truck.gauge(truck.st.driving && info.here && running && !menuOpen);
           const p = R.player;
+          // Which way down the road the land ahead should be built.
+          if (truck.st.driving && Math.abs(truck.st.v) > 3) {
+            const way = Math.cos(truck.st.h) * truck.st.v >= 0 ? 1 : -1;
+            if (way !== ahead) { ahead = way; centre = null; }
+          }
           const ci = Math.floor(p.x / CH);
           const cj = Math.floor(p.z / CH);
           if (!centre || ci !== centre.i || cj !== centre.j) replan(ci, cj);
-          work(fine ? 2 : 1);
+          work(fine ? 3 : 2);
           // The horizon sheet catches up once the near land is done.
           const want = `${ci},${cj}`;
-          if (!queue.length && farFor !== want) { farSheet(ci, cj); farFor = want; }
+          if (farJob) { if (farRows(fine ? 8 : 6)) farFor = `${centre.i},${centre.j}`; }
+          else if (!queue.length && farFor !== want) farStart(ci, cj);
           // The sun's shadows follow you.
           sun.target.position.set(p.x, height(p.x, p.z), p.z);
           sun.position.copy(sun.target.position).addScaledVector(SUN, 140);
-          // Trunks near you are things to bump into.
-          if (t - blockAt > 0.5) {
+          // Trunks near you are things to bump into, on foot or in the truck.
+          if (t - blockAt > (truck.st.driving ? 0.2 : 0.5)) {
             blockAt = t;
-            const near = [];
-            for (const s of squares.values()) {
-              if (Math.abs((s.i + 0.5) * CH - p.x) > CH || Math.abs((s.j + 0.5) * CH - p.z) > CH) continue;
-              for (const b of s.block) if (Math.abs(b.x - p.x) < 30 && Math.abs(b.z - p.z) < 30) near.push(b);
-            }
-            api.blockers = near;
+            if (truck.st.driving) truck.env.trees = treesNear(truck.st.x, truck.st.z, 45);
+            else api.blockers = treesNear(p.x, p.z, 30).concat(truck.blockers());
+          }
+          // Walk up to the truck and it offers itself.
+          if (info.here) {
+            const st = truck.st;
+            const was = nearTruck;
+            nearTruck = !st.driving && Math.hypot(p.x - st.x, p.z - st.z) < 5.5;
+            if (nearTruck && !was) toast("Race truck", TOUCH ? "Tap Drive to get in" : "Press F to get in");
+            showAction(st.driving ? "Get out" : nearTruck ? "Drive" : "");
+          } else {
+            actionShown = null;
+            // Gone back to the lobby (H) from the driver's seat: it stays parked.
+            if (truck.st.driving) Object.assign(truck.st, { driving: false, exiting: false, v: 0, w: 0, throttle: 0 });
           }
           if (t > wind.next) {
             wind.start = t;
@@ -564,8 +839,10 @@
           next += 3 + A.chance() * 7;
         }
       });
+      const engine = truckSound(A, api.truck);
       return {
-        update() {
+        update(t, dt) {
+          engine.update(t, dt);
           const g = api.wind.gust;
           const now = A.ctx.currentTime;
           windAmp.gain.setTargetAtTime(0.06 + g * 0.2, now, 0.3);

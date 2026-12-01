@@ -174,6 +174,14 @@
       {
         const zf = LEN - 0.02;
         const day = 0xdfe9f2;
+        // Pale daylight just past the doorway, so the gaps round the doors
+        // glow from the far end of the hall even before the Outside is built.
+        // It sits a hair beyond the doorway's plane: once the Outside is
+        // there, the doorway draws it over this.
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(DW + 0.1, DH + 0.05), new THREE.MeshBasicMaterial({ color: day, toneMapped: false, fog: false }));
+        glow.position.set(0, DH / 2, LEN + 0.05);
+        glow.rotation.y = Math.PI;
+        R.add(glow);
         // Two leaves, a hair apart, short of the floor, each hung on a hinge
         // at the side of the opening.
         const leafMat = new THREE.MeshStandardMaterial({ color: 0x1b1814, roughness: 0.75, metalness: 0.15 });

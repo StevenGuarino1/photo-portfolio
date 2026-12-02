@@ -1903,6 +1903,23 @@
       refl.keep.add(mist.group);
       const birds = WX.makeBirds({ center: new THREE.Vector3(-140, -8, 30) });
       scene.add(birds.mesh);
+      // Butterflies over the meadows round the building, by day.
+      const flutter = (() => {
+        const r = rng(58);
+        const homes = [];
+        for (let i = 0; i < 4000 && homes.length < 220 * 3; i++) {
+          const x = -24 + r() * 70;
+          const z = -30 + r() * 105;
+          if (Math.abs(x) < 15 && z > -4 && z < 57) continue; // the building
+          if (x > -22 && x < -4.5 && z > -1 && z < 39) continue; // deck and terrace
+          if (TER.padDist(x, z) < 2) continue;
+          const h = TER.height(x, z);
+          if (h < TER.LAKE + 3) continue;
+          homes.push(x, h, z);
+        }
+        return WX.makeButterflies(new Float32Array(homes));
+      })();
+      R.add(flutter.mesh);
       const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => (x > -19.5 && x < -5 && z > -0.8 && z < 10.8) || (x > -22 && x < -4.5 && z > 9.5 && z < 39) });
       // Splashes: little rings where drops land near you.
       const SPL = 320;
@@ -2006,6 +2023,8 @@
         mist.u.col.value.copy(hemi.color).multiplyScalar(0.55 + hemi.intensity * 0.45).lerp(sun.color, 0.18 * smooth(e, -0.03, 0.15));
         birds.u.amount.value = smooth(e, -0.02, 0.12) * (1 - N.storm) * (1 - N.rain * 0.6);
         birds.mesh.visible = birds.u.amount.value > 0.01;
+        flutter.u.amount.value = smooth(e, 0.03, 0.18) * (1 - N.rain) * (1 - N.storm) * (1 - clamp(N.wind - 0.4, 0, 1));
+        flutter.mesh.visible = flutter.u.amount.value > 0.01;
         garden.update();
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;

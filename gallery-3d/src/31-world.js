@@ -395,6 +395,113 @@
       return { mesh, u };
     }
 
+    // ---------- Butterflies ----------
+    // Little two-winged flutterers by day, each looping round its own spot
+    // in the meadow: wings beating fast, a dip and a rise, now and then a
+    // glide. Wing shape and markings are drawn in the fragment shader.
+    function makeButterflies(homes) {
+      const n = homes.length / 3;
+      const wing = new THREE.BufferGeometry();
+      // two quads hinged on the body line (x = 0); uv.x 0 at the body, 1 at the tip
+      const P = [];
+      const UV = [];
+      for (const sd of [-1, 1]) {
+        const q = [[0, -0.7], [1, -0.7], [1, 0.75], [0, 0.75]];
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          P.push(sd * q[k][0], 0, q[k][1]);
+          UV.push(q[k][0], q[k][1]);
+        }
+      }
+      wing.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+      wing.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(UV), 2));
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute("position", wing.attributes.position);
+      g.setAttribute("uv", wing.attributes.uv);
+      const r = rng(57);
+      const seeds = new Float32Array(n * 4);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      const COLS = [[1.0, 0.55, 0.1], [1.0, 0.9, 0.35], [0.35, 0.6, 1.0], [0.97, 0.97, 0.92], [1.0, 0.45, 0.6], [0.6, 0.95, 0.5]];
+      const cols = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) cols.set(COLS[Math.floor(r() * COLS.length)], i * 3);
+      g.setAttribute("home", new THREE.InstancedBufferAttribute(homes, 3));
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.setAttribute("bcol", new THREE.InstancedBufferAttribute(cols, 3));
+      g.instanceCount = n;
+      const u = { time: U.time, amount: { value: 0 }, sky: U.skyLight, wind: U.wind, windDir: U.windDir };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec3 home;
+          attribute vec4 seed;
+          attribute vec3 bcol;
+          uniform float time, amount, wind;
+          uniform vec2 windDir;
+          varying vec2 vUv;
+          varying vec3 vC;
+          varying float vSpot;
+          vec3 path(float t, vec4 s) {
+            return vec3(sin(t * 0.37 + s.x * 30.0) * 2.4 + sin(t * 1.3 + s.y * 9.0) * 0.6,
+                        0.55 + s.w * 1.2 + sin(t * 0.9 + s.z * 20.0) * 0.35 + abs(sin(t * 2.1 + s.x * 7.0)) * 0.25,
+                        cos(t * 0.29 + s.y * 30.0) * 2.4 + cos(t * 1.1 + s.w * 9.0) * 0.6);
+          }
+          void main() {
+            float t = time * (0.8 + seed.y * 0.4);
+            vec3 p = home + path(t, seed);
+            p.xz += windDir * wind * 1.5 * sin(time * 0.6 + seed.x * 10.0);
+            vec3 fwd = path(t + 0.05, seed) - path(t, seed);
+            fwd.y *= 0.3;
+            fwd = normalize(fwd + vec3(1e-4, 0.0, 0.0));
+            vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+            vec3 up = cross(right, fwd);
+            float glide = smoothstep(0.55, 0.9, sin(time * 0.7 + seed.z * 17.0));
+            float flap = mix(sin(time * (16.0 + seed.w * 6.0) + seed.x * 40.0), 0.25, glide);
+            float ang = flap * 1.15;
+            vec3 lp = position;
+            float side = sign(lp.x);
+            float span = abs(lp.x);
+            // fold each wing up round the body line
+            vec3 wl = vec3(side * span * cos(ang), span * sin(ang) + 0.0, lp.z);
+            float sz = 0.09 + seed.z * 0.05;
+            vec3 world = p + (right * wl.x + up * wl.y + fwd * wl.z) * sz;
+            vUv = uv;
+            vC = bcol;
+            vSpot = seed.x;
+            float on = step(seed.z * 0.98 + 0.01, amount);
+            gl_Position = on > 0.5 ? projectionMatrix * viewMatrix * vec4(world, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 sky;
+          varying vec2 vUv;
+          varying vec3 vC;
+          varying float vSpot;
+          void main() {
+            // forewing (front, big) and hindwing (back, rounder)
+            vec2 a = (vUv - vec2(0.42, 0.28)) / vec2(0.6, 0.42);
+            vec2 b = (vUv - vec2(0.3, -0.32)) / vec2(0.42, 0.36);
+            float fa = dot(a, a);
+            float fb = dot(b, b);
+            float inside = min(fa, fb);
+            if (inside > 1.0) discard;
+            vec3 c = vC;
+            // dark border and a vein or two
+            c *= mix(1.0, 0.12, smoothstep(0.62, 0.86, inside));
+            c *= 1.0 - 0.5 * smoothstep(0.035, 0.0, abs(vUv.y - vUv.x * 0.35 - 0.05)) * step(fa, 1.0);
+            // pale spots near the tips of the forewings
+            vec2 sp = vUv - vec2(0.78, 0.5);
+            c = mix(c, vec3(0.95), smoothstep(0.012, 0.004, dot(sp, sp)) * step(0.4, vSpot));
+            // dark body at the hinge
+            c *= mix(0.15, 1.0, smoothstep(0.02, 0.07, vUv.x));
+            gl_FragColor = vec4(c * (0.35 + sky * 0.95), 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      return { mesh, u };
+    }
+
     // ---------- Rain on glass ----------
     // Drops land and dry on sloped or flat glass (the skylight); on upright
     // glass they run down in streaks. Lit by the sky's colour (U.skyLight).
@@ -745,5 +852,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();

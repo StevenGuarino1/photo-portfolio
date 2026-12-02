@@ -121,6 +121,10 @@
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
+        vec3 rotAxis(vec3 v, vec3 k, float a) {
+          float c = cos(a);
+          return v * c + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - c);
+        }
         vec3 hueShift(vec3 c, float a) {
           const vec3 k = vec3(0.57735);
           float ca = cos(a);
@@ -168,26 +172,48 @@
           float sky = smoothstep(-0.02, 0.12, h);
           if (stars > 0.002) {
             vec3 acc = vec3(0.0);
+            // The night is a bit of a trip: the whole sky turns slowly, and
+            // three whirlpools twist the stars back and forth round them,
+            // with faint spiral glows, like a painting of a starry night.
+            vec3 sd = rotAxis(d, normalize(vec3(0.0, 0.8, 0.6)), time * 0.004);
+            vec3 swirlGlow = vec3(0.0);
+            for (int k = 0; k < 3; k++) {
+              vec3 cdir = normalize(k == 0 ? vec3(-0.75, 0.45, 0.2) : k == 1 ? vec3(0.3, 0.6, -0.7) : vec3(0.5, 0.75, 0.6));
+              float cd = acos(clamp(dot(sd, cdir), -1.0, 1.0));
+              float tw = sin(time * 0.05 + float(k) * 2.1) * 0.9 + 0.5;
+              float fall = exp(-cd * cd / 0.03);
+              vec3 t1 = normalize(cross(cdir, vec3(0.0, 1.0, 0.0)));
+              vec3 t2 = cross(cdir, t1);
+              float a = atan(dot(sd, t2), dot(sd, t1));
+              float arm = smoothstep(0.55, 1.0, sin(a * 2.0 + cd * 34.0 - time * 0.25));
+              swirlGlow += mix(vec3(0.25, 0.45, 0.9), vec3(0.85, 0.75, 0.35), float(k) * 0.5) * arm * fall * 0.1;
+              sd = rotAxis(sd, cdir, tw * fall * 0.9);
+            }
+            // a slow wave of brightness rolling across the sky
+            float wave = 0.72 + 0.28 * sin(time * 0.5 - dot(sd, normalize(vec3(1.0, 0.2, 0.4))) * 9.0);
             for (int L = 0; L < 2; L++) {
               float sc = L == 0 ? 160.0 : 330.0;
-              vec3 p = d * sc;
+              vec3 p = sd * sc;
               vec3 c = floor(p);
               float r = hash3(c + float(L) * 17.0);
               vec3 off = vec3(hash3(c + 1.3), hash3(c + 2.7), hash3(c + 5.1)) - 0.5;
               float dd = length(fract(p) - 0.5 - off * 0.5);
-              float tw = 0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0);
+              float tw = (0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0)) * wave;
               float s = step(L == 0 ? 0.993 : 0.985, r) * (1.0 - smoothstep(0.0, 0.28, dd)) * tw;
               vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash3(c + 9.0));
+              // colours drifting, each star out of step with the next
+              tint = mix(tint, hueShift(vec3(1.0, 0.45, 0.75), time * 0.06 + hash3(c + 6.0) * 6.28), 0.4);
               acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
             }
+            acc += swirlGlow;
             vec3 mwN = normalize(vec3(0.42, 0.3, 0.86));
-            float off = dot(d, mwN);
+            float off = dot(sd, mwN);
             float band = exp(-off * off / 0.022);
-            float dust = fbm3(d * 7.0 + 3.0);
-            float lanes = smoothstep(0.38, 0.62, fbm3(d * 13.0));
+            float dust = fbm3(sd * 7.0 + 3.0);
+            float lanes = smoothstep(0.38, 0.62, fbm3(sd * 13.0));
             vec3 mw = mix(vec3(0.45, 0.5, 0.8), vec3(0.95, 0.8, 0.65), dust) * band * (0.3 + 0.9 * dust) * (0.35 + 0.65 * lanes);
             // more faint stars in the band
-            vec3 p3 = d * 620.0;
+            vec3 p3 = sd * 620.0;
             float r3 = hash3(floor(p3));
             acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
             // Now and then a shooting star: a short bright streak along a

@@ -1662,7 +1662,40 @@
         panel(G.x1 - G.x0, G.z1 - G.z0, ceilLow, (G.x0 + G.x1) / 2, CEIL - 0.005, (G.z0 + G.z1) / 2, 0, Math.PI / 2);
         panel(G.z1 - G.z0, CEIL - Y, M.plaster, G.x1, (Y + CEIL) / 2, (G.z0 + G.z1) / 2, -Math.PI / 2, 0, 3);
         panel(G.x1 - G.x0, CEIL - Y, M.plaster, (G.x0 + G.x1) / 2, (Y + CEIL) / 2, G.z0, 0, 0, 3);
-        panel(G.x1 - G.x0, CEIL - Y, M.plaster, (G.x0 + G.x1) / 2, (Y + CEIL) / 2, G.z1, Math.PI, 0, 3);
+        // The far end is the cliff itself, left raw: faceted rock bulging
+        // into the room, flush with the walls at its edges.
+        {
+          const wx = G.x1 - G.x0;
+          const wy = CEIL - Y;
+          const g = new THREE.PlaneGeometry(wx, wy, 14, 6);
+          const pos = g.attributes.position;
+          const col = new Float32Array(pos.count * 3);
+          const rr = rng(733);
+          for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const y = pos.getY(i);
+            const edge = Math.min(wx / 2 - Math.abs(x), wy / 2 - Math.abs(y));
+            const taper = clamp(edge / 0.9, 0, 1);
+            const n = TER.fbm(x * 0.45 + 3, y * 0.6 + 11, 3);
+            pos.setX(i, x + (rr() - 0.5) * 0.18 * taper);
+            pos.setY(i, y + (rr() - 0.5) * 0.18 * taper);
+            const depth = (0.1 + n * 0.8 + rr() * 0.2) * taper;
+            pos.setZ(i, depth);
+            // darker in the hollows, warmer on the faces that stand out
+            const v = 0.14 + depth * 0.26 + rr() * 0.06;
+            col.set([v * 1.12, v * 0.92, v * 0.74], i * 3);
+          }
+          g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+          const rock = new THREE.Mesh(g.toNonIndexed(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true }));
+          rock.geometry.computeVertexNormals();
+          rock.position.set((G.x0 + G.x1) / 2, (Y + CEIL) / 2, G.z1);
+          rock.rotation.y = Math.PI;
+          rock.castShadow = rock.receiveShadow = true;
+          R.add(rock);
+          walls.push([G.x0, G.z1 - 0.75, G.x1, G.z1 - 0.75, Y - 0.5, Y + 3]);
+        }
+        // A timber slat ceiling, the battens running out toward the view.
+        for (let z = G.z0 + 0.2; z < G.z1 - 0.1; z += 0.26) slab(G.x0 + 0.05, G.x1 - 0.05, CEIL - 0.13, CEIL - 0.01, z - 0.03, z + 0.03, M.glulam);
         slab(G.x1, G.x1 + 0.3, Y, CEIL, G.z0 - 0.3, G.z1 + 0.3, M.concrete);
         slab(G.x0, G.x1, Y, CEIL, G.z0 - 0.3, G.z0, M.concrete);
         slab(G.x0, G.x1, Y, CEIL, G.z1, G.z1 + 0.3, M.concrete);
@@ -1687,10 +1720,10 @@
         SURF.push((x, z) => (x > G.x0 - 0.3 && x < G.x1 + 0.5 && z > T.z0 - 0.5 && z < T.z1 + 0.5 && !inBuilding(x, z) ? 0 : null));
         // Light: a long warm wash from the ceiling, and pools by the photos.
         const wash = new THREE.RectAreaLight(0xffe2bf, 5, 1.2, G.z1 - G.z0 - 2);
-        wash.position.set(G.x1 - 2.2, CEIL - 0.02, (G.z0 + G.z1) / 2);
+        wash.position.set(G.x1 - 2.2, CEIL - 0.17, (G.z0 + G.z1) / 2);
         wash.rotation.x = -Math.PI / 2;
         R.add(wash);
-        slab(G.x1 - 2.8, G.x1 - 1.6, CEIL - 0.03, CEIL, G.z0 + 1, G.z1 - 1, new THREE.MeshBasicMaterial({ color: 0xfff1de }));
+        slab(G.x1 - 2.3, G.x1 - 2.1, CEIL - 0.16, CEIL - 0.13, G.z0 + 1, G.z1 - 1, new THREE.MeshBasicMaterial({ color: 0xfff1de }));
         // The back wall: photos and empty frames, three bays.
         const used = new Set([...HANG.west, ...HANG.east, ...HANG.far].flat());
         const spare = PHOTOS.map((p) => p.stem).filter((s) => !used.has(s));

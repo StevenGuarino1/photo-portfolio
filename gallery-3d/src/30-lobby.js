@@ -1608,21 +1608,112 @@
       // ---------- Furniture ----------
       const blockers = [];
       const benchSteel = mat(0x1a1a1a);
-      for (let z = 15.5; z < LEN - 3; z += 14) {
-        const b = new THREE.Group();
-        const top = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 2.0), M.glulam);
-        top.position.y = 0.45;
-        top.castShadow = top.receiveShadow = true;
-        b.add(top);
-        for (const dz of [-0.85, 0.85]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.05), benchSteel);
-          leg.position.set(0, 0.21, dz);
-          leg.castShadow = true;
-          b.add(leg);
+      // A rill: long still pools of water down the middle of the hall, in
+      // dark stone, broken by gaps you can cross. The skylight shines in
+      // them; the surface drifts slowly toward the far end; after dark a
+      // faint light moves in the water. Benches sit beside them, facing
+      // the photos.
+      const RILL = { half: 0.42, curb: 0.11, top: 0.16, water: 0.115, z0: 13, z1: LEN - 4.5, gap: 2.4 };
+      const rillNormal = canvasTex(128, 256, (g, w, h) => {
+        // smooth tileable swells -> a normal map
+        const hgt = new Float32Array(w * h);
+        const r = rng(77);
+        const waves = Array.from({ length: 9 }, () => [1 + Math.floor(r() * 3), 1 + Math.floor(r() * 6), r() * 6.28, 0.3 + r()]);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          let v = 0;
+          for (const [a, b, ph, amp] of waves) v += Math.sin((x / w) * a * 6.2832 + (y / h) * b * 6.2832 + ph) * amp;
+          hgt[y * w + x] = v;
         }
-        b.position.set(0, 0, z);
-        R.add(b);
-        for (const k of [-0.7, 0, 0.7]) blockers.push({ x: 0, z: z + k, r: 0.35 });
+        const img = g.createImageData(w, h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const at = (xx, yy) => hgt[((yy + h) % h) * w + ((xx + w) % w)];
+          const nx = (at(x - 1, y) - at(x + 1, y)) * 2.2;
+          const ny = (at(x, y - 1) - at(x, y + 1)) * 2.2;
+          const l = Math.hypot(nx, ny, 1);
+          const i = (y * w + x) * 4;
+          img.data[i] = (nx / l * 0.5 + 0.5) * 255;
+          img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+          img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255;
+          img.data[i + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
+      }, { srgb: false });
+      const rillGlow = canvasTex(64, 256, (g, w, h) => {
+        g.fillStyle = "#000";
+        g.fillRect(0, 0, w, h);
+        const r = rng(78);
+        for (let i = 0; i < 26; i++) {
+          const x = r() * w;
+          const y = r() * h;
+          const rad = 4 + r() * 16;
+          for (const oy of [-h, 0, h]) {
+            const grad = g.createRadialGradient(x, y + oy, 0, x, y + oy, rad);
+            grad.addColorStop(0, `rgba(255,255,255,${0.35 + r() * 0.5})`);
+            grad.addColorStop(1, "rgba(255,255,255,0)");
+            g.fillStyle = grad;
+            g.fillRect(x - rad, y + oy - rad, rad * 2, rad * 2);
+          }
+        }
+      });
+      const rillMat = new THREE.MeshStandardMaterial({
+        color: 0x08151a, roughness: 0.03, metalness: 0.15, envMapIntensity: 1.6,
+        normalMap: rillNormal, normalScale: new THREE.Vector2(0.045, 0.045),
+        emissive: 0x2bd9ff, emissiveMap: rillGlow, emissiveIntensity: 0,
+      });
+      const rillStone = new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.55 });
+      const rillLine = new THREE.MeshBasicMaterial({ color: 0xffc58a, toneMapped: false });
+      const rillPools = [];
+      {
+        const n = Math.max(1, Math.round((RILL.z1 - RILL.z0 + RILL.gap) / 12));
+        const len = (RILL.z1 - RILL.z0 - RILL.gap * (n - 1)) / n;
+        const o = RILL.half + RILL.curb;
+        for (let i = 0; i < n; i++) {
+          const a = RILL.z0 + i * (len + RILL.gap);
+          const b = a + len;
+          slab(-o, -RILL.half, 0, RILL.top, a, b, rillStone);
+          slab(RILL.half, o, 0, RILL.top, a, b, rillStone);
+          slab(-RILL.half, RILL.half, 0, RILL.top, a, a + RILL.curb, rillStone);
+          slab(-RILL.half, RILL.half, 0, RILL.top, b - RILL.curb, b, rillStone);
+          const wgeo = new THREE.PlaneGeometry(RILL.half * 2, len - RILL.curb * 2);
+          wgeo.rotateX(-Math.PI / 2);
+          const water = new THREE.Mesh(wgeo, rillMat);
+          water.position.set(0, RILL.water, (a + b) / 2);
+          water.receiveShadow = true;
+          water.userData.keep = true;
+          R.add(water);
+          rillPools.push(water);
+          // A thin warm line of light under each lip, for night.
+          for (const sx of [-1, 1]) {
+            const line = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, len - RILL.curb * 2 - 0.1), rillLine);
+            line.position.set(sx * (RILL.half - 0.012), RILL.top - 0.03, (a + b) / 2);
+            line.userData.keep = true;
+            R.add(line);
+            glowBits.push(line);
+          }
+          // Its kerb blocks you (ground floor only).
+          walls.push([-o, a, o, a, -0.5, 2], [-o, b, o, b, -0.5, 2], [-o, a, -o, b, -0.5, 2], [o, a, o, b, -0.5, 2]);
+          // Benches beside it, facing the walls, one each side, staggered.
+          for (const sx of [-1, 1]) {
+            const bz = a + len * (sx < 0 ? 0.32 : 0.68);
+            const bench = new THREE.Group();
+            const top = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 2.0), M.glulam);
+            top.position.y = 0.45;
+            top.castShadow = top.receiveShadow = true;
+            bench.add(top);
+            for (const dz of [-0.85, 0.85]) {
+              const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.05), benchSteel);
+              leg.position.set(0, 0.21, dz);
+              leg.castShadow = true;
+              bench.add(leg);
+            }
+            const bx = sx * 1.75;
+            bench.position.set(bx, 0, bz);
+            R.add(bench);
+            walls.push([bx - 0.3, bz - 1, bx - 0.3, bz + 1, -0.5, 2], [bx + 0.3, bz - 1, bx + 0.3, bz + 1, -0.5, 2], [bx - 0.3, bz - 1, bx + 0.3, bz - 1, -0.5, 2], [bx - 0.3, bz + 1, bx + 0.3, bz + 1, -0.5, 2]);
+          }
+        }
+        rillNormal.repeat.set(0.5, (len - RILL.curb * 2) / (RILL.half * 2 * 6));
+        rillGlow.repeat.copy(rillNormal.repeat);
       }
       // Two trees growing in the foyer, in big concrete planters.
       for (const [px, pz] of [[-4.3, 8.4], [4.3, 8.4]]) {
@@ -1800,6 +1891,10 @@
         poolMat.opacity = 0.08 + 0.32 * lampK;
         stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK);
         washMat.opacity = 0.55 * lampK;
+        // The rill drifts toward the far end; after dark a light moves in it.
+        rillNormal.offset.y -= dt * 0.02;
+        rillGlow.offset.y -= dt * 0.035;
+        rillMat.emissiveIntensity = 0.5 * WX.U.glow.value + 0.04 * lampK;
         lanternMat.opacity = 0.16 * lampK;
         for (const b of glowBits) b.visible = lampK > 0.01;
         // Rain, debris in a gale, splashes, lightning.

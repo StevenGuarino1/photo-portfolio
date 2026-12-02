@@ -1727,6 +1727,161 @@
         blockers.push({ x: px, z: pz, r: 1.05 });
       }
 
+      // Sunbeams: light falling through the skylight shows in the air of the
+      // hall, striped by the roof beams, with dust drifting in it (moonbeams
+      // at night). Ray-marched in a box the size of the hall: each step asks
+      // "can I see the sky through the skylight from here, past the beams?"
+      const shaftU = {
+        uL: { value: new THREE.Vector3(0, 1, 0) },
+        uC: { value: new THREE.Color(0) },
+        uM: { value: 1 },
+        uTime: WX.U.time,
+      };
+      const SHAFT_DEFS = `
+        #define HH ${H.toFixed(2)}
+        #define HW ${W.toFixed(2)}
+        #define HZ0 ${Z0.toFixed(2)}
+        #define HZ1 ${LEN.toFixed(2)}
+        #define SX ${SKY_X.toFixed(2)}
+        #define SZ0 ${SKY_Z0.toFixed(2)}
+        #define SZ1 ${SKY_Z1.toFixed(2)}
+        #define CL0 ${CL0.toFixed(2)}
+        #define CL1 ${CL1.toFixed(2)}
+        #define FOY ${FOYER.toFixed(2)}
+        uniform vec3 uL;
+        uniform vec3 uC;
+        uniform float uTime;
+        float shaftAt(vec3 p) {
+          // low sun slants in through the clerestory on its side
+          float cl = 0.0;
+          if (abs(uL.x) > 0.05) {
+            vec3 c = p + uL * ((sign(uL.x) * HW - p.x) / uL.x);
+            cl = step(CL0, c.y) * step(c.y, CL1) * step(FOY, c.z) * step(c.z, HZ1);
+            cl *= smoothstep(0.06, 0.14, abs(mod(c.z - SZ0 + 1.75, 3.5) - 1.75));
+          }
+          if (p.y > HH - 0.7) return cl;
+          vec3 q = p + uL * ((HH - p.y) / uL.y);
+          float lit = step(abs(q.x), SX) * step(SZ0, q.z) * step(q.z, SZ1);
+          for (int k = 0; k < 2; k++) {
+            float y = HH - 0.7 + float(k) * 0.7;
+            float zb = p.z + uL.z * ((y - p.y) / uL.y);
+            float d = abs(mod(zb - SZ0 + 1.75, 3.5) - 1.75);
+            lit *= smoothstep(0.1, 0.2, d);
+          }
+          return max(lit, cl);
+        }
+        float dHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float dNoise(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(dHash(i), dHash(i + vec3(1, 0, 0)), f.x), mix(dHash(i + vec3(0, 1, 0)), dHash(i + vec3(1, 1, 0)), f.x), f.y),
+                     mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+        }`;
+      const shaftMat = new THREE.ShaderMaterial({
+        uniforms: shaftU,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.BackSide,
+        vertexShader: `
+          varying vec3 vW;
+          void main() {
+            vec4 w = modelMatrix * vec4(position, 1.0);
+            vW = w.xyz;
+            gl_Position = projectionMatrix * viewMatrix * w;
+          }`,
+        fragmentShader: `
+          varying vec3 vW;
+          ${SHAFT_DEFS}
+          #define STEPS ${Q.density < 0.6 ? 14 : 30}
+          void main() {
+            vec3 ro = cameraPosition;
+            vec3 rd = normalize(vW - ro);
+            float tFar = distance(vW, ro);
+            // where the ray enters the hall's box (0 if we're inside it)
+            vec3 lo = vec3(-HW, 0.0, HZ0);
+            vec3 hi = vec3(HW, HH, HZ1);
+            vec3 inv = 1.0 / rd;
+            vec3 t0 = (lo - ro) * inv;
+            vec3 t1 = (hi - ro) * inv;
+            vec3 tmin = min(t0, t1);
+            float tNear = max(0.0, max(tmin.x, max(tmin.y, tmin.z)));
+            float len = max(0.0, tFar - tNear);
+            float dt = len / float(STEPS);
+            // a steady 4x4 ordered offset (no sparkle from frame to frame)
+            vec2 fc = mod(floor(gl_FragCoord.xy), 4.0);
+            float jit = (mod(fc.x * 2.0 + fc.y * 3.0, 4.0) * 4.0 + mod(fc.x + fc.y * 2.0, 4.0)) / 16.0;
+            float acc = 0.0;
+            for (int i = 0; i < STEPS; i++) {
+              vec3 p = ro + rd * (tNear + (float(i) + jit) * dt);
+              float lit = shaftAt(p);
+              if (lit > 0.0) {
+                float dust = 0.55 + 0.9 * dNoise(p * 0.7 + vec3(0.0, uTime * 0.05, uTime * 0.08));
+                acc += lit * dust * dt;
+              }
+            }
+            // light scatters most when you look toward the sun
+            float phase = 0.55 + 0.9 * pow(max(0.0, dot(rd, uL)), 4.0);
+            gl_FragColor = vec4(uC * acc * phase, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      });
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(W * 2 - 0.02, H - 0.02, LEN - Z0 - 0.02), shaftMat);
+      shaft.position.set(0, H / 2, (Z0 + LEN) / 2);
+      shaft.renderOrder = 8;
+      shaft.frustumCulled = false;
+      shaft.userData.keep = true;
+      R.add(shaft);
+      // Dust motes: specks all through the hall that glint only in the beams.
+      const MOTES = Math.round(2600 * Math.max(0.4, Q.density));
+      const moteGeo = new THREE.BufferGeometry();
+      {
+        const r = rng(91);
+        const pos = new Float32Array(MOTES * 3);
+        for (let i = 0; i < MOTES; i++) pos.set([(r() * 2 - 1) * (W - 0.2), 0.2 + r() * (H - 1), Z0 + 0.3 + r() * (LEN - Z0 - 0.6)], i * 3);
+        moteGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      }
+      const moteMat = new THREE.ShaderMaterial({
+        uniforms: shaftU,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexShader: `
+          ${SHAFT_DEFS}
+          varying float vA;
+          void main() {
+            vec3 p = position;
+            float s = dHash(p);
+            // drift and tumble slowly, wrapping round inside the hall
+            p += vec3(sin(uTime * 0.13 + s * 40.0), 0.0, cos(uTime * 0.11 + s * 31.0)) * 0.35;
+            p.y = mod(p.y - uTime * (0.01 + s * 0.02), HH - 2.0) + 0.2;
+            p.z += uTime * 0.03;
+            p.z = HZ0 + 0.3 + mod(p.z - HZ0 - 0.3, HZ1 - HZ0 - 0.6);
+            vA = shaftAt(p) * (0.4 + 0.6 * sin(uTime * (1.0 + s * 2.0) + s * 60.0) * 0.5 + 0.3);
+            vec4 mv = viewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            gl_PointSize = vA > 0.0 ? clamp(26.0 / -mv.z, 1.0, 4.0) : 0.0;
+          }`,
+        fragmentShader: `
+          uniform vec3 uC;
+          uniform float uM;
+          varying float vA;
+          void main() {
+            vec2 c = gl_PointCoord - 0.5;
+            float a = smoothstep(0.5, 0.0, length(c)) * vA;
+            gl_FragColor = vec4(uC * 7.0 * uM * a, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }`,
+      });
+      const motes = new THREE.Points(moteGeo, moteMat);
+      motes.frustumCulled = false;
+      motes.renderOrder = 8;
+      motes.userData.keep = true;
+      R.add(motes);
+
       // Everything static that shares a material, drawn as one.
       mergeStatic(R.root);
 
@@ -1867,6 +2022,12 @@
           sun.color.set(0x9db4ec);
           sun.intensity = 0.7 * moonVis * Math.max(0.15, 1 - N.cover * 0.85);
         }
+        // The beams through the skylight follow the sun (or moon).
+        shaftU.uL.value.copy(sun.position).sub(CENTER).normalize();
+        const beamK = shaftU.uL.value.y > 0.08 ? Math.min(0.03, sun.intensity * (e > -0.035 ? 0.006 : 0.007)) * smooth(shaftU.uL.value.y, 0.08, 0.2) : 0;
+        shaftU.uC.value.copy(sun.color).multiplyScalar(beamK);
+        shaftU.uM.value = e > -0.035 ? 0.7 : 0.6;
+        shaft.visible = motes.visible = beamK > 0.002;
         hemi.color.copy(L.hemiS);
         weatherGrey(hemi.color, N.cover * 0.8, N.dark * 0.5);
         hemi.groundColor.copy(L.hemiG);

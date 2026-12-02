@@ -278,7 +278,7 @@
         timber: new THREE.MeshStandardMaterial({ color: 0xffffff, map: boards(5, [120, 82, 52]), roughness: 0.74 }),
         glulam: new THREE.MeshStandardMaterial({ color: 0xd8b48a, roughness: 0.6 }),
         steel: new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.42, metalness: 0.65 }),
-        glass: new THREE.MeshStandardMaterial({ color: 0xa9c0c8, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 }),
+        glass: WX.rainOnGlass(new THREE.MeshStandardMaterial({ color: 0xa9c0c8, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 })),
         greenRoof: new THREE.MeshStandardMaterial({ color: 0xffffff, map: mottle(31, 256, 120, 70, 60, 30), roughness: 1 }),
         paving: new THREE.MeshStandardMaterial({ color: 0xffffff, map: canvasTex(512, 512, (g) => {
           const r = rng(41);
@@ -1735,6 +1735,7 @@
         landMat.color.setScalar(1 - wet * 0.28);
         M.water.roughness = 0.06 + wet * 0.3;
         WX.U.wet.value = wet;
+        WX.U.skyLight.value.copy(look.hor).lerp(look.zen, 0.3).multiplyScalar(0.8).addScalar(0.04 + WX.U.flash.value * 0.8);
         for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
         M.glass.opacity = 0.16 + night * 0.08;
         // The sky's light on everything (redrawn when it has changed).

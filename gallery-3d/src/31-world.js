@@ -20,6 +20,7 @@
       night: { value: 0 },        // 0 day, 1 deep night
       glow: { value: 0 },         // how much the night garden glows
       you: { value: new THREE.Vector3() }, // where you are (glowing plants answer you)
+      skyLight: { value: new THREE.Color(0.5, 0.55, 0.6) }, // what drops on glass catch
     };
     const WEATHERS = {
       clear: { cover: 0.12, dark: 0, wind: 0.12, rain: 0, fog: 1, storm: 0 },
@@ -394,6 +395,68 @@
       return { mesh, u };
     }
 
+    // ---------- Rain on glass ----------
+    // Drops land and dry on sloped or flat glass (the skylight); on upright
+    // glass they run down in streaks. Lit by the sky's colour (U.skyLight).
+    function rainOnGlass(material) {
+      material.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = U.time;
+        shader.uniforms.uWet = U.wet;
+        shader.uniforms.uSkyLight = U.skyLight;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", `#include <common>
+            varying vec3 vRW;
+            varying vec3 vRN;`)
+          .replace("#include <project_vertex>", `#include <project_vertex>
+            vRW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vRN = normalize(mat3(modelMatrix) * objectNormal);`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>
+            uniform float uTime, uWet;
+            uniform vec3 uSkyLight;
+            varying vec3 vRW;
+            varying vec3 vRN;
+            float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
+            // One layer of drops: each cell has at most one, which lands,
+            // sits and dries (or, running, slides down).
+            float dropLayer(vec2 p, float t, float run) {
+              vec2 id = floor(p);
+              float h = rh(id);
+              vec2 f = fract(p) - 0.5;
+              vec2 off = (vec2(rh(id + 1.3), rh(id + 7.1)) - 0.5) * 0.55;
+              float life = fract(t * (0.25 + h * 0.35) + h * 7.0);
+              float r = 0.1 + h * 0.14;
+              vec2 q = (f - off) * vec2(1.0, mix(1.0, 0.5, run));
+              float d = length(q);
+              float body = 1.0 - smoothstep(r * 0.75, r, d);
+              // a bead: light gathered in its lower half, a glint up top
+              float lens = clamp(0.5 - q.y / r, 0.0, 1.0);
+              float glint = 1.0 - smoothstep(0.0, r * 0.22, length(q - vec2(-r * 0.3, r * 0.35)));
+              return body * (0.25 + lens * 0.55 + glint * 0.8) * (1.0 - life * life) * step(0.3, h);
+            }`)
+          .replace("#include <dithering_fragment>", `#include <dithering_fragment>
+            if (uWet > 0.01) {
+              float flatK = smoothstep(0.25, 0.6, abs(vRN.y));
+              vec2 side = vec2(vRW.x * vRN.z - vRW.z * vRN.x, vRW.y);
+              float dr;
+              if (flatK > 0.5) {
+                vec2 p = vRW.xz * 9.0;
+                dr = dropLayer(p, uTime, 0.0) + dropLayer(p * 1.9 + 3.7, uTime * 1.3, 0.0) * 0.7;
+              } else {
+                vec2 p = vec2(side.x * 8.0, side.y * 6.0);
+                float col = floor(p.x);
+                p.y += uTime * (0.8 + rh(vec2(col, 2.0)) * 1.6);
+                dr = dropLayer(p, uTime * 0.6, 1.0) + dropLayer(vec2(side.x, side.y) * 13.0 + 1.3, uTime, 0.0) * 0.6;
+              }
+              dr *= uWet;
+              gl_FragColor.rgb += uSkyLight * dr * 0.9;
+              gl_FragColor.a = max(gl_FragColor.a, min(0.7, dr * 0.55));
+            }`);
+      };
+      material.customProgramCacheKey = () => "rainOnGlass";
+      return material;
+    }
+
     // ---------- Rain ----------
     // Streaks in a box that travels with you, each drop wrapping round it,
     // slanted by the wind. `dry(x, y, z)` is written into the shader as
@@ -682,5 +745,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();

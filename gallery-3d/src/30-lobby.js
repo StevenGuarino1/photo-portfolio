@@ -1914,6 +1914,48 @@
       const rainLoG = A.gain(0);
       A.hiss().connect(rainLo).connect(rainLoG).connect(A.bus);
       let outK = 0;
+      // Night: crickets in the grass, and the garden's soft glass chimes,
+      // with an echo off the valley. A chord rings as the wave of light
+      // from the hall passes you.
+      const ctx = A.ctx;
+      const echo = ctx.createDelay(1.0);
+      echo.delayTime.value = 0.41;
+      const echoFb = A.gain(0.36);
+      const echoF = A.filter("lowpass", 2200, 0.7);
+      echo.connect(echoF).connect(echoFb).connect(echo);
+      const echoOut = A.gain(0.55);
+      echo.connect(echoOut).connect(A.bus);
+      const chimes = A.gain(1);
+      chimes.connect(A.bus);
+      chimes.connect(echo);
+      const ping = (f, when, vol, dur = 2.8) => {
+        for (const [mult, v, d] of [[1, vol, dur], [2.76, vol * 0.22, dur * 0.45], [5.4, vol * 0.06, dur * 0.25]]) {
+          const o = ctx.createOscillator();
+          o.type = "sine";
+          o.frequency.value = f * mult;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0, when);
+          g.gain.linearRampToValueAtTime(v, when + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0004, when + d);
+          o.connect(g).connect(chimes);
+          o.start(when);
+          o.stop(when + d + 0.1);
+        }
+      };
+      const PENTA = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
+      const crickets = [-0.75, 0.15, 0.8].map((pan, i) => {
+        const o = ctx.createOscillator();
+        o.frequency.value = 4250 + i * 260;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        const panner = ctx.createStereoPanner();
+        panner.pan.value = pan;
+        o.connect(g).connect(panner).connect(A.bus);
+        o.start();
+        return { g, next: 0, rate: 0.85 + i * 0.31 };
+      });
+      let nextChime = 0;
+      let waveR = 0;
       // Thunder: a crack if it's close, then a long rolling rumble, timed
       // by the distance (sound takes ~3 s a kilometre).
       function thunder(dist, k) {
@@ -1965,6 +2007,36 @@
           const rn = Math.min(1.3, WX.now.rain);
           rainHiG.gain.setTargetAtTime(rn * 0.1 * (0.12 + outK * 0.88), now, 0.4);
           rainLoG.gain.setTargetAtTime(rn * 0.13 * (0.45 + (1 - outK) * 0.55), now, 0.4);
+          // The night garden.
+          const glow = WX.U.glow.value;
+          const crK = glow * outK * (1 - Math.min(1, rn));
+          for (const c of crickets) {
+            if (now < c.next - 0.12) continue;
+            const t0 = Math.max(now + 0.02, c.next);
+            if (crK > 0.02) {
+              for (let p = 0; p < 3; p++) {
+                const s0 = t0 + p * 0.048;
+                c.g.gain.setValueAtTime(0, s0);
+                c.g.gain.linearRampToValueAtTime(0.014 * crK, s0 + 0.006);
+                c.g.gain.linearRampToValueAtTime(0, s0 + 0.03);
+              }
+            }
+            c.next = t0 + c.rate + Math.random() * 0.2;
+          }
+          const gk = glow * (0.25 + outK * 0.75) * (1 - Math.min(1, rn) * 0.6);
+          if (now > nextChime && gk > 0.05) {
+            ping(PENTA[Math.floor(Math.random() * PENTA.length)], now + 0.02, 0.022 * gk);
+            nextChime = now + 2.2 + Math.random() * 5.5;
+          }
+          const tt = WX.U.time.value;
+          const r = (tt * 9) % 150;
+          const you = R.player;
+          const dHall = Math.hypot(you.x, you.z - 24);
+          if (r < waveR) waveR = 0;
+          if (waveR <= dHall && r > dHall && gk > 0.05) {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => ping(f, now + 0.02 + i * 0.07, 0.018 * gk, 4));
+          }
+          waveR = r;
         },
       };
     },

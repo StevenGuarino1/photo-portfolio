@@ -502,6 +502,84 @@
       return { mesh, u };
     }
 
+    // ---------- Eaves ----------
+    // In rain, water runs off every roof edge in thin falling streams: a
+    // curtain hung from each edge down to whatever is below, drawn as
+    // dashes falling in columns, leaning with the wind.
+    // edges: [[x0, z0, x1, z1, yTop]], below(x, z, yTop) -> y of what's under it
+    function makeEaves(edges, below) {
+      const P = [];
+      const A = []; // along (m), drop (m)
+      const idx = [];
+      for (const [x0, z0, x1, z1, top] of edges) {
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        const n = Math.max(1, Math.ceil(len / 0.5));
+        const base = P.length / 3;
+        for (let i = 0; i <= n; i++) {
+          const f = i / n;
+          const x = x0 + (x1 - x0) * f;
+          const z = z0 + (z1 - z0) * f;
+          const bot = Math.min(top - 0.3, below(x, z, top));
+          P.push(x, top, z, x, bot, z);
+          A.push(f * len + x0 * 3.1 + z0 * 1.7, 0, f * len + x0 * 3.1 + z0 * 1.7, top - bot);
+          if (i < n) {
+            const k = base + i * 2;
+            idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
+      g.setAttribute("eave", new THREE.BufferAttribute(new Float32Array(A), 2));
+      g.setIndex(idx);
+      const u = { time: U.time, amount: { value: 0 }, col: { value: new THREE.Color(0xaabbcc) }, wind: U.wind, windDir: U.windDir };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec2 eave;
+          uniform float wind;
+          uniform vec2 windDir;
+          varying vec2 vE;
+          void main() {
+            vec3 p = position;
+            // the stream leans downwind, more the further it has fallen
+            p.xz += windDir * wind * eave.y * 0.22;
+            vE = eave;
+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+          }`,
+        fragmentShader: `
+          uniform float time, amount;
+          uniform vec3 col;
+          varying vec2 vE;
+          float eh(float n) { return fract(sin(n * 91.7) * 43758.5453); }
+          void main() {
+            float colW = 0.11;
+            float c = floor(vE.x / colW);
+            float within = abs(fract(vE.x / colW) - 0.5) * 2.0;
+            float r = eh(c);
+            if (r > amount * 0.7) discard;
+            // a column of drops falling, each a short streak
+            float fall = time * (6.0 + r * 3.0) - vE.y + r * 20.0;
+            float y = fract(fall * (0.55 + eh(c + 3.1) * 0.4));
+            float streak = smoothstep(0.0, 0.08, y) * (1.0 - smoothstep(0.25, 0.42, y));
+            float thin = 1.0 - smoothstep(0.08, 0.3, within);
+            // fuller near the edge, breaking up into drops lower down
+            float a = thin * mix(0.55, streak, smoothstep(0.0, 0.6, vE.y)) * 0.42 * amount;
+            if (a < 0.004) discard;
+            gl_FragColor = vec4(col, a);
+            #include <colorspace_fragment>
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 6;
+      return { mesh, u };
+    }
+
     // ---------- Rain on glass ----------
     // Drops land and dry on sloped or flat glass (the skylight); on upright
     // glass they run down in streaks. Lit by the sky's colour (U.skyLight).
@@ -852,5 +930,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();

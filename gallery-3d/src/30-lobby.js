@@ -1974,6 +1974,26 @@
         const p = R.player;
         return !inBuilding(p.x, p.z);
       }
+      // Water running off the roof edges.
+      const eaves = (() => {
+        const wy = 4.86; // the wings' roof edge
+        const hy = RH + 0.05; // the hall's
+        const hx = W + WT + 1;
+        const hz0 = Z0 - WT - 1.2;
+        const hz1 = LEN + WT + 1;
+        const edges = [];
+        for (const sd of [-1, 1]) {
+          edges.push([sd * 13.35, 8.65, sd * 13.35, 51.35, wy]); // wing, long side
+          edges.push([sd * hx, 8.65, sd * 13.35, 8.65, wy]); // wing ends
+          edges.push([sd * hx, 51.35, sd * 13.35, 51.35, wy]);
+          edges.push([sd * hx, hz0, sd * hx, 8.95, hy]); // hall, past the wings
+          edges.push([sd * hx, 51.05, sd * hx, hz1, hy]);
+          edges.push([sd * hx, 8.95, sd * hx, 51.05, hy]); // hall onto the wing roofs
+        }
+        edges.push([-hx, hz0, hx, hz0, hy], [-hx, hz1, hx, hz1, hy]);
+        return WX.makeEaves(edges, (x, z, top) => floor(x, z, top - 1.2));
+      })();
+      scene.add(eaves.mesh);
       const update = (t, dt, { cor }) => {
         WX.U.time.value = t;
         // The weather eases toward what's been asked for, over ~10 s.
@@ -2085,6 +2105,10 @@
         rain.u.amount.value = N.rain * 0.75;
         rain.u.col.value.copy(look.hor).lerp(look.zen, 0.3).multiplyScalar(1.1).addScalar(0.1 + night * 0.03);
         rain.mesh.visible = N.rain > 0.01;
+        // the roofs keep running a little after the rain eases
+        eaves.u.amount.value += (clamp(N.rain * 1.1, 0, 1) - eaves.u.amount.value) * Math.min(1, dt * (N.rain > eaves.u.amount.value ? 0.25 : 0.08));
+        eaves.u.col.value.copy(rain.u.col.value);
+        eaves.mesh.visible = eaves.u.amount.value > 0.01;
         debris.u.cam.value.copy(camera.position);
         debris.u.wind.value.set(windV.x * push, windV.y * push);
         debris.u.amount.value = smooth(N.wind, 0.55, 1) * 0.9;

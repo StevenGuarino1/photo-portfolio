@@ -388,9 +388,155 @@
         float a = exp(-r * r * 6.0) * (1.0 - smoothstep(0.8, 1.0, r));`);
       R.add(spores.mesh);
 
+      const jellies = [];
+      // Sky jellies: soft glowing bells drifting in the air over the valley
+      // and round the hill after dark, pulsing as they swim, their long
+      // threads trailing and swaying. The "trip" part of the night.
+      const JELLY_PATH = `
+        vec3 jellyAt(vec3 base, vec4 s, float t) {
+          float sw = t * (0.55 + s.x * 0.35) + s.y * 40.0;
+          return base + vec3(sin(t * 0.021 + s.z * 9.0) * 22.0, sin(t * 0.07 + s.w * 6.0) * 3.0 + max(0.0, sin(sw)) * 0.35 + t * 0.0, cos(t * 0.017 + s.x * 9.0) * 22.0);
+        }`;
+      const JN = Math.round(18 * Math.max(0.5, Q.density));
+      const jBase = new Float32Array(JN * 3);
+      const jSeed = new Float32Array(JN * 4);
+      const jCol = new Float32Array(JN * 3);
+      const jSpots = [];
+      for (let i = 0; i < JN; i++) {
+        // Most over the valley below the deck and lookout; a few on the hill.
+        const valley = i % 4 !== 3;
+        const x = valley ? -40 - rnd() * 150 : 25 + rnd() * 60;
+        const z = valley ? -60 + rnd() * 180 : -30 + rnd() * 110;
+        const ground = Math.max(TER.height(x, z), TER.LAKE);
+        const y = valley ? Math.max(ground + 14, -45 + rnd() * 50) : ground + 9 + rnd() * 14;
+        jBase.set([x, y, z], i * 3);
+        jSeed.set([rnd(), rnd(), rnd(), rnd()], i * 4);
+        const c = PALETTE[[0, 2, 3, 4, 0, 1][i % 6]];
+        jCol.set([c.r, c.g, c.b], i * 3);
+        jSpots.push(i);
+      }
+      const jellyMat = (vertex, fragment) => {
+        const m = new THREE.ShaderMaterial({
+          uniforms: { uTime: U.time, uGlow: U.glow, uYou: U.you },
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          fog: false,
+          vertexShader: `
+            uniform float uTime, uGlow;
+            attribute vec3 jBase;
+            attribute vec4 jSeed;
+            attribute vec3 jCol;
+            varying vec3 vC;
+            varying float vA;
+            ${JELLY_PATH}
+            void main() {
+              float t = uTime;
+              vec4 s = jSeed;
+              float size = 1.6 + s.w * 2.6;
+              float sw = t * (0.55 + s.x * 0.35) + s.y * 40.0;
+              float squeeze = sin(sw);
+              vec3 c = jellyAt(jBase, s, t);
+              ${vertex}
+              float d = distance(cameraPosition, wp);
+              vA *= uGlow * (1.0 - smoothstep(220.0, 380.0, d)) * smoothstep(2.0, 8.0, d);
+              vC = jCol;
+              gl_Position = vA > 0.001 ? projectionMatrix * viewMatrix * vec4(wp, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+            }`,
+          fragmentShader: `
+            varying vec3 vC;
+            varying float vA;
+            varying vec2 vJ;
+            void main() {
+              ${fragment}
+              #include <colorspace_fragment>
+            }`,
+        });
+        m.userData.noClip = true;
+        return m;
+      };
+      // The bells.
+      {
+        const bell = new THREE.SphereGeometry(1, 32, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+        const g = new THREE.InstancedBufferGeometry().copy(bell);
+        g.instanceCount = JN;
+        g.setAttribute("jBase", new THREE.InstancedBufferAttribute(jBase, 3));
+        g.setAttribute("jSeed", new THREE.InstancedBufferAttribute(jSeed, 4));
+        g.setAttribute("jCol", new THREE.InstancedBufferAttribute(jCol, 3));
+        const m = jellyMat(`
+              // contract and relax: the rim pulls in as the bell lengthens
+              float rim = 1.0 - clamp(position.y, 0.0, 1.0);
+              vec3 lp = position;
+              lp.xz *= 1.0 - (0.1 + rim * 0.14) * squeeze;
+              lp.y *= 0.8 + 0.18 * squeeze;
+              vec3 wp = c + lp * size;
+              vec3 nrm = normalize(position);
+              vec3 toEye = normalize(cameraPosition - wp);
+              float fres = 1.0 - abs(dot(nrm, toEye));
+              vJ = vec2(fres, rim);
+              // eight soft ribs, like the canals inside a moon jelly
+              vRib = pow(abs(cos(atan(position.z, position.x) * 4.0 + s.y * 3.0)), 10.0) * (1.0 - rim * 0.6);
+              vA = 0.55;`, `
+              float fres = vJ.x;
+              float edge = smoothstep(0.86, 1.0, vJ.y);
+              float a = (pow(fres, 3.5) * 0.8 + 0.03 + vRib * 0.16 + edge * 0.55) * vA;
+              gl_FragColor = vec4(vC * a + vec3(a * a * 0.3), 1.0);`);
+        m.vertexShader = m.vertexShader.replace("varying float vA;", "varying float vA;\n            varying vec2 vJ;\n            varying float vRib;");
+        m.fragmentShader = m.fragmentShader.replace("varying float vA;", "varying float vA;\n            varying float vRib;");
+        const mesh = new THREE.Mesh(g, m);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 7;
+        R.add(mesh);
+        jellies.push(mesh);
+      }
+      // Their threads: thin strips hanging from the rim, swaying.
+      {
+        const TH = 7;
+        const strip = new THREE.PlaneGeometry(0.06, 1, 1, 14);
+        strip.translate(0, -0.5, 0); // hangs from y = 0 to -1
+        const g = new THREE.InstancedBufferGeometry().copy(strip);
+        g.instanceCount = JN * TH;
+        const rep = (src, n) => {
+          const out = new Float32Array(JN * TH * n);
+          for (let i = 0; i < JN; i++) for (let k = 0; k < TH; k++) out.set(src.subarray(i * n, i * n + n), (i * TH + k) * n);
+          return out;
+        };
+        g.setAttribute("jBase", new THREE.InstancedBufferAttribute(rep(jBase, 3), 3));
+        g.setAttribute("jSeed", new THREE.InstancedBufferAttribute(rep(jSeed, 4), 4));
+        g.setAttribute("jCol", new THREE.InstancedBufferAttribute(rep(jCol, 3), 3));
+        const which = new Float32Array(JN * TH);
+        for (let i = 0; i < JN * TH; i++) which[i] = (i % TH) / TH;
+        g.setAttribute("jWhich", new THREE.InstancedBufferAttribute(which, 1));
+        const m = jellyMat(`
+              float v = -position.y; // 0 at the bell, 1 at the tip
+              float ang = jWhich * 6.2832 + s.z * 3.0;
+              float len = size * (2.2 + fract(jWhich * 7.3 + s.x) * 2.2);
+              vec3 root = c + vec3(cos(ang), 0.0, sin(ang)) * size * (0.55 - 0.1 * squeeze) + vec3(0.0, size * 0.05, 0.0);
+              float ph = t * 1.3 + jWhich * 9.0 + s.y * 20.0;
+              vec3 sway = vec3(sin(ph + v * 4.5), 0.0, cos(ph * 0.85 + v * 3.8)) * v * v * size * 0.45
+                + vec3(cos(v * 14.0 + ph * 2.0), 0.0, sin(v * 14.0 + ph * 2.0)) * v * size * 0.05;
+              vec3 wp = root + vec3(0.0, -v * len, 0.0) + sway;
+              // face the strip toward the eye
+              vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(cameraPosition - wp)));
+              wp += side * position.x * (1.0 - v * 0.8) * size * 0.6;
+              vJ = vec2(v, 0.0);
+              vA = 0.5;`, `
+              float a = (1.0 - vJ.x) * (1.0 - vJ.x) * vA;
+              gl_FragColor = vec4(vC * a, 1.0);`);
+        m.vertexShader = m.vertexShader
+          .replace("varying float vA;", "varying float vA;\n            varying vec2 vJ;\n            attribute float jWhich;");
+        const mesh = new THREE.Mesh(g, m);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = 7;
+        R.add(mesh);
+        jellies.push(mesh);
+      }
+
       return {
         update() {
           const on = U.glow.value > 0.01;
+          for (const j of jellies) j.visible = on;
           haloDots.mesh.visible = on;
           flies.mesh.visible = on && U.wet.value < 0.95;
           spores.mesh.visible = on;

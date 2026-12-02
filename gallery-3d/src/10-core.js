@@ -1,5 +1,7 @@
   import * as THREE from "three";
   import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+  import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+  RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
   // Steven Guarino: a walk-through gallery.

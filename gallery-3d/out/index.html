@@ -473,6 +473,8 @@
 <script type="module">
   import * as THREE from "three";
   import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+  import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+  RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
   // Steven Guarino: a walk-through gallery.
@@ -2572,23 +2574,85 @@
       R.scene.fog = new THREE.FogExp2(0x0a0a0a, 0.012);
       const fogBase = new THREE.Color(0x0a0a0a);
 
-      R.add(new THREE.HemisphereLight(0xffffff, 0x0a0a0a, 0.35));
-      // A thin strip of light down the middle of the ceiling; real lights
-      // follow you along under it.
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.02, LEN - Z0 - 2), new THREE.MeshBasicMaterial({ color: 0xf4f4f4, toneMapped: false }));
-      strip.position.set(0, H - 0.01, (LEN + Z0) / 2);
-      R.add(strip);
+      R.add(new THREE.HemisphereLight(0xffffff, 0x0a0a0a, 0.22));
+      // Graphics pass (2026-12-02, Steven: "a good modest bump"): the strip
+      // down the ceiling is now a recessed slot that really lights the hall
+      // (an area light the length of it), the floor is polished dark
+      // microcement that catches a long reflection of it, and the walls have
+      // a faint plaster grain. Same matte-black hall, just lit like a real one.
+      const SL = LEN - Z0 - 2; // the slot's length
+      const SZ = (LEN + Z0) / 2;
+      const slotMat = new THREE.MeshBasicMaterial({ color: 0xf6f4f0, toneMapped: false });
+      const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(0.09, SL), slotMat);
+      diffuser.rotation.x = Math.PI / 2;
+      diffuser.position.set(0, H - 0.06, SZ);
+      R.add(diffuser);
+      // The channel it sits up in: two dark fins either side.
+      for (const s of [-1, 1]) R.add(part(new THREE.BoxGeometry(0.02, 0.07, SL), 0x070707, s * 0.065, H - 0.035, SZ));
+      // A soft wash on the ceiling round the slot, as the light spills out of it.
+      const washTex = canvasTex(64, 8, (g, w) => {
+        const grad = g.createLinearGradient(0, 0, w, 0);
+        grad.addColorStop(0, "rgba(255,255,255,0)");
+        grad.addColorStop(0.5, "rgba(255,255,255,1)");
+        grad.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, 8);
+      }, { repeat: false });
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, SL), new THREE.MeshBasicMaterial({
+        map: washTex, color: 0x2a2a28, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      wash.rotation.x = Math.PI / 2;
+      wash.position.set(0, H - 0.005, SZ);
+      R.add(wash);
+      // The light itself: one long area light, aimed straight down.
+      const slotLight = new THREE.RectAreaLight(0xf4f1ea, 24, 0.09, SL);
+      slotLight.position.set(0, H - 0.07, SZ);
+      slotLight.rotation.x = -Math.PI / 2;
+      R.add(slotLight);
+      // Point lights still follow you under it, for the falloff near you.
       const lamps = [0, 1, 2].map((k) => {
-        const l = new THREE.PointLight(0xf2f2f2, 10, 14, 1.6);
+        const l = new THREE.PointLight(0xf2efe8, 5, 12, 1.8);
         l.position.set(0, H - 1.2, 2 + k * LOBBY.spacing * 2);
         R.add(l);
         return l;
       });
 
-      // Floor and ceiling: matte black, the floor with the faintest sheen.
+      // Surfaces drawn once onto canvases: a mottled grain (tiles cleanly)
+      // and a matching roughness map, so the floor's sheen is uneven like
+      // real polished concrete.
+      const mottle = (seed, size, base, spread, blobs, grain, srgb = true) => canvasTex(size, size, (g, w, h) => {
+        const r = rng(seed);
+        g.fillStyle = `rgb(${base},${base},${base})`;
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < blobs; i++) {
+          const x = r() * w;
+          const y = r() * h;
+          const rad = (0.04 + r() * 0.18) * w;
+          const v = Math.round(base + (r() - 0.5) * spread);
+          for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
+            const grad = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+            grad.addColorStop(0, `rgba(${v},${v},${v},0.35)`);
+            grad.addColorStop(1, `rgba(${v},${v},${v},0)`);
+            g.fillStyle = grad;
+            g.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+          }
+        }
+        const img = g.getImageData(0, 0, w, h);
+        for (let i = 0; i < img.data.length; i += 4) {
+          const n = (r() - 0.5) * grain;
+          img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+        }
+        g.putImageData(img, 0, 0);
+      }, { srgb });
+
+      // Floor and ceiling: the floor polished, the ceiling matte black.
       const floorGeo = new THREE.PlaneGeometry(W * 2, LEN - Z0);
       floorGeo.rotateX(-Math.PI / 2);
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0x121212, roughness: 0.82 });
+      scaleUV(floorGeo, (W * 2) / 4, (LEN - Z0) / 4);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, map: mottle(7, 512, 22, 18, 70, 6), roughnessMap: mottle(8, 512, 100, 90, 60, 20, false),
+        roughness: 0.55, metalness: 0,
+      });
       const floor = new THREE.Mesh(floorGeo, floorMat);
       floor.position.set(0, 0, (LEN + Z0) / 2);
       floor.receiveShadow = true;
@@ -2598,9 +2662,27 @@
       const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
       ceiling.position.set(0, H, (LEN + Z0) / 2);
       R.add(floor, ceiling);
+      // A soft darkening along the foot of the long walls, where light
+      // doesn't reach (cheap ambient occlusion).
+      const aoTex = canvasTex(8, 64, (g, w, h) => {
+        const grad = g.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, "rgba(0,0,0,0.55)");
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, w, h);
+      }, { repeat: false });
+      const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
+      for (const s of [-1, 1]) {
+        const ao = new THREE.Mesh(new THREE.PlaneGeometry(LEN - Z0, 0.7), aoMat);
+        ao.rotation.set(-Math.PI / 2, 0, -s * Math.PI / 2); // dark edge against the wall
+        ao.position.set(s * (W - 0.35), 0.003, SZ);
+        R.add(ao);
+      }
 
       const walls = [];
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x171717, roughness: 1 });
+      const wallTex = mottle(9, 512, 30, 10, 90, 10);
+      wallTex.repeat.set(2, 1);
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: wallTex, bumpMap: wallTex, bumpScale: 0.6, roughness: 0.95 });
       // The two long walls, with a doorway at each slot on that side.
       for (const side of [-1, 1]) {
         const mine = SLOTS.filter((sl) => sl.dir.x === side && ROOMS[sl.room]).map((sl) => sl.base.z).sort((p, q) => p - q);
@@ -2804,7 +2886,14 @@
         vestibule.position.copy(slot.base);
         vestibule.rotation.y = turn;
         R.add(vestibule);
-        leaks.push({ slot, spill, card, base: spill.material.color.clone(), style: def.leakStyle });
+        // The room's light coming through the doorway into the hall: a dim
+        // area light in the opening, so the polished floor picks up each
+        // door's colour.
+        const doorLight = new THREE.RectAreaLight(room, 1.6, DOOR_HALF * 2, DOOR_H);
+        doorLight.position.copy(slot.base).addScaledVector(d, 0.15).setY(DOOR_H / 2);
+        doorLight.lookAt(slot.base.clone().addScaledVector(d, -1).setY(DOOR_H / 2));
+        R.add(doorLight);
+        leaks.push({ slot, spill, card, base: spill.material.color.clone(), style: def.leakStyle, light: doorLight, power: doorLight.intensity });
 
         // Bumping: the vestibule's sides and the stubs at each end.
         const at = (along, across) => slot.base.clone().addScaledVector(d, along).addScaledVector(t, across);
@@ -2819,9 +2908,18 @@
 
       // A few benches down the middle.
       const blockers = [];
+      // Black stone benches with a soft sheen, each with a contact shadow.
+      const benchMat = new THREE.MeshStandardMaterial({ color: 0x111111, map: mottle(10, 256, 40, 30, 40, 8), roughness: 0.4 });
+      const contactMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false });
       for (let z = 5.5; z < LEN - 3; z += LOBBY.spacing * 2) {
         const bench = new THREE.Group();
-        bench.add(part(new THREE.BoxGeometry(0.45, 0.44, 1.8), 0x0e0e0e, 0, 0.22, 0));
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.44, 1.8), benchMat);
+        top.position.y = 0.22;
+        bench.add(top);
+        const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.4), contactMat);
+        contact.rotation.x = -Math.PI / 2;
+        contact.position.y = 0.004;
+        bench.add(contact);
         bench.position.set(0, 0, z);
         R.add(bench);
         for (const k of [-0.6, 0, 0.6]) blockers.push({ x: 0, z: z + k, r: 0.3 });
@@ -2859,6 +2957,7 @@
             if (leak.style === "bands") k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 4.5)) ** 4;
             if (leak.style === "sun") k = 0.95 + 0.05 * Math.sin(t * 0.7);
             leak.spill.material.color.copy(leak.base).multiplyScalar(k);
+            leak.light.intensity = leak.power * k;
           }
         },
       };

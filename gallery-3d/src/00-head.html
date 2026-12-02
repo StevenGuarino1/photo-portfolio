@@ -417,6 +417,13 @@
       <div class="rooms" id="roomList"></div>
     </section>
     <section>
+      <h3>Sky <span class="small" style="color:var(--faint);font-weight:400">in the building</span></h3>
+      <div class="row"><label for="todSlider">Time of day <span id="todLabel"></span></label><input type="range" id="todSlider" min="0" max="24" step="0.25"></div>
+      <div class="seg" id="weatherSeg">
+        <button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="storm">Storm</button>
+      </div>
+    </section>
+    <section>
       <h3>Quality</h3>
       <div class="seg" id="qualitySeg">
         <button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button>
@@ -440,6 +447,8 @@
         <dt><kbd>F</kbd></dt><dd>View the photo in front of you</dd>
         <dt><kbd>H</kbd></dt><dd>Back to the lobby</dd>
         <dt><kbd>M</kbd></dt><dd>Reduce motion on/off</dd>
+        <dt><kbd>T</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd></dt><dd>Time of day, an hour on / back (in the building)</dd>
+        <dt><kbd>Y</kbd></dt><dd>Change the weather (in the building)</dd>
         <dt><kbd>Esc</kbd></dt><dd>This menu</dd>
       </dl>
       <dl class="keys touch-only">

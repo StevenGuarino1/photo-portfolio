@@ -22,7 +22,7 @@
   const DOOR_HALF = 0.8;
   // The lobby is a long hall, doors down both sides every SPACING metres;
   // each opens onto a short vestibule leading to its room.
-  const LOBBY = { half: 4, height: 5, spacing: 7, start: 4, corridor: 5, corridorHalf: 1.2, corridorH: 3.1 };
+  const LOBBY = { half: 6, height: 8, spacing: 7, start: 12, corridor: 5, corridorHalf: 1.2, corridorH: 3.1 };
   // The main way outside (2026-11-30): a wide doorway in the middle of the
   // hall's far wall, double doors and no vestibule (see 30-lobby.js and the
   // Outside room in 75-outside.js).
@@ -85,7 +85,9 @@
   const clamp = THREE.MathUtils.clamp;
   const smooth = THREE.MathUtils.smoothstep;
   const lerp = THREE.MathUtils.lerp;
-  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 4200);
+  // Far enough for the mountains round the building (31-world.js); depth
+  // precision depends on the near plane, not this.
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 9000);
   camera.rotation.order = "YXZ";
   // On a tall phone screen, widen the view so you don't feel boxed in. A
   // room can narrow it, looking through a sight (`zoom` in its api).
@@ -317,6 +319,8 @@
     // The hall: no panel at all, just the words on the wall. A null bg leaves
     // the canvas transparent, which labelMesh turns into a see-through plane.
     minimal: { bg: null, title: "#ededed", text: "#7a7a7a" },
+    // The building's plaster walls (2026-12-02): dark words on a light wall.
+    ink: { bg: null, title: "#2a2620", text: "#7a7166" },
   };
   function drawLabel(g, W, H, lines, style) {
     const S = LABEL_STYLES[style];
@@ -951,7 +955,14 @@
     };
   }
   let viewFov = false;
+  let camOverride = null; // test builds only: a fixed camera for screenshots
   function placeCamera(t) {
+    if (camOverride) {
+      camera.position.set(camOverride.x, camOverride.y, camOverride.z);
+      camera.rotation.set(camOverride.pitch ?? 0, camOverride.yaw ?? 0, 0);
+      camera.updateMatrixWorld();
+      return;
+    }
     const v = here?.api?.view?.();
     if (v) {
       const w = here.toWorld(v.x, v.z);
@@ -1096,6 +1107,14 @@
   }
 
   renderer.info.autoReset = false;
+  // A scene can ask for filmic tone mapping (the building, 30-lobby.js):
+  // userData.toneMapping and .exposure. Photos opt out per material, so
+  // they still show exactly as shot. Each scene keeps one setting, so no
+  // material ever has to recompile for it.
+  function toneFor(scene) {
+    renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
+    renderer.toneMappingExposure = scene.userData.exposure ?? 1;
+  }
   function draw(now) {
     renderer.info.reset();
     renderer.setScissorTest(false);
@@ -1106,18 +1125,21 @@
     const due = !(now - (here.shadowAt ?? -1e9) < 30);
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
+    toneFor(here.scene);
     renderer.render(here.scene, camera);
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;
       renderer.setScissor(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
       renderer.setScissorTest(true);
       v.portal.box.scale.z = Math.abs(sideOf(v.door)) < 1 ? 1 : 0.02;
+      toneFor(v.portal.scene);
       renderer.render(v.portal.scene, camera);
       // A room seen through a doorway redraws its shadows a few times a
       // second, not every frame: nobody can tell from out here.
       const seen = !(now - (v.reg.shadowAt ?? -1e9) < 150);
       if (seen) v.reg.shadowAt = now;
       renderer.shadowMap.needsUpdate = seen;
+      toneFor(v.reg.scene);
       renderer.render(v.reg.scene, camera);
     }
     renderer.setScissorTest(false);

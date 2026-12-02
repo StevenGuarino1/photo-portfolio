@@ -81,76 +81,134 @@
     for (const o of victims) { o.parent.remove(o); o.geometry.dispose(); }
   }
 
-  // ---------- The lobby ----------
-  // A long, wide hall in matte black: plain dark walls, floor and ceiling,
-  // a thin line of light down the middle of the ceiling. Doors down both
-  // sides, each with the room's name over it in white and a short
-  // vestibule beyond, whose walls take on the room's
-  // colour as you go and whose floor catches its light. The way in is at
-  // the near end, between two featured photos.
+  // ---------- The land round the building ----------
+  // (2026-12-02, Steven: "a gorgeous piece of building set in nature...
+  // a vista overlooking a distant landscape.") The building sits on a
+  // flat shelf along the top of a ridge. To the west a cliff drops ~36 m
+  // and the ground runs down to a valley with a lake; to the east a
+  // wooded hill climbs away. Mountains stand all round, far off. One
+  // height function serves the meshes, the trees and your feet.
+
+  const TER = (() => {
+    const hash = (x, z) => {
+      let h = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    };
+    const vnoise = (x, z) => {
+      const xi = Math.floor(x);
+      const zi = Math.floor(z);
+      const fx = x - xi;
+      const fz = z - zi;
+      const u = fx * fx * (3 - 2 * fx);
+      const v = fz * fz * (3 - 2 * fz);
+      const a = hash(xi, zi);
+      const b = hash(xi + 1, zi);
+      const c = hash(xi, zi + 1);
+      const d = hash(xi + 1, zi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    };
+    const fbm = (x, z, oct = 5) => {
+      let s = 0, a = 0.5, f = 1;
+      for (let i = 0; i < oct; i++) { s += a * vnoise(x * f + i * 17.3, z * f - i * 9.1); f *= 2.03; a *= 0.5; }
+      return s;
+    };
+    const ridged = (x, z) => {
+      let s = 0, a = 0.55, f = 1;
+      for (let i = 0; i < 5; i++) { const n = 1 - Math.abs(vnoise(x * f + i * 7.7, z * f + i * 3.3) * 2 - 1); s += a * n * n; f *= 2.1; a *= 0.48; }
+      return s;
+    };
+    const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    // The flat shelf the building stands on: boxes [x0, x1, z0, z1].
+    const PADS = [[-14, 15, 9, 58], [-12.5, 17, -16, 10]];
+    function padDist(x, z) {
+      let best = 1e9;
+      for (const [x0, x1, z0, z1] of PADS) {
+        const dx = Math.max(x0 - x, 0, x - x1);
+        const dz = Math.max(z0 - z, 0, z - z1);
+        best = Math.min(best, Math.hypot(dx, dz));
+      }
+      return best;
+    }
+    const LAKE = -79; // the water's height
+    function raw(x, z) {
+      let h;
+      if (x > -13) {
+        const u = Math.max(0, x - 15);
+        h = u * 0.15 + Math.max(0, u - 140) * 0.2;
+      } else {
+        const u = -x - 13;
+        const t = Math.min(1, u / 24);
+        h = -36 * (1 - (1 - t) ** 3) - Math.max(0, u - 24) * 0.17;
+        h = Math.max(h, -80.5 + (fbm(x / 150, z / 150, 3) - 0.5) * 7);
+        h += Math.max(0, u - 1250) * 0.12;
+      }
+      const dz = z - 22;
+      h -= Math.max(0, Math.abs(dz) - 120) * 0.09;
+      const r = Math.hypot(x, dz);
+      const amp = 3 + Math.min(1, r / 260) * 24;
+      h += (fbm(x / 120 + 3.1, z / 120 - 1.7, 4) - 0.5) * amp * 2;
+      h += (fbm(x / 21, z / 21, 3) - 0.5) * (1.4 + Math.min(1, r / 120) * 3);
+      // The lake in the valley.
+      const e = ((x + 760) / 270) ** 2 + ((z - 80) / 640) ** 2 + (fbm(x / 140, z / 140, 3) - 0.5) * 0.9;
+      if (e < 1.3) h = lerp(h, -88, sstep(1.3, 0.6, e));
+      // Mountains all round, far off.
+      const m = sstep(1300, 2900, r);
+      if (m > 0) h += m * (ridged(x / 850, z / 850) * 700 + 60);
+      return h;
+    }
+    function height(x, z) {
+      const h = raw(x, z);
+      const d = padDist(x, z);
+      return lerp(0, h, sstep(0, x < -12 ? 2.5 : 12, d));
+    }
+    return { height, raw, padDist, fbm, vnoise, hash, LAKE };
+  })();
+
+  // ---------- The lobby: the building ----------
+  // A long gallery hall under a glass ridge skylight, doors to the other
+  // worlds down both sides (each through a short vestibule in a low wing),
+  // photos and empty frames between them. At the near end a glass foyer:
+  // out of its west side onto a deck cantilevered over the cliff, the
+  // vista; out of its east side onto a terrace and the hillside. The main
+  // doors at the far end still lead Outside (the road and the truck).
+  // Concrete, timber, dark steel and glass, low-poly but properly lit:
+  // tone mapped, sun shadows, image-based light from the sky.
+
+  // What hangs between the doors, bay by bay from the foyer end. A stem is
+  // a photo; "?" is an empty frame waiting for one ("?tall" an upright
+  // one). Edit freely: a bay takes one group, a long bay two.
+  const HANG = {
+    west: [["DSC06067"], ["?", "?"], ["Cruise-6"], ["?"], ["3", "?"], ["5-alt", "?", "?"]],
+    east: [["?"], ["Cruise-5"], ["?", "?"], ["DSC05238"], ["2"], ["?", "?tall", "?"]],
+    far: [["DSC05752"], ["?tall"]],
+  };
 
   ROOMS.lobby = {
     name: "The Lobby",
     tagline: "Every room starts here",
     color: 0xe7c27d,
-    fogColor: 0x0a0a0a,
-    loudness: 1.75,
+    fogColor: 0x6d7480,
+    loudness: 1.5,
     ground: "wood",
     spawn: { x: 0, z: 0.6, yaw: Math.PI, pitch: -0.03 },
+    spots: {
+      deck: { x: -15, z: 5, yaw: Math.PI / 2, pitch: -0.08 },
+      hill: { x: 40, z: -20, yaw: -2.2, pitch: -0.02 },
+    },
     build(R) {
       const W = LOBBY.half;
       const H = LOBBY.height;
       const LEN = LOBBY.length;
       const Z0 = -1; // the entrance wall
-      R.scene.fog = new THREE.FogExp2(0x0a0a0a, 0.012);
-      const fogBase = new THREE.Color(0x0a0a0a);
+      const FOYER = 10; // the glass foyer runs from the entrance wall to here
+      const scene = R.scene;
+      scene.userData.toneMapping = THREE.ACESFilmicToneMapping;
+      scene.userData.exposure = 1;
+      scene.fog = new THREE.FogExp2(0x9aa4b0, 0.0002);
+      const fogBase = new THREE.Color();
 
-      R.add(new THREE.HemisphereLight(0xffffff, 0x0a0a0a, 0.22));
-      // Graphics pass (2026-12-02, Steven: "a good modest bump"): the strip
-      // down the ceiling is now a recessed slot that really lights the hall
-      // (an area light the length of it), the floor is polished dark
-      // microcement that catches a long reflection of it, and the walls have
-      // a faint plaster grain. Same matte-black hall, just lit like a real one.
-      const SL = LEN - Z0 - 2; // the slot's length
-      const SZ = (LEN + Z0) / 2;
-      const slotMat = new THREE.MeshBasicMaterial({ color: 0xf6f4f0, toneMapped: false });
-      const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(0.09, SL), slotMat);
-      diffuser.rotation.x = Math.PI / 2;
-      diffuser.position.set(0, H - 0.06, SZ);
-      R.add(diffuser);
-      // The channel it sits up in: two dark fins either side.
-      for (const s of [-1, 1]) R.add(part(new THREE.BoxGeometry(0.02, 0.07, SL), 0x070707, s * 0.065, H - 0.035, SZ));
-      // A soft wash on the ceiling round the slot, as the light spills out of it.
-      const washTex = canvasTex(64, 8, (g, w) => {
-        const grad = g.createLinearGradient(0, 0, w, 0);
-        grad.addColorStop(0, "rgba(255,255,255,0)");
-        grad.addColorStop(0.5, "rgba(255,255,255,1)");
-        grad.addColorStop(1, "rgba(255,255,255,0)");
-        g.fillStyle = grad;
-        g.fillRect(0, 0, w, 8);
-      }, { repeat: false });
-      const wash = new THREE.Mesh(new THREE.PlaneGeometry(1.6, SL), new THREE.MeshBasicMaterial({
-        map: washTex, color: 0x2a2a28, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-      }));
-      wash.rotation.x = Math.PI / 2;
-      wash.position.set(0, H - 0.005, SZ);
-      R.add(wash);
-      // The light itself: one long area light, aimed straight down.
-      const slotLight = new THREE.RectAreaLight(0xf4f1ea, 24, 0.09, SL);
-      slotLight.position.set(0, H - 0.07, SZ);
-      slotLight.rotation.x = -Math.PI / 2;
-      R.add(slotLight);
-      // Point lights still follow you under it, for the falloff near you.
-      const lamps = [0, 1, 2].map((k) => {
-        const l = new THREE.PointLight(0xf2efe8, 5, 12, 1.8);
-        l.position.set(0, H - 1.2, 2 + k * LOBBY.spacing * 2);
-        R.add(l);
-        return l;
-      });
-
-      // Surfaces drawn once onto canvases: a mottled grain (tiles cleanly)
-      // and a matching roughness map, so the floor's sheen is uneven like
-      // real polished concrete.
+      // ---------- Materials ----------
       const mottle = (seed, size, base, spread, blobs, grain, srgb = true) => canvasTex(size, size, (g, w, h) => {
         const r = rng(seed);
         g.fillStyle = `rgb(${base},${base},${base})`;
@@ -175,184 +233,638 @@
         }
         g.putImageData(img, 0, 0);
       }, { srgb });
-
-      // Floor and ceiling: the floor polished, the ceiling matte black.
-      const floorGeo = new THREE.PlaneGeometry(W * 2, LEN - Z0);
-      floorGeo.rotateX(-Math.PI / 2);
-      scaleUV(floorGeo, (W * 2) / 4, (LEN - Z0) / 4);
-      const floorMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff, map: mottle(7, 512, 22, 18, 70, 6), roughnessMap: mottle(8, 512, 100, 90, 60, 20, false),
-        roughness: 0.55, metalness: 0,
+      // Vertical timber boards, for cladding and the deck.
+      const boards = (seed, base, n = 8) => canvasTex(512, 512, (g) => {
+        const r = rng(seed);
+        for (let i = 0; i < n; i++) {
+          const v = (r() - 0.5) * 26;
+          g.fillStyle = `rgb(${base[0] + v}, ${base[1] + v * 0.8}, ${base[2] + v * 0.6})`;
+          g.fillRect((i * 512) / n, 0, 512 / n, 512);
+          for (let k = 0; k < 30; k++) {
+            g.fillStyle = `rgba(0,0,0,${0.03 + r() * 0.05})`;
+            g.fillRect((i * 512) / n + r() * (512 / n), 0, 1 + r() * 2, 512);
+          }
+          g.fillStyle = "rgba(0,0,0,0.5)";
+          g.fillRect((i * 512) / n, 0, 3, 512);
+        }
       });
-      const floor = new THREE.Mesh(floorGeo, floorMat);
-      floor.position.set(0, 0, (LEN + Z0) / 2);
-      floor.receiveShadow = true;
-      const ceilGeo = new THREE.PlaneGeometry(W * 2, LEN - Z0);
-      ceilGeo.rotateX(Math.PI / 2);
-      const ceilMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 1 });
-      const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
-      ceiling.position.set(0, H, (LEN + Z0) / 2);
-      R.add(floor, ceiling);
-      // A soft darkening along the foot of the long walls, where light
-      // doesn't reach (cheap ambient occlusion).
-      const aoTex = canvasTex(8, 64, (g, w, h) => {
-        const grad = g.createLinearGradient(0, 0, 0, h);
-        grad.addColorStop(0, "rgba(0,0,0,0.55)");
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        g.fillStyle = grad;
-        g.fillRect(0, 0, w, h);
-      }, { repeat: false });
-      const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
-      for (const s of [-1, 1]) {
-        const ao = new THREE.Mesh(new THREE.PlaneGeometry(LEN - Z0, 0.7), aoMat);
-        ao.rotation.set(-Math.PI / 2, 0, -s * Math.PI / 2); // dark edge against the wall
-        ao.position.set(s * (W - 0.35), 0.003, SZ);
-        R.add(ao);
+      const concreteTex = mottle(21, 512, 175, 40, 80, 14);
+      const M = {
+        concrete: new THREE.MeshStandardMaterial({ color: 0xffffff, map: concreteTex, roughness: 0.88 }),
+        plaster: new THREE.MeshStandardMaterial({ color: 0xffffff, map: mottle(9, 512, 232, 10, 90, 6), roughness: 0.94 }),
+        ceiling: new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 1 }),
+        timber: new THREE.MeshStandardMaterial({ color: 0xffffff, map: boards(5, [120, 82, 52]), roughness: 0.74 }),
+        glulam: new THREE.MeshStandardMaterial({ color: 0xd8b48a, roughness: 0.6 }),
+        steel: new THREE.MeshStandardMaterial({ color: 0x1d1e20, roughness: 0.42, metalness: 0.65 }),
+        glass: new THREE.MeshStandardMaterial({ color: 0xa9c0c8, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 }),
+        greenRoof: new THREE.MeshStandardMaterial({ color: 0xffffff, map: mottle(31, 256, 120, 70, 60, 30), roughness: 1 }),
+        paving: new THREE.MeshStandardMaterial({ color: 0xffffff, map: canvasTex(512, 512, (g) => {
+          const r = rng(41);
+          for (let y = 0; y < 4; y++) for (let x = 0; x < 2; x++) {
+            const v = 150 + (r() - 0.5) * 24;
+            g.fillStyle = `rgb(${v},${v - 3},${v - 8})`;
+            g.fillRect(x * 256, y * 128, 256, 128);
+            g.fillStyle = "rgba(0,0,0,0.35)";
+            g.fillRect(x * 256, y * 128, 256, 3);
+            g.fillRect(x * 256, y * 128, 3, 128);
+          }
+        }), roughness: 0.9 }),
+      };
+      M.greenRoof.color.set(0x7d8f4e);
+      const floorTex = boardsTexture(13, [92, 66, 44]);
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, roughnessMap: mottle(8, 512, 110, 90, 60, 20, false), roughness: 0.62 });
+      M.deck = new THREE.MeshStandardMaterial({ color: 0xffffff, map: boards(17, [110, 88, 66], 10), roughness: 0.85 });
+      M.deck.map.rotation = Math.PI / 2;
+      const wetMats = [M.concrete, M.paving, M.deck, M.timber, M.greenRoof, M.steel];
+      for (const m of wetMats) m.userData.dryRough = m.roughness;
+
+      // A box between two corners, with shadows.
+      const slab = (x0, x1, y0, y1, z0, z1, material, uv = 0) => {
+        const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+        if (uv) scaleUV(g, Math.max(x1 - x0, z1 - z0) / uv, (y1 - y0) / uv);
+        const m = new THREE.Mesh(g, material);
+        m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        m.castShadow = material !== M.glass;
+        m.receiveShadow = true;
+        R.add(m);
+        return m;
+      };
+      // A flat panel facing +x / -x / +z / -z / up / down.
+      const panel = (w, h, material, x, y, z, ry = 0, rx = 0, uv = 0) => {
+        const g = new THREE.PlaneGeometry(w, h);
+        if (uv) scaleUV(g, w / uv, h / uv);
+        const m = new THREE.Mesh(g, material);
+        m.position.set(x, y, z);
+        m.rotation.set(rx, ry, 0, "YXZ");
+        m.receiveShadow = true;
+        m.castShadow = material !== M.glass;
+        R.add(m);
+        return m;
+      };
+
+      // ---------- Sky and light ----------
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), WX.skyMat);
+      sky.frustumCulled = false;
+      sky.renderOrder = -10;
+      scene.add(sky);
+      const envScene = new THREE.Scene();
+      envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), WX.skyMat));
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      let envRT = null;
+      let envKey = "";
+      let envAt = -1;
+
+      const CENTER = new THREE.Vector3(-2, 0, 24);
+      const sun = new THREE.DirectionalLight(0xffffff, 3);
+      sun.target.position.copy(CENTER);
+      scene.add(sun, sun.target);
+      if (Q.shadow) {
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(Q.shadow * 2, Q.shadow * 2);
+        Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 10, far: 600 });
+        sun.shadow.normalBias = 0.05;
+        sun.shadow.bias = -0.0003;
+      }
+      const hemi = new THREE.HemisphereLight(0xbcd2ef, 0x4f4a3e, 0.9);
+      scene.add(hemi);
+      // Daylight (or moonlight) falling through the skylight down the hall.
+      const SKY_X = 3; // the skylight's half-width
+      const SKY_Z0 = 0.75;
+      const SKY_Z1 = LEN - 1.25;
+      const skyLight = new THREE.RectAreaLight(0xdde8f5, 3, SKY_X * 2, SKY_Z1 - SKY_Z0);
+      skyLight.position.set(0, H - 0.05, (SKY_Z0 + SKY_Z1) / 2);
+      skyLight.rotation.x = -Math.PI / 2;
+      R.add(skyLight);
+      // Warm lamps down the hall that come up at dusk; they follow you.
+      const lamps = [0, 1, 2, 3].map(() => {
+        const l = new THREE.PointLight(0xffc98a, 0, 16, 1.6);
+        R.add(l);
+        return l;
+      });
+
+      // ---------- The land ----------
+      // Grid lines closer together near the building, wider apart away.
+      const axis = (lo, hi, c, fine, coarse, ramp) => {
+        const out = [];
+        for (let p = c; p > lo; p -= fine + (coarse - fine) * Math.min(1, Math.abs(p - c) / ramp)) out.unshift(p);
+        for (let p = c + fine; p < hi; p += fine + (coarse - fine) * Math.min(1, Math.abs(p - c) / ramp)) out.push(p);
+        out.unshift(lo);
+        out.push(hi);
+        return out;
+      };
+      const tmpC = new THREE.Color();
+      const colGrass = [new THREE.Color(0x4f6b2e), new THREE.Color(0x67803a), new THREE.Color(0x7d8a45)];
+      const colRock = new THREE.Color(0x6e6a63);
+      const colRockDark = new THREE.Color(0x4f4b46);
+      const colShore = new THREE.Color(0x8f8462);
+      const colBed = new THREE.Color(0x2d3a2c);
+      const colSnow = new THREE.Color(0xe9edf2);
+      const colForest = new THREE.Color(0x3b5226);
+      // One colour per triangle: the low-poly look.
+      function faceColor(x, y, z, ny) {
+        const n1 = TER.fbm(x / 60, z / 60, 2);
+        const slope = 1 - ny;
+        if (y < TER.LAKE - 0.6) return tmpC.copy(colBed);
+        if (y < TER.LAKE + 1.4) return tmpC.copy(colShore).multiplyScalar(0.9 + n1 * 0.2);
+        if (y > 430 + n1 * 140 && slope < 0.55) return tmpC.copy(colSnow);
+        if (slope > 0.42) return tmpC.copy(n1 > 0.5 ? colRock : colRockDark).multiplyScalar(0.85 + TER.hash(x * 7, z * 7) * 0.3);
+        const forest = TER.fbm(x / 90 + 40, z / 90, 3);
+        tmpC.copy(colGrass[0]).lerp(colGrass[1], n1).lerp(colGrass[2], Math.max(0, (y - 60) / 300));
+        if (forest > 0.52) tmpC.lerp(colForest, Math.min(1, (forest - 0.52) * 5));
+        if (y > 250) tmpC.lerp(colRock, Math.min(1, (y - 250) / 200));
+        return tmpC.multiplyScalar(0.92 + TER.hash(x * 3.1, z * 5.7) * 0.16);
+      }
+      function terrainGeo(xs, zs, sink) {
+        const nx = xs.length;
+        const nz = zs.length;
+        const hs = new Float32Array(nx * nz);
+        for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) hs[j * nx + i] = TER.height(xs[i], zs[j]) - (sink ? sink(xs[i], zs[j]) : 0);
+        const tris = (nx - 1) * (nz - 1) * 2;
+        const pos = new Float32Array(tris * 9);
+        const col = new Float32Array(tris * 9);
+        let o = 0;
+        const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+        const tri = (i0, j0, i1, j1, i2, j2) => {
+          a.set(xs[i0], hs[j0 * nx + i0], zs[j0]);
+          b.set(xs[i1], hs[j1 * nx + i1], zs[j1]);
+          c.set(xs[i2], hs[j2 * nx + i2], zs[j2]);
+          e1.subVectors(b, a);
+          e2.subVectors(c, a);
+          const ny = Math.abs(e1.cross(e2).normalize().y);
+          const fc = faceColor((a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3, ny);
+          for (const v of [a, b, c]) {
+            pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
+            col[o] = fc.r; col[o + 1] = fc.g; col[o + 2] = fc.b;
+            o += 3;
+          }
+        };
+        for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+          // Alternate the diagonal so the facets don't all lean one way.
+          if ((i + j) & 1) { tri(i, j, i, j + 1, i + 1, j); tri(i + 1, j, i, j + 1, i + 1, j + 1); }
+          else { tri(i, j, i, j + 1, i + 1, j + 1); tri(i, j, i + 1, j + 1, i + 1, j); }
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        g.computeVertexNormals();
+        return g;
+      }
+      const landMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      const NEAR = { x0: -560, x1: 320, z0: -420, z1: 470 };
+      const near = new THREE.Mesh(terrainGeo(axis(NEAR.x0, NEAR.x1, -4, 1.6 * 1.6, 7, 230), axis(NEAR.z0, NEAR.z1, 24, 1.6 * 1.6, 7, 230), (x, z) => (TER.padDist(x, z) < 0.5 ? 0.3 : 0)), landMat);
+      near.receiveShadow = true;
+      R.add(near);
+      const farXs = [];
+      for (let x = -4400; x <= 3800; x += 58) farXs.push(x);
+      const farZs = [];
+      for (let z = -4200; z <= 4300; z += 58) farZs.push(z);
+      const inNear = (x, z, m) => x > NEAR.x0 + m && x < NEAR.x1 - m && z > NEAR.z0 + m && z < NEAR.z1 - m;
+      const far = new THREE.Mesh(terrainGeo(farXs, farZs, (x, z) => (inNear(x, z, 60) ? 30 : 0)), landMat);
+      R.add(far);
+      // The lake, and every hollow in the valley floor below its level.
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(2200, 2600), new THREE.MeshStandardMaterial({ color: 0x0f1c22, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.3 }));
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(-900, TER.LAKE, 60);
+      R.add(water);
+      M.water = water.material;
+
+      // ---------- Trees, rocks and grass ----------
+      const tint = (geo, hex) => {
+        const g = geo.index ? geo.toNonIndexed() : geo;
+        const c = new THREE.Color(hex);
+        const arr = new Float32Array(g.attributes.position.count * 3);
+        for (let i = 0; i < arr.length; i += 3) { arr[i] = c.r; arr[i + 1] = c.g; arr[i + 2] = c.b; }
+        g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+        g.deleteAttribute("uv");
+        return g;
+      };
+      const at = (geo, x, y, z) => { geo.translate(x, y, z); return geo; };
+      const pineGeo = mergeGeometries([
+        tint(at(new THREE.CylinderGeometry(0.16, 0.3, 3.2, 5), 0, 1.6, 0), 0x4a3526),
+        tint(at(new THREE.ConeGeometry(2.7, 4.4, 7), 0, 4.6, 0), 0x2f4a2a),
+        tint(at(new THREE.ConeGeometry(2.1, 3.8, 7), 0, 6.9, 0), 0x34532d),
+        tint(at(new THREE.ConeGeometry(1.4, 3.4, 7), 0, 9.0, 0), 0x3a5c31),
+      ]);
+      const crown = (r, x, y, z, hex) => tint(at(new THREE.IcosahedronGeometry(r, 0), x, y, z), hex);
+      const broadGeo = mergeGeometries([
+        tint(at(new THREE.CylinderGeometry(0.18, 0.32, 4.6, 6), 0, 2.3, 0), 0x55402e),
+        crown(2.6, 0, 6.2, 0, 0x4f7a32),
+        crown(2.0, 1.6, 5.3, 0.7, 0x5a8638),
+        crown(2.1, -1.4, 5.6, -0.8, 0x47702e),
+        crown(1.7, 0.3, 7.6, 0.2, 0x63903c),
+      ]);
+      const birchGeo = mergeGeometries([
+        tint(at(new THREE.CylinderGeometry(0.11, 0.17, 6.5, 5), 0, 3.25, 0), 0xd9d4c8),
+        crown(1.5, 0, 6.6, 0, 0x8aa244),
+        crown(1.2, 0.8, 5.6, 0.3, 0x9bb04c),
+        crown(1.1, -0.6, 7.6, -0.2, 0x7f9a3e),
+      ]);
+      const farGeo = tint(at(new THREE.ConeGeometry(2.4, 9, 5), 0, 4.5, 0), 0x2e4728);
+      const rockGeo = tint(new THREE.IcosahedronGeometry(1, 0), 0x77736b);
+      const grassGeo = (() => {
+        const parts = [];
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 + 0.3;
+          const g = new THREE.BufferGeometry();
+          const lean = 0.15;
+          const p = [Math.cos(a) * 0.06, 0, Math.sin(a) * 0.06, -Math.cos(a) * 0.06, 0, -Math.sin(a) * 0.06, Math.cos(a + 1.57) * lean, 0.45 + (k % 2) * 0.15, Math.sin(a + 1.57) * lean];
+          g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(p), 3));
+          g.setAttribute("color", new THREE.BufferAttribute(new Float32Array([0.22, 0.3, 0.12, 0.22, 0.3, 0.12, 0.52, 0.62, 0.26]), 3));
+          g.computeVertexNormals();
+          parts.push(g);
+        }
+        return mergeGeometries(parts);
+      })();
+      const treeMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { stiff: 1.3 });
+      const leafMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { flutter: 0.06 });
+      const grassMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { flutter: 0.02, stiff: 0.02 });
+      const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+      const lists = { pine: [], broad: [], birch: [], far: [], rock: [], grass: [] };
+      const rnd = rng(77);
+      const slopeAt = (x, z) => {
+        const h = TER.height(x, z);
+        return Math.hypot(TER.height(x + 1.5, z) - h, TER.height(x, z + 1.5) - h) / 1.5;
+      };
+      // Keep the view from the deck and the foyer clear; keep trees off
+      // the building and its shelf.
+      const clearOf = (x, z) => TER.padDist(x, z) > 7 && !(x < -12 && x > -60 && z > -14 && z < 26);
+      const dens = Q.density;
+      for (let x = NEAR.x0 + 4; x < NEAR.x1 - 4; x += 5.2) {
+        for (let z = NEAR.z0 + 4; z < NEAR.z1 - 4; z += 5.2) {
+          const px = x + (rnd() - 0.5) * 5;
+          const pz = z + (rnd() - 0.5) * 5;
+          if (!clearOf(px, pz)) continue;
+          const h = TER.height(px, pz);
+          if (h < TER.LAKE + 1.2) continue;
+          const s = slopeAt(px, pz);
+          const forest = TER.fbm(px / 90 + 40, pz / 90, 3);
+          if (s > 1.2) {
+            if (rnd() < 0.05 * dens) lists.rock.push([px, h - 0.3, pz, 1.2 + rnd() * 2.6, rnd() * 6]);
+            continue;
+          }
+          let p = (forest - 0.35) * 2.2;
+          if (x > 20) p += 0.15;
+          if (rnd() < 0.012) lists.rock.push([px, h - 0.2, pz, 0.6 + rnd() * 1.8, rnd() * 6]);
+          if (rnd() > p * dens) continue;
+          const kind = forest > 0.55 || h > 60 ? (rnd() < 0.8 ? "pine" : "birch") : rnd() < 0.55 ? "broad" : rnd() < 0.5 ? "birch" : "pine";
+          lists[kind].push([px, h - 0.15, pz, 0.7 + rnd() * 0.75, rnd() * 6.28]);
+        }
+      }
+      for (let x = -4300; x < 3700; x += 24) {
+        for (let z = -4100; z < 4200; z += 24) {
+          const px = x + (rnd() - 0.5) * 22;
+          const pz = z + (rnd() - 0.5) * 22;
+          if (inNear(px, pz, 30)) continue;
+          if (TER.fbm(px / 200 + 40, pz / 200, 3) < 0.5) continue;
+          if (rnd() > 0.55 * dens) continue;
+          const h = TER.height(px, pz);
+          if (h < TER.LAKE + 2 || h > 330) continue;
+          lists.far.push([px, h - 1, pz, 1.4 + rnd() * 1.2, 0]);
+        }
+      }
+      // Grass in drifts round the building and along the hill.
+      for (let i = 0; i < 9000 * dens; i++) {
+        const px = -40 + rnd() * 120;
+        const pz = -50 + rnd() * 140;
+        if (TER.padDist(px, pz) < 1.5 || TER.fbm(px / 9, pz / 9, 2) < 0.42) continue;
+        const h = TER.height(px, pz);
+        if (slopeAt(px, pz) > 0.9) continue;
+        lists.grass.push([px, h - 0.03, pz, 0.7 + rnd() * 0.9, rnd() * 6.28]);
+      }
+      const instanced = (geo, material, list, { shadow = false, spread = 0.12 } = {}) => {
+        if (!list.length) return null;
+        const mesh = new THREE.InstancedMesh(geo, material, list.length);
+        const m4 = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const up = new THREE.Vector3(0, 1, 0);
+        const c = new THREE.Color();
+        list.forEach(([x, y, z, s, rot], i) => {
+          q.setFromAxisAngle(up, rot);
+          m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(s, s * (0.9 + TER.hash(x * 13, z * 7) * 0.25), s));
+          mesh.setMatrixAt(i, m4);
+          const v = 1 - spread + TER.hash(x * 5, z * 3) * spread * 2;
+          c.setRGB(v, v * (0.97 + TER.hash(z, x) * 0.06), v * 0.95);
+          mesh.setColorAt(i, c);
+        });
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = false;
+        mesh.computeBoundingSphere();
+        R.add(mesh);
+        return mesh;
+      };
+      instanced(pineGeo, treeMat, lists.pine, { shadow: true });
+      instanced(broadGeo, leafMat, lists.broad, { shadow: true });
+      instanced(birchGeo, leafMat, lists.birch, { shadow: true });
+      instanced(farGeo, treeMat, lists.far, { spread: 0.18 });
+      instanced(grassGeo, grassMat, lists.grass, { spread: 0.25 });
+      {
+        const rocks = new THREE.InstancedMesh(rockGeo, rockMat, lists.rock.length);
+        const m4 = new THREE.Matrix4();
+        const e = new THREE.Euler();
+        lists.rock.forEach(([x, y, z, s, r], i) => {
+          e.set(r, r * 1.7, r * 0.6);
+          m4.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(s * 1.3, s * 0.8, s));
+          rocks.setMatrixAt(i, m4);
+        });
+        rocks.castShadow = true;
+        rocks.receiveShadow = true;
+        R.add(rocks);
       }
 
+      // ---------- The building ----------
       const walls = [];
-      const wallTex = mottle(9, 512, 30, 10, 90, 10);
-      wallTex.repeat.set(2, 1);
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: wallTex, bumpMap: wallTex, bumpScale: 0.6, roughness: 0.95 });
-      // The two long walls, with a doorway at each slot on that side.
+      const WT = 0.3; // exterior wall thickness
+      const RH = H + 0.45; // top of the hall roof
+      const WING = 12; // the wings' outer walls
+      const WH = 4.5; // the wings' roof
+      const WZ0 = FOYER;
+      const WZ1 = LEN - 4;
+
+      // Floors: oak inside, stone paving round about, the deck.
+      {
+        const g = new THREE.PlaneGeometry(W * 2, LEN - Z0);
+        g.rotateX(-Math.PI / 2);
+        scaleUV(g, (W * 2) / 3.2, (LEN - Z0) / 3.2);
+        const f = new THREE.Mesh(g, floorMat);
+        f.position.set(0, 0, (LEN + Z0) / 2);
+        f.receiveShadow = true;
+        R.add(f);
+      }
+      const pave = (x0, x1, z0, z1) => {
+        const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+        g.rotateX(-Math.PI / 2);
+        scaleUV(g, (x1 - x0) / 2.4, (z1 - z0) / 2.4);
+        const m = new THREE.Mesh(g, M.paving);
+        m.position.set((x0 + x1) / 2, 0.015, (z0 + z1) / 2);
+        m.receiveShadow = true;
+        R.add(m);
+      };
+      pave(-12.5, 17, -14, Z0 - WT);     // the forecourt
+      pave(W + 0.05, 17, Z0 - WT, FOYER); // the east terrace
+      pave(-14, 15, LEN + WT, 58);        // the north end
+      pave(-14, -WING - WT, FOYER, LEN + WT); // the west ledge
+      pave(WING + WT, 15, FOYER, LEN + WT);   // the east walk
+      pave(-12.5, -W - 0.05, Z0 - WT, 0.3);   // between the foyer and the deck
+
+      // The hall's long walls, z from the foyer to the far end, with a
+      // doorway at each slot and a band of clerestory glass up high.
+      const CL0 = 5.4;
+      const CL1 = 7.5;
+      const beams = [];
+      for (let z = SKY_Z0; z <= SKY_Z1 + 0.01; z += 3.5) beams.push(z);
       for (const side of [-1, 1]) {
-        const mine = SLOTS.filter((sl) => sl.dir.x === side && ROOMS[sl.room]).map((sl) => sl.base.z).sort((p, q) => p - q);
-        let z = Z0;
-        const piece = (z0, z1) => {
+        const x = side * W;
+        const doorsHere = SLOTS.filter((sl) => sl.dir.x === side && ROOMS[sl.room]).map((sl) => sl.base.z).sort((p, q) => p - q);
+        // Inside face, below the clerestory, with the door holes.
+        let z = FOYER;
+        const run = (z0, z1) => {
           if (z1 - z0 < 0.01) return;
-          const w = wallFaces(z1 - z0, H, wallMat, null, null);
-          w.position.set(side * W, 0, (z0 + z1) / 2);
-          w.rotation.y = -side * Math.PI / 2;
-          R.add(w);
-          walls.push([side * W, z0, side * W, z1]);
+          panel(z1 - z0, CL0, M.plaster, x, CL0 / 2, (z0 + z1) / 2, -side * Math.PI / 2, 0, 3);
+          walls.push([x, z0, x, z1]);
         };
-        for (const dz of mine) {
-          piece(z, dz - DOOR_HALF);
-          // Above the doorway.
-          const over = new THREE.Mesh(new THREE.PlaneGeometry(DOOR_HALF * 2, H - DOOR_H), wallMat);
-          over.position.set(side * W, DOOR_H + (H - DOOR_H) / 2, dz);
-          over.rotation.y = -side * Math.PI / 2;
-          R.add(over);
+        for (const dz of doorsHere) {
+          run(z, dz - DOOR_HALF);
+          panel(DOOR_HALF * 2, CL0 - DOOR_H, M.plaster, x, DOOR_H + (CL0 - DOOR_H) / 2, dz, -side * Math.PI / 2, 0, 3);
           z = dz + DOOR_HALF;
         }
-        piece(z, LEN);
+        run(z, LEN);
+        // Above the clerestory, inside.
+        panel(LEN - FOYER, H - CL1, M.plaster, x, (CL1 + H) / 2, (FOYER + LEN) / 2, -side * Math.PI / 2, 0, 3);
+        // The clerestory glass, its sill and its mullions on the beam lines.
+        slab(x - 0.02 * side - 0.01, x - 0.02 * side + 0.01, CL0, CL1, FOYER, LEN, M.glass);
+        slab(Math.min(x, x + side * WT), Math.max(x, x + side * WT), CL0 - 0.08, CL0, FOYER, LEN, M.concrete);
+        for (const bz of beams) if (bz > FOYER && bz < LEN) slab(x - 0.06, x + 0.06, CL0, CL1, bz - 0.06, bz + 0.06, M.steel);
+        // Outside face above the wing roof (and full height past the wing).
+        const xo = x + side * WT;
+        panel(WZ1 - FOYER, CL0 - WH, M.timber, xo, (WH + CL0) / 2, (FOYER + WZ1) / 2, side * Math.PI / 2, 0, 2.5);
+        panel(LEN + WT - FOYER, RH - CL1, M.timber, xo, (CL1 + RH) / 2, (FOYER + LEN + WT) / 2, side * Math.PI / 2, 0, 2.5);
+        panel(LEN + WT - WZ1, CL0, M.concrete, xo, CL0 / 2, (WZ1 + LEN + WT) / 2, side * Math.PI / 2, 0, 3);
+        walls.push([xo, WZ1, xo, LEN + WT]);
+        // The wing: low, timber-clad, a green roof.
+        const xw = side * WING;
+        panel(WZ1 - WZ0, WH, M.timber, xw + side * WT, WH / 2, (WZ0 + WZ1) / 2, side * Math.PI / 2, 0, 2.5);
+        walls.push([xw + side * WT, WZ0 - WT, xw + side * WT, WZ1 + WT]);
+        for (const [zz, face] of [[WZ0 - WT, Math.PI], [WZ1 + WT, 0]]) {
+          panel(WING + WT - W, WH, M.timber, side * (W + WING + WT) / 2, WH / 2, zz, face, 0, 2.5);
+          walls.push([side * W, zz, side * (WING + WT), zz]);
+        }
+        slab(Math.min(side * W, side * (WING + WT + 0.7)), Math.max(side * W, side * (WING + WT + 0.7)), WH, WH + 0.32, WZ0 - WT - 0.7, WZ1 + WT + 0.7, M.concrete);
+        const roofTop = new THREE.PlaneGeometry(WING + WT + 0.6 - W - WT, WZ1 - WZ0 + 2 * WT + 1.2);
+        roofTop.rotateX(-Math.PI / 2);
+        scaleUV(roofTop, 1.2, 6);
+        const rt = new THREE.Mesh(roofTop, M.greenRoof);
+        rt.position.set(side * (W + WT + WING + WT + 0.6) / 2, WH + 0.33, (WZ0 + WZ1) / 2);
+        rt.receiveShadow = true;
+        R.add(rt);
+        // Fins down the wing's face, for a bit of rhythm and shadow.
+        for (let fz = WZ0 + 1.2; fz < WZ1 - 0.5; fz += 1.75) slab(Math.min(xw + side * WT, xw + side * (WT + 0.22)), Math.max(xw + side * WT, xw + side * (WT + 0.22)), 0, WH, fz - 0.05, fz + 0.05, M.timber);
+        // The foyer's glass wall, with a wide opening in the middle.
+        const GZ0 = Z0;
+        const GZ1 = FOYER;
+        const OPEN0 = 3.4;
+        const OPEN1 = 6.6;
+        slab(x - 0.01, x + 0.01, 0, H, GZ0, OPEN0, M.glass);
+        slab(x - 0.01, x + 0.01, 0, H, OPEN1, GZ1, M.glass);
+        slab(x - 0.01, x + 0.01, 3, H, OPEN0, OPEN1, M.glass);
+        walls.push([x, GZ0, x, OPEN0], [x, OPEN1, x, GZ1]);
+        for (let k = 0; k <= 7; k++) {
+          const mz = GZ0 + ((GZ1 - GZ0) * k) / 7;
+          slab(x - 0.07, x + 0.07, 0, H, mz - 0.05, mz + 0.05, M.steel);
+        }
+        for (const ty of [3, 5.6]) slab(x - 0.07, x + 0.07, ty - 0.05, ty + 0.05, GZ0, GZ1, M.steel);
+        slab(x - 0.08, x + 0.08, 0, 0.12, GZ0, OPEN0, M.steel);
+        slab(x - 0.08, x + 0.08, 0, 0.12, OPEN1, GZ1, M.steel);
+        // The door leaves, slid open behind the glass either side.
+        for (const [zc, sgn] of [[OPEN0 - 0.8, 1], [OPEN1 + 0.8, -1]]) {
+          slab(x + side * 0.1 - 0.012, x + side * 0.1 + 0.012, 0.02, 3 - 0.06, zc - 0.78, zc + 0.78, M.glass);
+          slab(x + side * 0.1 - 0.03, x + side * 0.1 + 0.03, 0.02, 3 - 0.06, zc + sgn * 0.72 - 0.03, zc + sgn * 0.72 + 0.03, M.steel);
+        }
       }
-      // The far end, with the main way outside in the middle of it, and the
-      // entrance end.
-      const DW = MAIN_DOOR.half * 2; // the main doorway
-      const DH = MAIN_DOOR.h;
-      const far = wallFaces(W * 2, H, wallMat, MAIN ? { x: 0, half: MAIN_DOOR.half, h: DH } : null, null);
-      far.position.set(0, 0, LEN);
-      far.rotation.y = Math.PI;
-      R.add(far);
-      if (MAIN) walls.push([-W, LEN, -MAIN_DOOR.half, LEN], [MAIN_DOOR.half, LEN, W, LEN]);
-      else walls.push([-W, LEN, W, LEN]);
-      // The main way outside (2026-11-30): tall double doors in the middle of
-      // the far wall, straight ahead as you come in. They swing open into the
-      // hall as you come near (see the tick after ROOMS.lobby), and the
-      // Outside (75-outside.js) shows through, daylight round the edges first.
+      // The far wall, with the main doors, and the entrance wall.
       {
-        const zf = LEN - 0.02;
-        const day = 0xdfe9f2;
-        // Pale daylight just past the doorway, so the gaps round the doors
-        // glow from the far end of the hall even before the Outside is built.
-        // It sits a hair beyond the doorway's plane: once the Outside is
-        // there, the doorway draws it over this.
-        const glow = new THREE.Mesh(new THREE.PlaneGeometry(DW + 0.1, DH + 0.05), new THREE.MeshBasicMaterial({ color: day, toneMapped: false, fog: false }));
-        glow.position.set(0, DH / 2, LEN + 0.05);
-        glow.rotation.y = Math.PI;
-        R.add(glow);
-        // Two leaves, a hair apart, short of the floor, each hung on a hinge
-        // at the side of the opening.
-        const leafMat = new THREE.MeshStandardMaterial({ color: 0x1b1814, roughness: 0.75, metalness: 0.15 });
-        const barMat = new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.35, metalness: 0.8 });
-        const gap = 0.012;
-        const lw = DW / 2 - gap;
-        MAIN_DOOR.leaves = [-1, 1].map((s) => {
-          const hinge = new THREE.Group();
-          hinge.userData.keep = true; // it moves: left out of the merge
-          hinge.position.set(s * DW / 2, 0, zf - 0.04);
-          // Everything on a leaf is placed from its hinge, towards the middle.
-          const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw, DH - 0.06, 0.06), leafMat);
-          leaf.position.set(-s * lw / 2, (DH - 0.06) / 2 + 0.035, 0);
-          leaf.castShadow = true;
-          hinge.add(leaf);
-          // A long bar handle near the meeting edge.
-          const bx = -s * (lw - 0.16);
-          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), barMat);
-          bar.position.set(bx, 1.15, -0.07);
-          hinge.add(bar);
-          for (const dy of [-0.5, 0.5]) {
-            const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), barMat);
-            peg.rotation.x = Math.PI / 2;
-            peg.position.set(bx, 1.15 + dy, -0.035);
-            hinge.add(peg);
-          }
-          R.add(hinge);
-          return { hinge, s };
-        });
-        // A deep surround, so it's the one doorway in the hall that looks like a way out.
-        const surMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.9 });
-        const T = 0.22;
-        const D = 0.18;
-        const sur = (w, h, x, y) => {
-          const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, D), surMat);
-          b.position.set(x, y, LEN - D / 2);
-          R.add(b);
-        };
-        sur(DW + 2 * T, T, 0, DH + T / 2);
-        sur(T, DH, -DW / 2 - T / 2, DH / 2);
-        sur(T, DH, DW / 2 + T / 2, DH / 2);
-        // Daylight spilling across the floor in front: faint while they're
-        // shut, a long pool of it once they're open.
-        const spill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
-          map: glowTex, color: day, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
-        }));
-        spill.userData.keep = true;
-        spill.rotation.x = -Math.PI / 2;
-        spill.position.set(0, 0.012, LEN - 1.2);
-        spill.scale.set(DW * 1.6, 3.2, 1);
-        R.add(spill);
-        MAIN_DOOR.spill = spill;
-        MAIN_DOOR.spillZ = LEN;
-        const plate = labelMesh(["Outside"], "minimal", 1.5);
-        plate.position.set(0, DH + T + 0.36, LEN - 0.03);
-        plate.rotation.y = Math.PI;
-        R.add(plate);
+        const far = wallFaces(W * 2, H, M.plaster, MAIN ? { x: 0, half: MAIN_DOOR.half, h: MAIN_DOOR.h } : null, null);
+        far.position.set(0, 0, LEN);
+        far.rotation.y = Math.PI;
+        R.add(far);
+        const out = wallFaces(W * 2 + WT * 2, RH, M.concrete, MAIN ? { x: 0, half: MAIN_DOOR.half, h: MAIN_DOOR.h } : null, null);
+        out.position.set(0, 0, LEN + WT);
+        R.add(out);
+        if (MAIN) walls.push([-W - WT, LEN + 0.15, -MAIN_DOOR.half, LEN + 0.15], [MAIN_DOOR.half, LEN + 0.15, W + WT, LEN + 0.15]);
+        else walls.push([-W - WT, LEN + 0.15, W + WT, LEN + 0.15]);
+        const near = wallFaces(W * 2, H, M.plaster, null, null);
+        near.position.set(0, 0, Z0);
+        R.add(near);
+        const front = wallFaces(W * 2 + WT * 2, RH, M.concrete, null, null);
+        front.position.set(0, 0, Z0 - WT);
+        front.rotation.y = Math.PI;
+        R.add(front);
+        walls.push([-W - WT, Z0 - 0.15, W + WT, Z0 - 0.15]);
+        // A tall slot window in the front, so the face isn't blank.
+        slab(-0.6, 0.6, 1.2, RH - 1.2, Z0 - WT - 0.02, Z0 - WT + 0.02, M.steel);
       }
-      const near = wallFaces(W * 2, H, wallMat, null, null);
-      near.position.set(0, 0, Z0);
-      R.add(near);
-      walls.push([-W, Z0, W, Z0]);
-      // The way in: a window onto the portfolio site (see 95-site.js).
+
+      // The roof: a slab with a long glass ridge down the middle, and the
+      // glulam beams that carry it, every 3.5 m.
+      {
+        const x0 = -W - WT - 1;
+        const x1 = W + WT + 1;
+        const z0 = Z0 - WT - 1.2;
+        const z1 = LEN + WT + 1;
+        slab(x0, -SKY_X, H, RH, z0, z1, M.concrete);
+        slab(SKY_X, x1, H, RH, z0, z1, M.concrete);
+        slab(-SKY_X, SKY_X, H, RH, z0, SKY_Z0, M.concrete);
+        slab(-SKY_X, SKY_X, H, RH, SKY_Z1, z1, M.concrete);
+        // The ceiling's underside, light, either side of the skylight.
+        for (const s of [-1, 1]) panel(W - SKY_X, LEN - Z0, M.ceiling, s * (W + SKY_X) / 2, H - 0.005, (LEN + Z0) / 2, 0, Math.PI / 2);
+        // The glass ridge: two sloping panes and their bars.
+        const RIDGE = 1.1;
+        const len = SKY_Z1 - SKY_Z0;
+        const pitch = Math.atan2(RIDGE, SKY_X);
+        const span = Math.hypot(RIDGE, SKY_X);
+        for (const s of [-1, 1]) {
+          const g = new THREE.PlaneGeometry(span, len);
+          const m = new THREE.Mesh(g, M.glass);
+          m.rotation.set(-Math.PI / 2, 0, -s * pitch, "ZXY");
+          m.position.set(s * SKY_X / 2, RH + RIDGE / 2, (SKY_Z0 + SKY_Z1) / 2);
+          R.add(m);
+          for (let bz = SKY_Z0; bz <= SKY_Z1 + 0.01; bz += 1.75) {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(span, 0.07, 0.07), M.steel);
+            bar.rotation.z = -s * pitch;
+            bar.position.set(s * SKY_X / 2, RH + RIDGE / 2 + 0.03, bz);
+            bar.castShadow = true;
+            R.add(bar);
+          }
+        }
+        slab(-0.06, 0.06, RH + RIDGE - 0.02, RH + RIDGE + 0.1, SKY_Z0, SKY_Z1, M.steel);
+        // Gable glass at each end of the ridge.
+        const gableGlass = M.glass.clone();
+        gableGlass.side = THREE.DoubleSide;
+        for (const zz of [SKY_Z0, SKY_Z1]) {
+          const tri = new THREE.BufferGeometry();
+          tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-SKY_X, RH, zz, SKY_X, RH, zz, 0, RH + RIDGE, zz]), 3));
+          tri.computeVertexNormals();
+          const m = new THREE.Mesh(tri, gableGlass);
+          R.add(m);
+        }
+        // Beams across the hall below the roof.
+        for (const bz of beams) {
+          slab(-W, W, H - 0.7, H, bz - 0.13, bz + 0.13, M.glulam);
+        }
+        // Fascia round the roof edge.
+        slab(x0, x1, RH - 0.05, RH + 0.12, z0 - 0.05, z0 + 0.05, M.steel);
+        slab(x0, x1, RH - 0.05, RH + 0.12, z1 - 0.05, z1 + 0.05, M.steel);
+        slab(x0 - 0.05, x0 + 0.05, RH - 0.05, RH + 0.12, z0, z1, M.steel);
+        slab(x1 - 0.05, x1 + 0.05, RH - 0.05, RH + 0.12, z0, z1, M.steel);
+      }
+
+      // The deck: cantilevered off the foyer over the cliff, decked in
+      // timber, a glass balustrade round it.
+      const DECK = { x0: -18.5, x1: -W, z0: 0.3, z1: 9.7 };
+      {
+        slab(DECK.x0, DECK.x1, -0.45, 0, DECK.z0, DECK.z1, M.concrete);
+        const g = new THREE.PlaneGeometry(DECK.x1 - DECK.x0, DECK.z1 - DECK.z0);
+        g.rotateX(-Math.PI / 2);
+        scaleUV(g, (DECK.x1 - DECK.x0) / 2, (DECK.z1 - DECK.z0) / 2);
+        const top = new THREE.Mesh(g, M.deck);
+        top.position.set((DECK.x0 + DECK.x1) / 2, 0.02, (DECK.z0 + DECK.z1) / 2);
+        top.receiveShadow = true;
+        R.add(top);
+        const BH = 1.1;
+        const rail = (xa, za, xb, zb) => {
+          const len = Math.hypot(xb - xa, zb - za);
+          const m = new THREE.Mesh(new THREE.BoxGeometry(len, BH - 0.1, 0.02), M.glass);
+          m.position.set((xa + xb) / 2, 0.05 + (BH - 0.1) / 2, (za + zb) / 2);
+          m.rotation.y = -Math.atan2(zb - za, xb - xa);
+          R.add(m);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.06, 0.05, 0.08), M.steel);
+          cap.position.set((xa + xb) / 2, BH, (za + zb) / 2);
+          cap.rotation.y = m.rotation.y;
+          cap.castShadow = true;
+          R.add(cap);
+          walls.push([xa, za, xb, zb]);
+        };
+        rail(DECK.x0, DECK.z0, DECK.x0, DECK.z1);
+        rail(DECK.x0, DECK.z0, -12.5, DECK.z0);
+        rail(DECK.x0, DECK.z1, -14, DECK.z1);
+        // Raking steel struts under it, back into the rock.
+        for (const z of [DECK.z0 + 0.6, DECK.z1 - 0.6]) {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.22, 9, 0.22), M.steel);
+          strut.position.set(-15.2, -3.8, z);
+          strut.rotation.z = -0.55;
+          strut.castShadow = true;
+          R.add(strut);
+        }
+        // A long bench on the deck, facing the view.
+        slab(-16.2, -15.6, 0, 0.44, 2.2, 7.8, M.glulam);
+      }
+
+      // A low stone parapet along the cliff edge, and a fence of posts
+      // further along, where the shelf runs out.
+      const parapet = (xa, za, xb, zb, solid) => {
+        const len = Math.hypot(xb - xa, zb - za);
+        const ang = -Math.atan2(zb - za, xb - xa);
+        if (solid) {
+          const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.8, 0.4), M.concrete);
+          m.position.set((xa + xb) / 2, 0.4, (za + zb) / 2);
+          m.rotation.y = ang;
+          m.castShadow = m.receiveShadow = true;
+          R.add(m);
+        } else {
+          for (let s = 0; s <= len; s += 2.5) {
+            const px = xa + ((xb - xa) * s) / len;
+            const pz = za + ((zb - za) * s) / len;
+            const py = TER.height(px, pz);
+            slab(px - 0.06, px + 0.06, py, py + 1.05, pz - 0.06, pz + 0.06, M.steel);
+          }
+        }
+        walls.push([xa, za, xb, zb]);
+      };
+      parapet(-12.5, -16, -12.5, DECK.z0, true);
+      parapet(-14, DECK.z1, -14, 58, true);
+      parapet(-13, 58, -13, 165, false);
+      parapet(-13, -115, -13, -16, false);
+      parapet(-13, -16, -12.5, -16, true);
+      parapet(-14, 58, -13, 58, true);
+      // You can wander about 130 m from the building.
+      {
+        const N = 40;
+        const cx = 6;
+        const cz = 24;
+        const rr = 130;
+        for (let i = 0; i < N; i++) {
+          const a0 = (i / N) * Math.PI * 2;
+          const a1 = ((i + 1) / N) * Math.PI * 2;
+          walls.push([cx + Math.cos(a0) * rr, cz + Math.sin(a0) * rr, cx + Math.cos(a1) * rr, cz + Math.sin(a1) * rr]);
+        }
+      }
+
+      // ---------- The entrance wall: the site window and the dashboard ----------
       SITE.attach(R, Z0);
-      // Beside it, the dashboard screen (see 96-dash.js).
       DASH.attach(R, Z0);
 
+      // ---------- Doors to the rooms ----------
       const leaks = [];
-      const lobbyTone = new THREE.Color(0x171717);
+      const lobbyTone = new THREE.Color(0xd9d4cb);
       for (const slot of SLOTS) {
         const def = ROOMS[slot.room];
         if (!def) continue;
         const d = slot.dir;
-        const t = new THREE.Vector3(d.z, 0, -d.x); // across the doorway
+        const t = new THREE.Vector3(d.z, 0, -d.x);
         const turn = Math.atan2(d.x, d.z);
-        const frame = doorFrame(0x0c0c0c, DOOR_HALF, DOOR_H, 0.2, 0.04);
+        const frame = doorFrame(0x161616, DOOR_HALF, DOOR_H, 0.2, 0.05);
         frame.position.copy(slot.base);
         frame.rotation.y = turn + Math.PI;
         R.add(frame);
-        // The room's name over the door, and a stripe in its colour.
-        const plate = labelMesh([def.name], "minimal", 1.5);
-        plate.position.copy(slot.base).addScaledVector(d, -0.02).setY(DOOR_H + 0.62);
+        const plate = labelMesh([def.name], "ink", 1.5);
+        plate.position.copy(slot.base).addScaledVector(d, -0.02).setY(DOOR_H + 0.55);
         plate.rotation.y = turn + Math.PI;
         R.add(plate);
         const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.05), new THREE.MeshBasicMaterial({ color: def.color }));
         stripe.scale.set(0.25, 0.6, 1);
-        stripe.position.copy(slot.base).addScaledVector(d, -0.021).setY(DOOR_H + 0.22);
+        stripe.position.copy(slot.base).addScaledVector(d, -0.021).setY(DOOR_H + 0.2);
         stripe.rotation.y = turn + Math.PI;
         R.add(stripe);
 
-        // The vestibule, built along its own +z from the hall wall.
         const L = LOBBY.corridor;
         const CH = LOBBY.corridorH;
         const CW = LOBBY.corridorHalf;
@@ -363,7 +875,7 @@
           const c = new THREE.Color();
           for (let i = 0; i < pos.count; i++) {
             const k = THREE.MathUtils.inverseLerp(-L / 2, L / 2, sign * pos.getX(i));
-            c.copy(lobbyTone).lerp(room.clone().multiplyScalar(0.55), smooth(k, 0.2, 1) * 0.75);
+            c.copy(lobbyTone).lerp(room.clone().multiplyScalar(0.45), smooth(k, 0.1, 1) * 0.85);
             cols.set([c.r, c.g, c.b], i * 3);
           }
           geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
@@ -379,21 +891,20 @@
         }
         const vfloorGeo = new THREE.PlaneGeometry(CW * 2, L);
         vfloorGeo.rotateX(-Math.PI / 2);
-        scaleUV(vfloorGeo, (CW * 2) / 4, L / 4);
+        scaleUV(vfloorGeo, (CW * 2) / 3.2, L / 3.2);
         const vfloor = new THREE.Mesh(vfloorGeo, floorMat);
         vfloor.position.set(0, 0.001, L / 2);
         const vceilGeo = new THREE.PlaneGeometry(CW * 2, L);
         vceilGeo.rotateX(Math.PI / 2);
-        const vceil = new THREE.Mesh(vceilGeo, ceilMat);
+        const vceil = new THREE.Mesh(vceilGeo, M.ceiling);
         vceil.position.set(0, CH, L / 2);
         vestibule.add(vfloor, vceil);
-        // The stubs either side of the hall doorway, inside the vestibule.
         for (const s of [-1, 1]) {
           const stub = new THREE.Mesh(new THREE.PlaneGeometry(CW - DOOR_HALF, CH), vmat);
           stub.position.set(s * (CW + DOOR_HALF) / 2, CH / 2, 0.001);
           vestibule.add(stub);
         }
-        const endWall = wallFaces(CW * 2, CH, new THREE.MeshStandardMaterial({ color: room.clone().multiplyScalar(0.3).lerp(lobbyTone, 0.3), roughness: 0.95 }), { x: 0, half: DOOR_HALF, h: DOOR_H }, null);
+        const endWall = wallFaces(CW * 2, CH, new THREE.MeshStandardMaterial({ color: room.clone().multiplyScalar(0.3).lerp(lobbyTone, 0.2), roughness: 0.95 }), { x: 0, half: DOOR_HALF, h: DOOR_H }, null);
         endWall.position.set(0, 0, L);
         endWall.rotation.y = Math.PI;
         vestibule.add(endWall);
@@ -401,11 +912,6 @@
         endFrame.position.set(0, 0, L - 0.05);
         endFrame.rotation.y = Math.PI;
         vestibule.add(endFrame);
-        vestibule.add(part(new THREE.BoxGeometry(0.5, 0.04, 0.5), 0x0c0c0c, 0, CH - 0.02, 1.6));
-        const bulb = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), new THREE.MeshBasicMaterial({ color: 0xfff0d8 }));
-        bulb.rotation.x = Math.PI / 2;
-        bulb.position.set(0, CH - 0.045, 1.6);
-        vestibule.add(bulb);
         const spill = new THREE.Mesh(new THREE.PlaneGeometry(CW * 2, 3.2), new THREE.MeshBasicMaterial({ map: glowTex, color: room.clone().multiplyScalar(0.55), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
         spill.rotation.x = -Math.PI / 2;
         spill.position.set(0, 0.006, L - 0.9);
@@ -417,90 +923,373 @@
         vestibule.position.copy(slot.base);
         vestibule.rotation.y = turn;
         R.add(vestibule);
-        // The room's light coming through the doorway into the hall: a dim
-        // area light in the opening, so the polished floor picks up each
-        // door's colour.
-        const doorLight = new THREE.RectAreaLight(room, 1.6, DOOR_HALF * 2, DOOR_H);
+        const doorLight = new THREE.RectAreaLight(room, 1.4, DOOR_HALF * 2, DOOR_H);
         doorLight.position.copy(slot.base).addScaledVector(d, 0.15).setY(DOOR_H / 2);
         doorLight.lookAt(slot.base.clone().addScaledVector(d, -1).setY(DOOR_H / 2));
         R.add(doorLight);
         leaks.push({ slot, spill, card, base: spill.material.color.clone(), style: def.leakStyle, light: doorLight, power: doorLight.intensity });
-
-        // Bumping: the vestibule's sides and the stubs at each end.
-        const at = (along, across) => slot.base.clone().addScaledVector(d, along).addScaledVector(t, across);
+        const atp = (along, across) => slot.base.clone().addScaledVector(d, along).addScaledVector(t, across);
         for (const s of [-1, 1]) {
-          const p0 = at(0, s * CW);
-          const p1 = at(L, s * CW);
-          const q = at(L, s * DOOR_HALF);
-          const r = at(0, s * DOOR_HALF);
+          const p0 = atp(0, s * CW);
+          const p1 = atp(L, s * CW);
+          const q = atp(L, s * DOOR_HALF);
+          const r = atp(0, s * DOOR_HALF);
           walls.push([p0.x, p0.z, p1.x, p1.z], [p1.x, p1.z, q.x, q.z], [r.x, r.z, p0.x, p0.z]);
         }
       }
 
-      // A few benches down the middle.
-      const blockers = [];
-      // Black stone benches with a soft sheen, each with a contact shadow.
-      const benchMat = new THREE.MeshStandardMaterial({ color: 0x111111, map: mottle(10, 256, 40, 30, 40, 8), roughness: 0.4 });
-      const contactMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false });
-      for (let z = 5.5; z < LEN - 3; z += LOBBY.spacing * 2) {
-        const bench = new THREE.Group();
-        const top = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.44, 1.8), benchMat);
-        top.position.y = 0.22;
-        bench.add(top);
-        const contact = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 2.4), contactMat);
-        contact.rotation.x = -Math.PI / 2;
-        contact.position.y = 0.004;
-        bench.add(contact);
-        bench.position.set(0, 0, z);
-        R.add(bench);
-        for (const k of [-0.6, 0, 0.6]) blockers.push({ x: 0, z: z + k, r: 0.3 });
+      // ---------- The main doors outside ----------
+      {
+        const DW = MAIN_DOOR.half * 2;
+        const DH = MAIN_DOOR.h;
+        const zf = LEN - 0.02;
+        const day = 0xdfe9f2;
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(DW + 0.1, DH + 0.05), new THREE.MeshBasicMaterial({ color: day, toneMapped: false, fog: false }));
+        glow.position.set(0, DH / 2, LEN + WT + 0.05);
+        glow.rotation.y = Math.PI;
+        R.add(glow);
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x1b1814, roughness: 0.75, metalness: 0.15 });
+        const barMat = new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 0.35, metalness: 0.8 });
+        const gap = 0.012;
+        const lw = DW / 2 - gap;
+        MAIN_DOOR.leaves = [-1, 1].map((s) => {
+          const hinge = new THREE.Group();
+          hinge.userData.keep = true;
+          hinge.position.set(s * DW / 2, 0, zf - 0.04);
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(lw, DH - 0.06, 0.06), leafMat);
+          leaf.position.set(-s * lw / 2, (DH - 0.06) / 2 + 0.035, 0);
+          leaf.castShadow = true;
+          hinge.add(leaf);
+          const bx = -s * (lw - 0.16);
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 10), barMat);
+          bar.position.set(bx, 1.15, -0.07);
+          hinge.add(bar);
+          R.add(hinge);
+          return { hinge, s };
+        });
+        const surMat = M.steel;
+        const T = 0.22;
+        const D = 0.18;
+        const sur = (w, h, x, y) => {
+          const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, D), surMat);
+          b.position.set(x, y, LEN - D / 2);
+          R.add(b);
+        };
+        sur(DW + 2 * T, T, 0, DH + T / 2);
+        sur(T, DH, -DW / 2 - T / 2, DH / 2);
+        sur(T, DH, DW / 2 + T / 2, DH / 2);
+        // The doorway's depth through the wall.
+        slab(-DW / 2 - 0.01, DW / 2 + 0.01, DH, DH + 0.01, LEN, LEN + WT, M.concrete);
+        for (const s of [-1, 1]) slab(s * DW / 2 - 0.01, s * DW / 2 + 0.01, 0, DH, LEN, LEN + WT, M.concrete);
+        const spill = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+          map: glowTex, color: day, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false,
+        }));
+        spill.userData.keep = true;
+        spill.rotation.x = -Math.PI / 2;
+        spill.position.set(0, 0.012, LEN - 1.2);
+        spill.scale.set(DW * 1.6, 3.2, 1);
+        R.add(spill);
+        MAIN_DOOR.spill = spill;
+        MAIN_DOOR.spillZ = LEN;
+        const plate = labelMesh(["Outside"], "ink", 1.5);
+        plate.position.set(0, DH + T + 0.36, LEN - 0.03);
+        plate.rotation.y = Math.PI;
+        R.add(plate);
       }
 
-      // Hundreds of small static pieces, drawn as a handful.
+      // ---------- Photos and empty frames ----------
+      // An empty frame: a pale mount with a fine line round where the
+      // photo will go.
+      const emptyTex = canvasTex(512, 512, (g, w, h) => {
+        g.fillStyle = "#e9e5dc";
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = "rgba(60,55,48,0.35)";
+        g.lineWidth = 2;
+        g.strokeRect(w * 0.1, h * 0.1, w * 0.8, h * 0.8);
+      }, { repeat: false });
+      const emptyMat = new THREE.MeshStandardMaterial({ map: emptyTex, roughness: 0.95 });
+      const emptyFrame = (w, h) => {
+        const g = new THREE.Group();
+        const f = new THREE.Mesh(new THREE.BoxGeometry(w + 0.07, h + 0.07, 0.045), mat(0x141414));
+        f.castShadow = true;
+        g.add(f);
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), emptyMat);
+        m.position.z = 0.0235;
+        g.add(m);
+        return g;
+      };
+      const pools = [];
+      const poolMat = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffd9a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const brass = new THREE.MeshStandardMaterial({ color: 0xb08d57, roughness: 0.35, metalness: 0.9 });
+      // Hang a group of photos centred at `at` (on the wall, facing `ry`).
+      function hangGroup(items, at, ry, room) {
+        const n = items.length;
+        const long = n === 1 ? 2.3 : n === 2 ? 1.55 : 1.15;
+        const sizes = items.map((it) => {
+          if (it.startsWith("?")) return it === "?tall" ? [long * 0.67, long] : [long, long * 0.67];
+          const P = PHOTO[it];
+          if (!P) return [long, long * 0.67];
+          return P.w >= P.h ? [long, (long * P.h) / P.w] : [(long * P.w) / P.h, long];
+        });
+        const gap = n === 1 ? 0 : 0.55;
+        let total = sizes.reduce((s, [w]) => s + w, 0) + gap * (n - 1);
+        const k = Math.min(1, (room - 1.4) / total);
+        total *= k;
+        const grp = new THREE.Group();
+        let x = -total / 2;
+        items.forEach((it, i) => {
+          const [w, h] = sizes[i].map((v) => v * k);
+          const cx = x + w / 2;
+          x += w + gap * k;
+          let piece;
+          if (it.startsWith("?") || !PHOTO[it]) piece = emptyFrame(w, h);
+          else piece = photoPiece(R, it, { long: Math.max(w, h), frame: 0x141414, border: 0.03, label: "card", labelSide: n === 1 ? 1 : 0, labelWidth: 0.3, matte: { size: 0.09 * Math.max(w, h), color: 0xf3f1eb } });
+          piece.position.set(cx, 1.62, 0.03);
+          grp.add(piece);
+          // A brass picture light over it, and the pool of light it throws.
+          const lampY = 1.62 + h / 2 + (it.startsWith("?") ? 0.1 : 0.09 * Math.max(w, h) + 0.1) + 0.12;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, Math.min(0.9, w * 0.6), 8), brass);
+          bar.rotation.z = Math.PI / 2;
+          bar.position.set(cx, lampY, 0.2);
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.2), brass);
+          arm.position.set(cx, lampY, 0.1);
+          grp.add(bar, arm);
+          const pool = new THREE.Mesh(new THREE.PlaneGeometry(w + 1.4, h + 1.8), poolMat);
+          pool.position.set(cx, 1.62 + 0.15, 0.012);
+          grp.add(pool);
+          pools.push(pool);
+        });
+        grp.position.copy(at);
+        grp.rotation.y = ry;
+        R.add(grp);
+      }
+      for (const side of [-1, 1]) {
+        const list = HANG[side < 0 ? "west" : "east"].slice();
+        const doorsHere = SLOTS.filter((sl) => sl.dir.x === side && ROOMS[sl.room]).map((sl) => sl.base.z).sort((p, q) => p - q);
+        const bays = [];
+        let z = doorsHere[0] + DOOR_HALF;
+        for (const dz of doorsHere.slice(1)) { bays.push([z, dz - DOOR_HALF]); z = dz + DOOR_HALF; }
+        bays.push([z, LEN]);
+        for (const [b0, b1] of bays) {
+          const len = b1 - b0;
+          const groups = len > 9 ? 2 : 1;
+          for (let gi = 0; gi < groups; gi++) {
+            const items = list.shift() ?? ["?"];
+            const c0 = b0 + (len * gi) / groups;
+            const c1 = b0 + (len * (gi + 1)) / groups;
+            hangGroup(items, new THREE.Vector3(side * (W - 0.005), 0, (c0 + c1) / 2), -side * Math.PI / 2, c1 - c0);
+          }
+        }
+      }
+      if (MAIN) {
+        const room = W - MAIN_DOOR.half - 0.4;
+        HANG.far.forEach((items, i) => hangGroup(items, new THREE.Vector3((i ? 1 : -1) * (MAIN_DOOR.half + 0.4 + room / 2), 0, LEN - 0.005), Math.PI, room));
+      }
+
+      // ---------- Furniture ----------
+      const blockers = [];
+      const benchSteel = mat(0x1a1a1a);
+      for (let z = 15.5; z < LEN - 3; z += 14) {
+        const b = new THREE.Group();
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.07, 2.0), M.glulam);
+        top.position.y = 0.45;
+        top.castShadow = top.receiveShadow = true;
+        b.add(top);
+        for (const dz of [-0.85, 0.85]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.42, 0.05), benchSteel);
+          leg.position.set(0, 0.21, dz);
+          leg.castShadow = true;
+          b.add(leg);
+        }
+        b.position.set(0, 0, z);
+        R.add(b);
+        for (const k of [-0.7, 0, 0.7]) blockers.push({ x: 0, z: z + k, r: 0.35 });
+      }
+      // Two trees growing in the foyer, in big concrete planters.
+      for (const [px, pz] of [[-4.3, 8.4], [4.3, 8.4]]) {
+        slab(px - 0.8, px + 0.8, 0, 0.6, pz - 0.8, pz + 0.8, M.concrete);
+        const tree = new THREE.Mesh(broadGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+        tree.scale.setScalar(0.62);
+        tree.position.set(px, 0.55, pz);
+        tree.rotation.y = px;
+        tree.castShadow = true;
+        R.add(tree);
+        blockers.push({ x: px, z: pz, r: 1.05 });
+      }
+
+      // Everything static that shares a material, drawn as one.
       mergeStatic(R.root);
 
-      // A doorway whose room isn't built yet is closed for the moment.
-      // A doorway is shut to you while its room isn't built, and the main
-      // doors while they're still mostly closed.
+      // ---------- Where you can stand ----------
+      const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
+      const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
+      const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
+      function floor(x, z) {
+        if (inBuilding(x, z) || onDeck(x, z)) return 0;
+        return TER.height(x, z);
+      }
       const barriers = () => doors.filter((door) => !regions[door.room].loaded || (door.slot.main && MAIN_DOOR.open < 0.6)).map((door) => {
         const p0 = door.center.clone().addScaledVector(door.tangent, -door.half - 0.1);
         const p1 = door.center.clone().addScaledVector(door.tangent, door.half + 0.1);
         return [p0.x, p0.z, p1.x, p1.z];
       });
 
+      // ---------- Each frame ----------
+      const look = { zen: new THREE.Color(), hor: new THREE.Color(), gnd: new THREE.Color() };
+      const grey = new THREE.Color();
+      let todNow = WX.state.tod;
+      const cloudOff = WX.skyU.cloudOff.value;
+      const weatherGrey = (c, cover, dark) => {
+        const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+        grey.setRGB(l, l * 1.02, l * 1.08);
+        c.lerp(grey, cover * 0.8).multiplyScalar(1 - dark * 0.55);
+        return c;
+      };
+      function api_outdoors() {
+        const p = R.player;
+        return !inBuilding(p.x, p.z);
+      }
+      const update = (t, dt, { cor }) => {
+        WX.U.time.value = t;
+        // The weather eases toward what's been asked for, over ~10 s.
+        const want = WX.WEATHERS[WX.state.weather];
+        let kw = 1 - Math.exp(-dt / 5);
+        if (WX.jump) { kw = 1; todNow = WX.state.tod; WX.jump = false; } // tests: no easing
+        for (const key of Object.keys(WX.now)) WX.now[key] = lerp(WX.now[key], want[key], kw);
+        const N = WX.now;
+        // The time eases too (the short way round the clock).
+        let dtod = WX.state.tod - todNow;
+        if (dtod > 12) dtod -= 24;
+        if (dtod < -12) dtod += 24;
+        todNow = (todNow + dtod * Math.min(1, dt * 1.2) + 24) % 24;
+        const sd = WX.sunAt(todNow);
+        const e = sd.y;
+        const L = WX.lookAt(e);
+        look.zen.copy(L.zen);
+        look.hor.copy(L.hor);
+        look.gnd.copy(L.gnd);
+        weatherGrey(look.zen, N.cover, N.dark);
+        weatherGrey(look.hor, N.cover, N.dark);
+        weatherGrey(look.gnd, N.cover * 0.5, N.dark * 0.6);
+        const night = smooth(-e, -0.02, 0.22);
+        const moonVis = smooth(-e, 0.0, 0.14);
+        const S = WX.skyU;
+        S.sunDir.value.copy(sd);
+        S.zen.value.copy(look.zen);
+        S.hor.value.copy(look.hor);
+        S.gnd.value.copy(look.gnd);
+        S.sunCol.value.copy(L.sun);
+        S.sunVis.value = smooth(e, -0.04, 0.02);
+        S.moonVis.value = moonVis;
+        S.stars.value = L.stars;
+        S.aurora.value = night * (1 - N.cover * 0.85);
+        S.hue.value = Math.sin(t * 0.021) * 0.9 + Math.sin(t * 0.0083) * 0.6;
+        S.cover.value = N.cover;
+        S.dark.value = N.dark;
+        cloudOff.x += WX.U.windDir.value.x * dt * (0.004 + N.wind * 0.03);
+        cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
+        WX.U.night.value = night;
+        // Wind, and the gusts that roll through it.
+        WX.U.wind.value = N.wind;
+        const gust = Math.max(0, Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.3) + Math.sin(t * 0.73 + 2) * 0.35);
+        WX.U.gust.value = Math.min(1, gust * (0.4 + N.wind));
+        // Lights: the sun by day; by night the moon takes over.
+        const cut = 1 - N.cover * 0.82 - N.dark * 0.1;
+        if (e > -0.035) {
+          sun.position.copy(CENTER).addScaledVector(sd, 300);
+          sun.color.copy(L.sun);
+          sun.intensity = L.sunI * Math.max(0.04, cut) * smooth(e, -0.035, 0.03);
+        } else {
+          sun.position.copy(CENTER).addScaledVector(WX.moonDir, 300);
+          sun.color.set(0x9db4ec);
+          sun.intensity = 0.7 * moonVis * Math.max(0.15, 1 - N.cover * 0.85);
+        }
+        hemi.color.copy(L.hemiS);
+        weatherGrey(hemi.color, N.cover * 0.8, N.dark * 0.5);
+        hemi.groundColor.copy(L.hemiG);
+        hemi.intensity = L.hemiI * (1 - N.dark * 0.3);
+        scene.userData.exposure = L.exp * (1 + N.dark * 0.35);
+        // Haze: the horizon's colour; thicker in rain.
+        fogBase.copy(look.hor).lerp(look.zen, 0.25);
+        const fogD = 0.00019 * N.fog;
+        // Walking down a vestibule, the air takes on the room's colour.
+        const target = cor?.room ? fogBase.clone().lerp(new THREE.Color(ROOMS[cor.room].fogColor ?? 0x0a0a0a), smooth(cor.progress, 0, 1) * 0.8) : fogBase;
+        scene.fog.color.lerp(target, Math.min(1, dt * 3));
+        scene.fog.density = lerp(scene.fog.density, cor?.room ? 0.012 + cor.progress * 0.02 : fogD, Math.min(1, dt * 3));
+        // Light inside: the skylight's daylight, and warm lamps at night.
+        skyLight.color.copy(look.zen).lerp(look.hor, 0.4);
+        skyLight.intensity = (2.6 * smooth(e, -0.05, 0.25) + 1.4 * moonVis) * (1 - N.dark * 0.5);
+        const lampK = Math.max(night, N.dark * 0.6, smooth(-e, -0.12, 0.05) * 0.8);
+        const you = R.player;
+        lamps.forEach((l, k) => {
+          l.intensity = 7 * lampK;
+          l.position.set(k < 2 ? -2.5 : 2.5, H - 1.4, clamp(Math.round(you.z / 7) * 7 + (k % 2 ? 4 : -3), 2, LEN - 2));
+        });
+        poolMat.opacity = 0.08 + 0.32 * lampK;
+        // Wet stone and timber shine in the rain.
+        const wet = clamp(N.rain, 0, 1);
+        WX.U.wet.value = wet;
+        for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
+        M.glass.opacity = 0.16 + night * 0.08;
+        // The sky's light on everything (redrawn when it has changed).
+        const key = `${todNow.toFixed(2)}|${N.cover.toFixed(2)}|${N.dark.toFixed(2)}|${S.aurora.value.toFixed(2)}`;
+        if (key !== envKey && t - envAt > 0.35) {
+          envKey = key;
+          envAt = t;
+          const rt = pmrem.fromScene(envScene, 0, 0.1, 1000);
+          scene.environment = rt.texture;
+          scene.environmentIntensity = L.env * (1 - N.dark * 0.4);
+          envRT?.dispose();
+          envRT = rt;
+        }
+        sky.position.copy(camera.position);
+        WX.U.you.value.set(camera.position.x, camera.position.y, camera.position.z);
+        // Each room's light flickers or ripples the way its room does.
+        for (const leak of leaks) {
+          let k = 1;
+          if (leak.style === "flicker") k = 0.75 + 0.25 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
+          if (leak.style === "ripple") k = 0.85 + 0.15 * Math.sin(t * 2.3) * Math.sin(t * 1.3);
+          if (leak.style === "bands") k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 4.5)) ** 4;
+          if (leak.style === "sun") k = 0.95 + 0.05 * Math.sin(t * 0.7);
+          leak.spill.material.color.copy(leak.base).multiplyScalar(k);
+          leak.light.intensity = leak.power * k;
+        }
+      };
+
       return {
         walls,
         blockers,
         barriers,
-        update(t, dt, { cor }) {
-          // The lamps follow you down the hall.
-          const you = R.player;
-          lamps.forEach((l, k) => { l.position.z = clamp(Math.round(you.z / LOBBY.spacing) * LOBBY.spacing + 2 + (k - 1) * LOBBY.spacing, 2, LEN - 2); });
-          // Walking down a vestibule, the air takes on the room's colour.
-          const target = cor?.room ? fogBase.clone().lerp(new THREE.Color(ROOMS[cor.room].fogColor ?? 0x0a0a0a), smooth(cor.progress, 0, 1) * 0.8) : fogBase;
-          R.scene.fog.color.lerp(target, Math.min(1, dt * 3));
-          R.scene.fog.density = lerp(R.scene.fog.density, cor?.room ? 0.012 + cor.progress * 0.02 : 0.012, Math.min(1, dt * 3));
-          // Each room's light flickers or ripples the way its room does.
-          for (const leak of leaks) {
-            let k = 1;
-            if (leak.style === "flicker") k = 0.75 + 0.25 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 2.1 + 1));
-            if (leak.style === "ripple") k = 0.85 + 0.15 * Math.sin(t * 2.3) * Math.sin(t * 1.3);
-            if (leak.style === "bands") k = 0.6 + 0.4 * Math.max(0, Math.sin(t * 4.5)) ** 4;
-            if (leak.style === "sun") k = 0.95 + 0.05 * Math.sin(t * 0.7);
-            leak.spill.material.color.copy(leak.base).multiplyScalar(k);
-            leak.light.intensity = leak.power * k;
-          }
+        floor,
+        outdoors: api_outdoors,
+        update,
+      };
+    },
+    sound(A, R, api) {
+      // Room tone inside; wind outside, rising with the weather and the gusts.
+      const tone = A.filter("lowpass", 220, 0.5);
+      const toneG = A.gain(0.04);
+      A.hiss().connect(tone).connect(toneG).connect(A.bus);
+      const windF = A.filter("lowpass", 400, 0.8);
+      const windB = A.filter("highpass", 60, 0.5);
+      const windG = A.gain(0);
+      A.hiss().connect(windB).connect(windF).connect(windG).connect(A.bus);
+      let outK = 0;
+      return {
+        update(t, dt) {
+          const out = api?.outdoors?.() ? 1 : 0;
+          outK += (out - outK) * Math.min(1, dt * 2);
+          const w = WX.U.wind.value;
+          const g = WX.U.gust.value;
+          const now = A.ctx.currentTime;
+          windG.gain.setTargetAtTime((0.025 + w * 0.22 + g * 0.16) * (0.2 + outK * 0.8), now, 0.3);
+          windF.frequency.setTargetAtTime((260 + w * 700 + g * 700) * (0.5 + outK * 0.5), now, 0.3);
+          toneG.gain.setTargetAtTime(0.04 * (1 - outK * 0.7), now, 0.3);
         },
       };
     },
-    sound(A) {
-      // The lobby's hush: a soft room tone.
-      const tone = A.filter("lowpass", 220, 0.5);
-      const g = A.gain(0.05);
-      A.hiss().connect(tone).connect(g).connect(A.bus);
-      return {};
-    },
   };
+
 
   // The main doors swing open into the hall as you come within a few metres
   // of them (from either side) and close again behind you once you're well

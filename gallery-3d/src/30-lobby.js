@@ -942,6 +942,152 @@
         slab(-16.2, -15.6, 0, 0.44, 2.2, 7.8, M.glulam);
       }
 
+      // A fire pit on the deck, lit from dusk: a stone bowl of glowing
+      // coals and logs, flame tongues leaning in the wind, embers rising,
+      // a warm flickering light. A bench faces it and the view beyond.
+      const FIRE = { x: -12.2, z: 5, k: 0 };
+      const fire = (() => {
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.7, 0.36, 12), M.concrete);
+        bowl.position.set(FIRE.x, 0.2, FIRE.z);
+        bowl.castShadow = bowl.receiveShadow = true;
+        R.add(bowl);
+        const coalMat = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.9, emissive: 0xff5a14, emissiveIntensity: 0, flatShading: true });
+        const coals = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), coalMat);
+        coals.scale.set(1, 0.16, 1);
+        coals.position.set(FIRE.x, 0.38, FIRE.z);
+        coals.userData.keep = true;
+        R.add(coals);
+        const logMat = new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.95, emissive: 0xff4a10, emissiveIntensity: 0 });
+        for (let i = 0; i < 4; i++) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.95, 6), logMat);
+          const a = i * 0.8 + 0.3;
+          log.position.set(FIRE.x + Math.cos(a) * 0.12, 0.5, FIRE.z + Math.sin(a) * 0.12);
+          log.rotation.set(Math.PI / 2 - 0.55, 0, 0);
+          log.rotation.order = "YXZ";
+          log.rotation.y = a;
+          log.userData.keep = true;
+          R.add(log);
+        }
+        walls.push([FIRE.x - 0.85, FIRE.z - 0.85, FIRE.x + 0.85, FIRE.z - 0.85, -0.5, 2], [FIRE.x + 0.85, FIRE.z - 0.85, FIRE.x + 0.85, FIRE.z + 0.85, -0.5, 2],
+          [FIRE.x + 0.85, FIRE.z + 0.85, FIRE.x - 0.85, FIRE.z + 0.85, -0.5, 2], [FIRE.x - 0.85, FIRE.z + 0.85, FIRE.x - 0.85, FIRE.z - 0.85, -0.5, 2]);
+        // The bench across the fire, facing it and the valley.
+        slab(-10.3, -9.75, 0, 0.44, 3.6, 6.4, M.glulam);
+        walls.push([-10.3, 3.6, -9.75, 3.6, -0.5, 2], [-9.75, 3.6, -9.75, 6.4, -0.5, 2], [-9.75, 6.4, -10.3, 6.4, -0.5, 2], [-10.3, 6.4, -10.3, 3.6, -0.5, 2]);
+        const fU = { time: WX.U.time, k: { value: 0 }, wind: WX.U.wind, windDir: WX.U.windDir };
+        // Flame tongues: upright quads that turn to face you.
+        const FL = 7;
+        const fg = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0));
+        const fs = new Float32Array(FL * 4);
+        const fr = rng(404);
+        for (let i = 0; i < FL; i++) fs.set([(fr() - 0.5) * 0.5, (fr() - 0.5) * 0.5, fr(), 0.55 + fr() * 0.5], i * 4);
+        fg.setAttribute("fseed", new THREE.InstancedBufferAttribute(fs, 4));
+        fg.instanceCount = FL;
+        const flameMat = new THREE.ShaderMaterial({
+          uniforms: fU,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          vertexShader: `
+            attribute vec4 fseed;
+            uniform float time, k, wind;
+            uniform vec2 windDir;
+            varying vec2 vUv;
+            varying float vS;
+            void main() {
+              vec3 base = vec3(${FIRE.x.toFixed(2)} + fseed.x, 0.42, ${FIRE.z.toFixed(2)} + fseed.y);
+              float hgt = fseed.w * k * (0.85 + 0.25 * sin(time * (3.0 + fseed.z * 4.0) + fseed.z * 30.0));
+              vec3 toEye = cameraPosition - base;
+              vec3 side = normalize(vec3(-toEye.z, 0.0, toEye.x));
+              float v = position.y;
+              vec3 p = base + side * position.x * 0.55 * fseed.w + vec3(0.0, v * hgt, 0.0);
+              p.xz += (windDir * (0.15 + wind * 0.9) + vec2(sin(time * 2.3 + fseed.z * 9.0), cos(time * 1.9 + fseed.z * 7.0)) * 0.08) * v * v * hgt;
+              vUv = uv;
+              vS = fseed.z;
+              gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+            }`,
+          fragmentShader: `
+            uniform float time, k;
+            varying vec2 vUv;
+            varying float vS;
+            float fh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float fn(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              f = f * f * (3.0 - 2.0 * f);
+              return mix(mix(fh(i), fh(i + vec2(1.0, 0.0)), f.x), mix(fh(i + vec2(0.0, 1.0)), fh(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
+            void main() {
+              vec2 p = vUv - vec2(0.5, 0.0);
+              float n = fn(vec2(p.x * 4.0 + vS * 10.0, p.y * 3.0 - time * 3.2)) * 0.65 + fn(vec2(p.x * 9.0, p.y * 7.0 - time * 5.0)) * 0.35;
+              float w = (1.0 - vUv.y) * 0.48 * (0.55 + 0.7 * n);
+              float x = abs(p.x + (n - 0.5) * 0.3 * vUv.y);
+              float body = smoothstep(w, w * 0.25, x) * smoothstep(1.0, 0.35, vUv.y + n * 0.35) * smoothstep(0.0, 0.08, vUv.y);
+              vec3 c = mix(vec3(0.9, 0.18, 0.02), vec3(1.0, 0.78, 0.35), body * body);
+              gl_FragColor = vec4(c * body * 1.6 * min(1.0, k * 1.5), 1.0);
+            }`,
+        });
+        const flames = new THREE.Mesh(fg, flameMat);
+        flames.frustumCulled = false;
+        flames.renderOrder = 9;
+        flames.userData.keep = true;
+        R.add(flames);
+        // Embers spiralling up.
+        const EM = 70;
+        const eg = new THREE.BufferGeometry();
+        const ep = new Float32Array(EM * 3);
+        for (let i = 0; i < EM; i++) ep.set([fr(), fr(), fr()], i * 3);
+        eg.setAttribute("position", new THREE.BufferAttribute(ep, 3));
+        const emberMat = new THREE.ShaderMaterial({
+          uniforms: fU,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          vertexShader: `
+            uniform float time, k, wind;
+            uniform vec2 windDir;
+            varying float vA;
+            void main() {
+              vec3 s = position;
+              float life = fract(time * (0.25 + s.x * 0.3) + s.y);
+              float y = life * (2.2 + s.z * 2.5);
+              float a = s.x * 40.0 + life * (3.0 + s.y * 4.0);
+              vec3 p = vec3(${FIRE.x.toFixed(2)}, 0.6 + y, ${FIRE.z.toFixed(2)}) + vec3(cos(a), 0.0, sin(a)) * (0.15 + life * 0.5 * s.z);
+              p.xz += windDir * (0.3 + wind * 2.5) * life * life * 2.0;
+              vA = k * (1.0 - life) * smoothstep(0.0, 0.05, life) * (0.6 + 0.4 * sin(time * 20.0 + s.x * 60.0));
+              vec4 mv = viewMatrix * vec4(p, 1.0);
+              gl_Position = projectionMatrix * mv;
+              gl_PointSize = vA > 0.01 ? clamp(30.0 / -mv.z, 1.5, 5.0) : 0.0;
+            }`,
+          fragmentShader: `
+            varying float vA;
+            void main() {
+              float r = length(gl_PointCoord - 0.5);
+              gl_FragColor = vec4(vec3(1.0, 0.55, 0.15) * smoothstep(0.5, 0.0, r) * vA * 1.8, 1.0);
+            }`,
+        });
+        const embers = new THREE.Points(eg, emberMat);
+        embers.frustumCulled = false;
+        embers.renderOrder = 9;
+        embers.userData.keep = true;
+        R.add(embers);
+        const light = new THREE.PointLight(0xff8a3c, 0, 11, 1.6);
+        light.position.set(FIRE.x, 1.1, FIRE.z);
+        R.add(light);
+        return {
+          update(t, lampK, rain) {
+            const k = clamp(lampK * 1.3, 0, 1) * (1 - rain * 0.45);
+            FIRE.k = k;
+            fU.k.value = k;
+            const flick = 0.75 + 0.15 * Math.sin(t * 13.1) + 0.1 * Math.sin(t * 23.7 + 1.3) + 0.08 * Math.sin(t * 7.3);
+            light.intensity = 9 * k * flick;
+            coalMat.emissiveIntensity = (0.6 + 0.4 * Math.sin(t * 1.7)) * 0.75 * k;
+            logMat.emissiveIntensity = 0.1 * k * flick;
+            flames.visible = embers.visible = k > 0.01;
+          },
+        };
+      })();
+
       // A low stone parapet along the cliff edge, and a fence of posts
       // further along, where the shelf runs out.
       const parapet = (xa, za, xb, zb, solid) => {
@@ -2097,6 +2243,7 @@
         poolMat.opacity = 0.08 + 0.32 * lampK;
         stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK);
         washMat.opacity = 0.55 * lampK;
+        fire.update(t, lampK, clamp(N.rain, 0, 1));
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;
@@ -2199,6 +2346,7 @@
         outdoors: api_outdoors,
         lightning,
         refl, // (tests)
+        fire: FIRE,
         update,
       };
     },
@@ -2260,6 +2408,28 @@
         return { g, next: 0, rate: 0.85 + i * 0.31 };
       });
       let nextChime = 0;
+      // The fire: a soft roar and crackles, louder as you come close.
+      const roarF = A.filter("lowpass", 520, 0.6);
+      const roarG = A.gain(0);
+      A.hiss().connect(roarF).connect(roarG).connect(A.bus);
+      const popBuf = ctx.createBuffer(1, Math.round(ctx.sampleRate * 0.06), ctx.sampleRate);
+      {
+        const d = popBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.18));
+      }
+      const pop = (when, vol) => {
+        const src = ctx.createBufferSource();
+        src.buffer = popBuf;
+        src.playbackRate.value = 0.6 + Math.random() * 1.2;
+        const f = ctx.createBiquadFilter();
+        f.type = "bandpass";
+        f.frequency.value = 1400 + Math.random() * 3200;
+        f.Q.value = 0.9;
+        const g = ctx.createGain();
+        g.gain.value = vol;
+        src.connect(f).connect(g).connect(A.bus);
+        src.start(when);
+      };
       let waveR = 0;
       // Thunder: a crack if it's close, then a long rolling rumble, timed
       // by the distance (sound takes ~3 s a kilometre).
@@ -2312,6 +2482,15 @@
           const rn = Math.min(1.3, WX.now.rain);
           rainHiG.gain.setTargetAtTime(rn * 0.1 * (0.12 + outK * 0.88), now, 0.4);
           rainLoG.gain.setTargetAtTime(rn * 0.13 * (0.45 + (1 - outK) * 0.55), now, 0.4);
+          // The fire.
+          const fk = api.fire?.k ?? 0;
+          const fd = Math.hypot(R.player.x - (api.fire?.x ?? 0), R.player.z - (api.fire?.z ?? 0));
+          const near = fk * clamp(1 - fd / 14, 0, 1) ** 2;
+          roarG.gain.setTargetAtTime(near * 0.05, now, 0.3);
+          if (near > 0.02 && Math.random() < near * 0.35) {
+            pop(now + Math.random() * 0.03, near * (0.05 + Math.random() * 0.12));
+            if (Math.random() < 0.3) pop(now + 0.03 + Math.random() * 0.05, near * 0.05);
+          }
           // The night garden.
           const glow = WX.U.glow.value;
           const crK = glow * outK * (1 - Math.min(1, rn));

@@ -1535,6 +1535,11 @@
       const debris = WX.makeDebris({ roofs: ROOFS });
       scene.add(debris.mesh);
       // The night garden: glowing plants, moss, fireflies, spores (32-night.js).
+      // Mist over the valley, and birds wheeling below the cliff.
+      const mist = WX.makeMist({ center: new THREE.Vector2(-560, 60), radius: 950, heights: [-73, -67, -61, -55] });
+      scene.add(mist.group);
+      const birds = WX.makeBirds({ center: new THREE.Vector3(-140, -8, 30) });
+      scene.add(birds.mesh);
       const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => (x > -19.5 && x < -5 && z > -0.8 && z < 10.8) || (x > -22 && x < -4.5 && z > 9.5 && z < 39) });
       // Splashes: little rings where drops land near you.
       const SPL = 320;
@@ -1630,6 +1635,14 @@
         cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
         WX.U.night.value = night;
         WX.U.glow.value = night * (1 - N.dark * 0.3);
+        // Mist: thickest at dawn, some at dusk and night, more after rain.
+        const hr = todNow;
+        const dawn = Math.exp(-(((hr - 6.6) / 1.9) ** 2));
+        const dusk = Math.exp(-(((hr - 20.5) / 2.2) ** 2)) * 0.35;
+        mist.u.amount.value = clamp(0.12 + dawn * 0.95 + dusk + night * 0.25 + N.rain * 0.45 + N.cover * 0.2, 0, 1.3);
+        mist.u.col.value.copy(hemi.color).multiplyScalar(0.55 + hemi.intensity * 0.45).lerp(sun.color, 0.18 * smooth(e, -0.03, 0.15));
+        birds.u.amount.value = smooth(e, -0.02, 0.12) * (1 - N.storm) * (1 - N.rain * 0.6);
+        birds.mesh.visible = birds.u.amount.value > 0.01;
         garden.update();
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;

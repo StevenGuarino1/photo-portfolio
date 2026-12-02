@@ -4044,6 +4044,11 @@
       const debris = WX.makeDebris({ roofs: ROOFS });
       scene.add(debris.mesh);
       // The night garden: glowing plants, moss, fireflies, spores (32-night.js).
+      // Mist over the valley, and birds wheeling below the cliff.
+      const mist = WX.makeMist({ center: new THREE.Vector2(-560, 60), radius: 950, heights: [-73, -67, -61, -55] });
+      scene.add(mist.group);
+      const birds = WX.makeBirds({ center: new THREE.Vector3(-140, -8, 30) });
+      scene.add(birds.mesh);
       const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => (x > -19.5 && x < -5 && z > -0.8 && z < 10.8) || (x > -22 && x < -4.5 && z > 9.5 && z < 39) });
       // Splashes: little rings where drops land near you.
       const SPL = 320;
@@ -4139,6 +4144,14 @@
         cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
         WX.U.night.value = night;
         WX.U.glow.value = night * (1 - N.dark * 0.3);
+        // Mist: thickest at dawn, some at dusk and night, more after rain.
+        const hr = todNow;
+        const dawn = Math.exp(-(((hr - 6.6) / 1.9) ** 2));
+        const dusk = Math.exp(-(((hr - 20.5) / 2.2) ** 2)) * 0.35;
+        mist.u.amount.value = clamp(0.12 + dawn * 0.95 + dusk + night * 0.25 + N.rain * 0.45 + N.cover * 0.2, 0, 1.3);
+        mist.u.col.value.copy(hemi.color).multiplyScalar(0.55 + hemi.intensity * 0.45).lerp(sun.color, 0.18 * smooth(e, -0.03, 0.15));
+        birds.u.amount.value = smooth(e, -0.02, 0.12) * (1 - N.storm) * (1 - N.rain * 0.6);
+        birds.mesh.visible = birds.u.amount.value > 0.01;
         garden.update();
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;
@@ -4553,6 +4566,30 @@
             vec3 p3 = d * 620.0;
             float r3 = hash3(floor(p3));
             acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
+            // Now and then a shooting star: a short bright streak along a
+            // great circle, gone in under a second.
+            for (int k = 0; k < 2; k++) {
+              float P = 7.0 + float(k) * 4.3;
+              float tk = time + float(k) * 3.7;
+              float cyc = floor(tk / P);
+              float ph = tk - cyc * P;
+              float dur = 0.8 + hash3(vec3(cyc, float(k), 8.0)) * 0.6;
+              if (ph < dur && hash3(vec3(cyc, float(k), 7.0)) < 0.7) {
+                vec3 s0 = normalize(vec3(hash3(vec3(cyc, float(k), 1.0)) - 0.5, 0.45 + hash3(vec3(cyc, float(k), 2.0)) * 0.6, hash3(vec3(cyc, float(k), 3.0)) - 0.5));
+                vec3 rnd = normalize(vec3(hash3(vec3(cyc, float(k), 4.0)) - 0.5, -0.4, hash3(vec3(cyc, float(k), 6.0)) - 0.5));
+                vec3 dirT = normalize(rnd - s0 * dot(rnd, s0));
+                vec3 nrm = normalize(cross(s0, dirT));
+                float u = ph / dur;
+                float headA = u * 0.4;
+                float a = atan(dot(d, dirT), dot(d, s0));
+                float tail = 0.13;
+                float inSeg = step(headA - tail, a) * step(a, headA) * step(0.0, dot(d, s0));
+                float along = clamp((a - (headA - tail)) / tail, 0.0, 1.0);
+                float off = abs(dot(d, nrm));
+                float streak = inSeg * along * along * (1.0 - smoothstep(0.0003, 0.0014, off));
+                acc += vec3(1.0, 0.94, 0.82) * streak * sin(u * 3.14159) * 6.0;
+              }
+            }
             col += (acc + mw * 0.22) * stars * sky * (1.0 - cover * 0.95);
           }
           if (moonVis > 0.002) {
@@ -4629,6 +4666,110 @@
       };
       material.customProgramCacheKey = () => `sway${flutter}${stiff}`;
       return material;
+    }
+
+    // ---------- Mist in the valley ----------
+    // Thin stacked sheets of drifting noise below the cliff: a sea of mist
+    // at dawn, wisps after rain. Faded out close to you so the sheets
+    // never show as slices.
+    function makeMist({ center, radius, heights }) {
+      const u = { time: U.time, col: { value: new THREE.Color() }, amount: { value: 0 }, wind: U.windDir, center: { value: new THREE.Vector2(center.x, center.y) }, radius: { value: radius } };
+      const group = new THREE.Group();
+      heights.forEach((y, i) => {
+        const m = new THREE.ShaderMaterial({
+          uniforms: { ...u, layer: { value: i } },
+          transparent: true,
+          depthWrite: false,
+          fog: false,
+          vertexShader: `
+            varying vec3 vW;
+            void main() {
+              vec4 w = modelMatrix * vec4(position, 1.0);
+              vW = w.xyz;
+              gl_Position = projectionMatrix * viewMatrix * w;
+            }`,
+          fragmentShader: `
+            uniform float time, amount, radius, layer;
+            uniform vec3 col;
+            uniform vec2 wind, center;
+            varying vec3 vW;
+            ${NOISE}
+            void main() {
+              vec2 p = vW.xz * 0.0045 + wind * time * 0.0016 + layer * 3.1;
+              float n = fbm2(p) * 0.75 + fbm2(p * 3.3 - time * 0.003) * 0.25;
+              float m = smoothstep(0.44, 0.82, n);
+              float r = length(vW.xz - center) / radius;
+              float a = m * (1.0 - smoothstep(0.55, 1.0, r)) * amount * (0.34 - layer * 0.06);
+              a *= smoothstep(20.0, 120.0, distance(cameraPosition, vW));
+              gl_FragColor = vec4(col * (0.9 + 0.25 * n), a);
+              #include <colorspace_fragment>
+            }`,
+        });
+        m.userData.noClip = true;
+        const sheet = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), m);
+        sheet.rotation.x = -Math.PI / 2;
+        sheet.position.set(center.x, y, center.y);
+        sheet.renderOrder = 3;
+        sheet.frustumCulled = false;
+        group.add(sheet);
+      });
+      return { group, u };
+    }
+
+    // ---------- Birds ----------
+    // A loose flock wheeling over the valley by day: a dark V each, wings
+    // flapping, all worked out on the GPU from the time.
+    function makeBirds({ count = 28, center }) {
+      const wing = new THREE.BufferGeometry();
+      wing.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
+        0, 0, 0.16, -0.55, 0.02, -0.05, 0, 0, -0.12,
+        0, 0, 0.16, 0, 0, -0.12, 0.55, 0.02, -0.05,
+      ]), 3));
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute("position", wing.attributes.position);
+      const seeds = new Float32Array(count * 4);
+      const r = rng(23);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = count;
+      const u = { time: U.time, amount: { value: 0 }, center: { value: center.clone() }, col: { value: new THREE.Color(0x1a1c20) } };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform float time, amount;
+          uniform vec3 center;
+          void main() {
+            float t = time;
+            float A = t * 0.045 + seed.w * 0.0;
+            vec3 c = center + vec3(cos(A) * 75.0, sin(t * 0.07) * 6.0, sin(A) * 75.0);
+            vec3 o = (seed.xyz - 0.5) * vec3(30.0, 8.0, 30.0);
+            o += vec3(sin(t * 0.4 + seed.w * 20.0), sin(t * 0.6 + seed.x * 10.0) * 0.5, cos(t * 0.35 + seed.y * 20.0)) * 4.0;
+            vec3 fwd = normalize(vec3(-sin(A), 0.0, cos(A)) + vec3(cos(t * 0.4 + seed.w * 20.0), 0.0, -sin(t * 0.35 + seed.y * 20.0)) * 0.08);
+            vec3 up = vec3(0.0, 1.0, 0.0);
+            vec3 right = normalize(cross(fwd, up));
+            float beat = t * (7.0 + seed.w * 3.0) + seed.x * 30.0;
+            float glide = smoothstep(-0.2, 0.6, sin(t * 0.5 + seed.z * 12.0));
+            float flap = sin(beat) * (1.0 - glide * 0.85);
+            vec3 lp = position;
+            lp.y += abs(lp.x) * flap * 0.9;
+            float s = (0.8 + seed.y * 0.6) * 1.6;
+            vec3 world = c + o + (right * lp.x + up * lp.y + fwd * lp.z) * s;
+            float on = step(seed.z, amount);
+            gl_Position = on > 0.5 ? projectionMatrix * viewMatrix * vec4(world, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 col;
+          void main() {
+            gl_FragColor = vec4(col, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      return { mesh, u };
     }
 
     // ---------- Rain ----------
@@ -4919,7 +5060,7 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();
 
   // ---------- The night garden ----------

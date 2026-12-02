@@ -638,7 +638,13 @@
         if (d < b.r + pad && d > 1e-6) { local.x = b.x + (dx / d) * (b.r + pad); local.z = b.z + (dz / d) * (b.r + pad); }
       }
       const lines = reg.id === "lobby" ? api.walls.concat(api.barriers?.() ?? []) : api.walls;
-      for (const [x0, z0, x1, z1] of lines) {
+      // A wall can say which heights it blocks ([x0, z0, x1, z1, yLo, yHi]);
+      // plain ones block below api.wallTop (if the region has upper levels).
+      const py = p.y ?? 0;
+      const top = api.wallTop ?? Infinity;
+      for (const wall of lines) {
+        const [x0, z0, x1, z1] = wall;
+        if (wall.length > 4 ? py < wall[4] || py > wall[5] : py > top) continue;
         const dx = x1 - x0;
         const dz = z1 - z0;
         const k = clamp(((local.x - x0) * dx + (local.z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -715,13 +721,13 @@
   // Which doorway's vestibule you're in, and how far along it (0 at the
   // lobby, 1 at the room).
   function corridorInfo() {
-    if (here !== regions.lobby) return null;
+    if (here !== regions.lobby || me.y > 2.5) return null; // not from the roofs
     for (const slot of SLOTS) {
       const dx = me.x - slot.base.x;
       const dz = me.z - slot.base.z;
       const along = dx * slot.dir.x + dz * slot.dir.z;
       const across = dx * slot.dir.z - dz * slot.dir.x;
-      if (along > -0.4 && Math.abs(across) < LOBBY.corridorHalf + 0.2) {
+      if (along > -0.4 && along < LOBBY.corridor + 0.8 && Math.abs(across) < LOBBY.corridorHalf + 0.2) {
         return { slot, room: slot.room, progress: clamp(along / LOBBY.corridor, 0, 1) };
       }
     }
@@ -758,6 +764,7 @@
       return Math.abs(lat) < door.half && (sign > 0 ? s0 < 0 && s1 >= 0 : s0 > 0 && s1 <= 0);
     };
     if (here === lobby) {
+      if (me.y > 2.5) return; // up on the roofs, the doors are far below
       for (const door of doors) if (regions[door.room].loaded && check(door, 1)) return enter(regions[door.room]);
     } else if (here.door && check(here.door, -1)) {
       enter(lobby);
@@ -938,7 +945,8 @@
       if (Math.floor(me.stride / 0.9) !== stepBefore) footstep();
     }
     const l = here.toLocal(me.x, me.z);
-    const floor = here.api.floor ? here.api.floor(l.x, l.z) : 0;
+    // A region with several levels picks the one under your feet (by me.y).
+    const floor = here.api.floor ? here.api.floor(l.x, l.z, me.y) : 0;
     me.y += (floor - me.y) * Math.min(1, dt * 9);
   }
 
@@ -1008,7 +1016,7 @@
     me.yaw = spot.yaw + reg.rot;
     me.pitch = spot.pitch ?? 0;
     const l = reg.toLocal(me.x, me.z);
-    me.y = reg.api.floor ? reg.api.floor(l.x, l.z) : 0;
+    me.y = reg.api.floor ? reg.api.floor(l.x, l.z, spot.y ?? 0) : 0;
     enter(reg);
     setTimeout(() => fadeEl.classList.remove("is-on"), 120);
   }

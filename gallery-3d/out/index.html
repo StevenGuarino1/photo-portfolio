@@ -1120,7 +1120,13 @@
         if (d < b.r + pad && d > 1e-6) { local.x = b.x + (dx / d) * (b.r + pad); local.z = b.z + (dz / d) * (b.r + pad); }
       }
       const lines = reg.id === "lobby" ? api.walls.concat(api.barriers?.() ?? []) : api.walls;
-      for (const [x0, z0, x1, z1] of lines) {
+      // A wall can say which heights it blocks ([x0, z0, x1, z1, yLo, yHi]);
+      // plain ones block below api.wallTop (if the region has upper levels).
+      const py = p.y ?? 0;
+      const top = api.wallTop ?? Infinity;
+      for (const wall of lines) {
+        const [x0, z0, x1, z1] = wall;
+        if (wall.length > 4 ? py < wall[4] || py > wall[5] : py > top) continue;
         const dx = x1 - x0;
         const dz = z1 - z0;
         const k = clamp(((local.x - x0) * dx + (local.z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -1197,13 +1203,13 @@
   // Which doorway's vestibule you're in, and how far along it (0 at the
   // lobby, 1 at the room).
   function corridorInfo() {
-    if (here !== regions.lobby) return null;
+    if (here !== regions.lobby || me.y > 2.5) return null; // not from the roofs
     for (const slot of SLOTS) {
       const dx = me.x - slot.base.x;
       const dz = me.z - slot.base.z;
       const along = dx * slot.dir.x + dz * slot.dir.z;
       const across = dx * slot.dir.z - dz * slot.dir.x;
-      if (along > -0.4 && Math.abs(across) < LOBBY.corridorHalf + 0.2) {
+      if (along > -0.4 && along < LOBBY.corridor + 0.8 && Math.abs(across) < LOBBY.corridorHalf + 0.2) {
         return { slot, room: slot.room, progress: clamp(along / LOBBY.corridor, 0, 1) };
       }
     }
@@ -1240,6 +1246,7 @@
       return Math.abs(lat) < door.half && (sign > 0 ? s0 < 0 && s1 >= 0 : s0 > 0 && s1 <= 0);
     };
     if (here === lobby) {
+      if (me.y > 2.5) return; // up on the roofs, the doors are far below
       for (const door of doors) if (regions[door.room].loaded && check(door, 1)) return enter(regions[door.room]);
     } else if (here.door && check(here.door, -1)) {
       enter(lobby);
@@ -1420,7 +1427,8 @@
       if (Math.floor(me.stride / 0.9) !== stepBefore) footstep();
     }
     const l = here.toLocal(me.x, me.z);
-    const floor = here.api.floor ? here.api.floor(l.x, l.z) : 0;
+    // A region with several levels picks the one under your feet (by me.y).
+    const floor = here.api.floor ? here.api.floor(l.x, l.z, me.y) : 0;
     me.y += (floor - me.y) * Math.min(1, dt * 9);
   }
 
@@ -1490,7 +1498,7 @@
     me.yaw = spot.yaw + reg.rot;
     me.pitch = spot.pitch ?? 0;
     const l = reg.toLocal(me.x, me.z);
-    me.y = reg.api.floor ? reg.api.floor(l.x, l.z) : 0;
+    me.y = reg.api.floor ? reg.api.floor(l.x, l.z, spot.y ?? 0) : 0;
     enter(reg);
     setTimeout(() => fadeEl.classList.remove("is-on"), 120);
   }
@@ -2695,6 +2703,9 @@
     spots: {
       deck: { x: -15, z: 5, yaw: Math.PI / 2, pitch: -0.08 },
       hill: { x: 40, z: -20, yaw: -2.2, pitch: -0.02 },
+      roof: { x: 10.6, z: 20, y: 5, yaw: Math.PI, pitch: -0.05 },
+      lookout: { x: -19, z: 31, y: 5, yaw: Math.PI / 2, pitch: -0.1 },
+      catwalk: { x: 0, z: 27.6, y: 10, yaw: Math.PI, pitch: -0.6 },
     },
     build(R) {
       const W = LOBBY.half;
@@ -3128,6 +3139,8 @@
           z = dz + DOOR_HALF;
         }
         run(z, LEN);
+        // Seen from the wing roof, the hall's side is a wall (with the glass).
+        walls.push([x + side * WT, FOYER, x + side * WT, LEN, 3.6, 8.3]);
         // Above the clerestory, inside.
         panel(LEN - FOYER, H - CL1, M.plaster, x, (CL1 + H) / 2, (FOYER + LEN) / 2, -side * Math.PI / 2, 0, 3);
         // The clerestory glass, its sill and its mullions on the beam lines.
@@ -3139,7 +3152,7 @@
         panel(WZ1 - FOYER, CL0 - WH, M.timber, xo, (WH + CL0) / 2, (FOYER + WZ1) / 2, side * Math.PI / 2, 0, 2.5);
         panel(LEN + WT - FOYER, RH - CL1, M.timber, xo, (CL1 + RH) / 2, (FOYER + LEN + WT) / 2, side * Math.PI / 2, 0, 2.5);
         panel(LEN + WT - WZ1, CL0, M.concrete, xo, CL0 / 2, (WZ1 + LEN + WT) / 2, side * Math.PI / 2, 0, 3);
-        walls.push([xo, WZ1, xo, LEN + WT]);
+        walls.push([xo, WZ1, xo, LEN + WT, -99, 8.3]);
         // The wing: low, timber-clad, a green roof.
         const xw = side * WING;
         panel(WZ1 - WZ0, WH, M.timber, xw + side * WT, WH / 2, (WZ0 + WZ1) / 2, side * Math.PI / 2, 0, 2.5);
@@ -3166,7 +3179,7 @@
         slab(x - 0.01, x + 0.01, 0, H, GZ0, OPEN0, M.glass);
         slab(x - 0.01, x + 0.01, 0, H, OPEN1, GZ1, M.glass);
         slab(x - 0.01, x + 0.01, 3, H, OPEN0, OPEN1, M.glass);
-        walls.push([x, GZ0, x, OPEN0], [x, OPEN1, x, GZ1]);
+        walls.push([x, GZ0, x, OPEN0, -99, 8.3], [x, OPEN1, x, GZ1, -99, 8.3]);
         for (let k = 0; k <= 7; k++) {
           const mz = GZ0 + ((GZ1 - GZ0) * k) / 7;
           slab(x - 0.07, x + 0.07, 0, H, mz - 0.05, mz + 0.05, M.steel);
@@ -3191,6 +3204,7 @@
         R.add(out);
         if (MAIN) walls.push([-W - WT, LEN + 0.15, -MAIN_DOOR.half, LEN + 0.15], [MAIN_DOOR.half, LEN + 0.15, W + WT, LEN + 0.15]);
         else walls.push([-W - WT, LEN + 0.15, W + WT, LEN + 0.15]);
+        walls.push([-W - WT, LEN + 0.15, W + WT, LEN + 0.15, 3.6, 8.3]);
         const near = wallFaces(W * 2, H, M.plaster, null, null);
         near.position.set(0, 0, Z0);
         R.add(near);
@@ -3198,7 +3212,7 @@
         front.position.set(0, 0, Z0 - WT);
         front.rotation.y = Math.PI;
         R.add(front);
-        walls.push([-W - WT, Z0 - 0.15, W + WT, Z0 - 0.15]);
+        walls.push([-W - WT, Z0 - 0.15, W + WT, Z0 - 0.15, -99, 8.3]);
         // A tall slot window in the front, so the face isn't blank.
         slab(-0.6, 0.6, 1.2, RH - 1.2, Z0 - WT - 0.02, Z0 - WT + 0.02, M.steel);
       }
@@ -3325,6 +3339,195 @@
       parapet(-13, -115, -13, -16, false);
       parapet(-13, -16, -12.5, -16, true);
       parapet(-14, 58, -13, 58, true);
+      // ---------- The upper level: roof walks, a bridge, a lookout ----------
+      // (Steven: "multi-level, accessible from multiple levels, at different
+      // entrances".) A footbridge from the east hillside lands on the east
+      // wing's green roof; from there you look into the hall at eye level
+      // through the clerestory. Stairs climb to the main roof, a glass
+      // catwalk crosses over the skylight ridge, stairs drop to the west
+      // wing's roof, and a lookout juts out over the cliff, higher than the
+      // deck. Floors up here are SURF (picked by your height, see floor());
+      // their rails are walls that only block at their own level.
+      const SURF = [];
+      const ROOF = WH + 0.33; // the wing roofs' walking height
+      const ROOF2 = RH; // the hall roof
+      const CAT = { y: RH + 1.3, z0: 26.6, z1: 28.6, x: 3.6, foot: 5.2 };
+      const STAIR = { x0: 7.45, x1: 8.85, z0: 36, z1: 44, land: 45.6 };
+      const BRIDGE = { z0: 28.4, z1: 30.4, x0: WING + WT + 0.55, x1: 31 };
+      const LOOK = { x0: -21.5, x1: -(WING + WT + 0.55), z0: 27.5, z1: 34.5 };
+      const stripMat = new THREE.MeshBasicMaterial({ color: 0xffb877 });
+      // Glass balustrade with a steel cap and a warm strip under it; it
+      // blocks walking between yLo and yHi.
+      const balu = (xa, za, xb, zb, y0, yLo = y0 - 0.5, yHi = y0 + 3) => {
+        const len = Math.hypot(xb - xa, zb - za);
+        const ry = -Math.atan2(zb - za, xb - xa);
+        const g = new THREE.Mesh(new THREE.BoxGeometry(len, 0.98, 0.02), M.glass);
+        g.position.set((xa + xb) / 2, y0 + 0.55, (za + zb) / 2);
+        g.rotation.y = ry;
+        R.add(g);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.06, 0.05, 0.08), M.steel);
+        cap.position.set((xa + xb) / 2, y0 + 1.08, (za + zb) / 2);
+        cap.rotation.y = ry;
+        cap.castShadow = true;
+        R.add(cap);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(len, 0.015, 0.03), stripMat);
+        strip.position.set((xa + xb) / 2, y0 + 1.045, (za + zb) / 2);
+        strip.rotation.y = ry;
+        R.add(strip);
+        walls.push([xa, za, xb, zb, yLo, yHi]);
+      };
+      // Open-riser timber steps from height ya to yb. They run along z
+      // (from za to zb, between x0 and x1), or along x if alongX.
+      const steps = (x0, x1, za, zb, ya, yb, alongX = false) => {
+        const n = Math.max(2, Math.round(Math.abs(yb - ya) / 0.18));
+        for (let i = 0; i < n; i++) {
+          const y = ya + ((yb - ya) * (i + 1)) / n;
+          const a = za + ((zb - za) * i) / n;
+          const b = za + ((zb - za) * (i + 1)) / n;
+          if (alongX) slab(Math.min(a, b), Math.max(a, b), y - 0.07, y, x0, x1, M.glulam);
+          else slab(x0, x1, y - 0.07, y, Math.min(a, b), Math.max(a, b), M.glulam);
+        }
+      };
+      for (const side of [-1, 1]) {
+        const xs = (a, b) => [Math.min(side * a, side * b), Math.max(side * a, side * b)];
+        const edge = side * (WING + WT + 0.55);
+        // The wing roof: a timber boardwalk down the green roof.
+        const [bw0, bw1] = xs(9.3, 11.9);
+        slab(bw0, bw1, ROOF - 0.02, ROOF + 0.03, WZ0 - 0.6, WZ1 + 0.6, M.deck);
+        SURF.push((x, z) => (side * x > W + WT - 0.05 && side * x < WING + WT + 0.6 && z > WZ0 - WT - 0.7 && z < WZ1 + WT + 0.7 ? ROOF : null));
+        // Its rails: the outer edge (open where the bridge or the lookout
+        // meets it), and both ends.
+        const gap = side > 0 ? [BRIDGE.z0, BRIDGE.z1] : [LOOK.z0, LOOK.z1];
+        balu(edge, WZ0 - WT - 0.6, edge, gap[0], ROOF);
+        balu(edge, gap[1], edge, WZ1 + WT + 0.6, ROOF);
+        balu(side * (W + WT), WZ0 - WT - 0.6, edge, WZ0 - WT - 0.6, ROOF);
+        balu(side * (W + WT), WZ1 + WT + 0.6, edge, WZ1 + WT + 0.6, ROOF);
+        // Stairs up to the hall roof, along the hall's side.
+        const [sx0, sx1] = xs(STAIR.x0, STAIR.x1);
+        steps(sx0, sx1, STAIR.z0, STAIR.z1, ROOF, ROOF2);
+        const run = Math.hypot(STAIR.z1 - STAIR.z0, ROOF2 - ROOF);
+        for (const sxx of [sx0 + 0.12, sx1 - 0.12]) {
+          const str = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, run), M.steel);
+          str.position.set(sxx, (ROOF + ROOF2) / 2 - 0.2, (STAIR.z0 + STAIR.z1) / 2);
+          str.rotation.x = -Math.atan2(ROOF2 - ROOF, STAIR.z1 - STAIR.z0);
+          str.castShadow = true;
+          R.add(str);
+        }
+        const [lx0, lx1] = xs(W + WT + 1, STAIR.x1);
+        slab(lx0, lx1, ROOF2 - 0.15, ROOF2 + 0.02, STAIR.z1, STAIR.land, M.concrete);
+        SURF.push((x, z) => {
+          const sx = side * x;
+          if (sx > STAIR.x0 - 0.05 && sx < STAIR.x1 + 0.05 && z > STAIR.z0 && z < STAIR.z1) return ROOF + ((ROOF2 - ROOF) * (z - STAIR.z0)) / (STAIR.z1 - STAIR.z0);
+          if (sx > W + WT + 0.9 && sx < STAIR.x1 + 0.05 && z >= STAIR.z1 && z < STAIR.land) return ROOF2;
+          return null;
+        });
+        balu(side * STAIR.x1, STAIR.z0, side * STAIR.x1, STAIR.land, ROOF, ROOF - 0.3, ROOF2 + 3);
+        walls.push([side * STAIR.x0, STAIR.z0, side * STAIR.x0, STAIR.z1, ROOF - 0.3, ROOF2 + 3]);
+        balu(side * (W + WT + 1), STAIR.land, side * STAIR.x1, STAIR.land, ROOF2, ROOF - 0.3, ROOF2 + 3);
+        // The hall roof's edge rail, open at the stair's landing.
+        const rx = side * (W + WT + 0.95);
+        balu(rx, Z0 - WT - 1.15, rx, STAIR.z1, ROOF2, ROOF2 - 0.4);
+        balu(rx, STAIR.land, rx, LEN + WT + 0.95, ROOF2, ROOF2 - 0.4);
+        // Keep off the skylight glass, except over the catwalk.
+        const kx = side * (SKY_X + 0.15);
+        walls.push([kx, SKY_Z0 - 0.15, kx, CAT.z0, ROOF2 - 0.4, CAT.y - 0.25], [kx, CAT.z1, kx, SKY_Z1 + 0.15, ROOF2 - 0.4, CAT.y - 0.25]);
+        // The catwalk's steps up from the roof.
+        steps(CAT.z0, CAT.z1, side * CAT.foot, side * CAT.x, ROOF2, CAT.y, true);
+      }
+      SURF.push((x, z) => (Math.abs(x) < W + WT + 1 && z > Z0 - WT - 1.2 && z < LEN + WT + 1 ? ROOF2 : null));
+      for (const zz of [Z0 - WT - 1.15, LEN + WT + 0.95]) balu(-(W + WT + 0.95), zz, W + WT + 0.95, zz, ROOF2, ROOF2 - 0.4);
+      walls.push([-SKY_X - 0.15, SKY_Z0 - 0.15, SKY_X + 0.15, SKY_Z0 - 0.15, ROOF2 - 0.4, CAT.y - 0.25], [-SKY_X - 0.15, SKY_Z1 + 0.15, SKY_X + 0.15, SKY_Z1 + 0.15, ROOF2 - 0.4, CAT.y - 0.25]);
+      // The catwalk: a glass floor in a steel frame, over the ridge.
+      {
+        const glassFloor = M.glass.clone();
+        glassFloor.opacity = 0.22;
+        glassFloor.side = THREE.DoubleSide;
+        slab(-CAT.x, CAT.x, CAT.y - 0.04, CAT.y, CAT.z0, CAT.z1, glassFloor);
+        for (const zz of [CAT.z0, CAT.z1]) slab(-CAT.x, CAT.x, CAT.y - 0.16, CAT.y, zz - 0.06, zz + 0.06, M.steel);
+        for (const xx of [-CAT.x, 0, CAT.x]) slab(xx - 0.06, xx + 0.06, CAT.y - 0.16, CAT.y, CAT.z0, CAT.z1, M.steel);
+        for (const zz of [CAT.z0, CAT.z1]) balu(-CAT.foot, zz, CAT.foot, zz, CAT.y, ROOF2 - 0.2);
+        SURF.push((x, z) => {
+          if (z < CAT.z0 || z > CAT.z1) return null;
+          const ax = Math.abs(x);
+          if (ax <= CAT.x) return CAT.y;
+          if (ax < CAT.foot) return CAT.y - ((CAT.y - ROOF2) * (ax - CAT.x)) / (CAT.foot - CAT.x);
+          return null;
+        });
+      }
+      // The footbridge from the east hillside, sloping up to the roof.
+      {
+        const yA = ROOF;
+        const yB = TER.height(BRIDGE.x1, (BRIDGE.z0 + BRIDGE.z1) / 2);
+        const hAt = (x) => lerp(yA, yB, clamp((x - BRIDGE.x0) / (BRIDGE.x1 - BRIDGE.x0), 0, 1));
+        const len = Math.hypot(BRIDGE.x1 - BRIDGE.x0, yB - yA);
+        const tilt = Math.atan2(yB - yA, BRIDGE.x1 - BRIDGE.x0);
+        const zc = (BRIDGE.z0 + BRIDGE.z1) / 2;
+        const seg = (xa, xb) => Math.hypot(xb - xa, hAt(xb) - hAt(xa));
+        const deckG = new THREE.BoxGeometry(len, 0.08, BRIDGE.z1 - BRIDGE.z0);
+        scaleUV(deckG, len / 2, 1);
+        const deckM = new THREE.Mesh(deckG, M.deck);
+        deckM.position.set((BRIDGE.x0 + BRIDGE.x1) / 2, (yA + yB) / 2 - 0.02, zc);
+        deckM.rotation.z = tilt;
+        deckM.castShadow = deckM.receiveShadow = true;
+        R.add(deckM);
+        for (const zz of [BRIDGE.z0 + 0.05, BRIDGE.z1 - 0.05]) {
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(len, 0.42, 0.12), M.glulam);
+          beam.position.set((BRIDGE.x0 + BRIDGE.x1) / 2, (yA + yB) / 2 - 0.25, zz);
+          beam.rotation.z = tilt;
+          beam.castShadow = true;
+          R.add(beam);
+        }
+        // Legs down to the ground.
+        for (let x = BRIDGE.x0 + 4; x < BRIDGE.x1 - 2; x += 5.5) {
+          const top = hAt(x) - 0.45;
+          const g = TER.height(x, zc);
+          if (top - g > 0.4) for (const zz of [BRIDGE.z0 + 0.2, BRIDGE.z1 - 0.2]) slab(x - 0.09, x + 0.09, g - 0.3, top, zz - 0.09, zz + 0.09, M.steel);
+        }
+        // Rails in short lengths, each blocking only at the bridge's own
+        // height there (so you can still walk under it).
+        const N = 8;
+        for (let i = 0; i < N; i++) {
+          const xa = lerp(BRIDGE.x0, BRIDGE.x1, i / N);
+          const xb = lerp(BRIDGE.x0, BRIDGE.x1, (i + 1) / N);
+          const ym = hAt((xa + xb) / 2);
+          for (const zz of [BRIDGE.z0, BRIDGE.z1]) {
+            slab(xa - 0.03, xa + 0.03, hAt(xa), hAt(xa) + 1.08, zz - 0.03, zz + 0.03, M.steel);
+            const parts = [[M.steel, 0.05, 0.07, 1.08], [stripMat, 0.015, 0.03, 1.05], [M.steel, 0.012, 0.012, 0.7], [M.steel, 0.012, 0.012, 0.35]];
+            for (const [mat, hh, dd, yy] of parts) {
+              const m = new THREE.Mesh(new THREE.BoxGeometry(seg(xa, xb) + (mat === M.steel && hh > 0.04 ? 0.04 : 0), hh, dd), mat);
+              m.position.set((xa + xb) / 2, ym + yy, zz);
+              m.rotation.z = tilt;
+              R.add(m);
+            }
+            walls.push([xa, zz, xb, zz, ym - 0.7, ym + 3]);
+          }
+        }
+        SURF.push((x, z) => (x > BRIDGE.x0 - 0.05 && x < BRIDGE.x1 && z > BRIDGE.z0 && z < BRIDGE.z1 ? hAt(x) : null));
+      }
+      // The lookout: a concrete slab out over the cliff from the west roof.
+      {
+        slab(LOOK.x0, LOOK.x1, ROOF - 0.5, ROOF - 0.02, LOOK.z0, LOOK.z1, M.concrete);
+        const g = new THREE.PlaneGeometry(LOOK.x1 - LOOK.x0, LOOK.z1 - LOOK.z0);
+        g.rotateX(-Math.PI / 2);
+        scaleUV(g, (LOOK.x1 - LOOK.x0) / 2, (LOOK.z1 - LOOK.z0) / 2);
+        const top = new THREE.Mesh(g, M.deck);
+        top.position.set((LOOK.x0 + LOOK.x1) / 2, ROOF + 0.005, (LOOK.z0 + LOOK.z1) / 2);
+        top.receiveShadow = true;
+        R.add(top);
+        balu(LOOK.x0, LOOK.z0, LOOK.x0, LOOK.z1, ROOF);
+        balu(LOOK.x0, LOOK.z0, LOOK.x1, LOOK.z0, ROOF);
+        balu(LOOK.x0, LOOK.z1, LOOK.x1, LOOK.z1, ROOF);
+        for (const z of [LOOK.z0 + 0.7, LOOK.z1 - 0.7]) {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 11, 0.24), M.steel);
+          strut.position.set(-17.2, ROOF - 5, z);
+          strut.rotation.z = -0.6;
+          strut.castShadow = true;
+          R.add(strut);
+        }
+        slab(-19.6, -18.9, ROOF, ROOF + 0.44, LOOK.z0 + 1.2, LOOK.z1 - 1.2, M.glulam);
+        SURF.push((x, z) => (x > LOOK.x0 && x < LOOK.x1 + 0.1 && z > LOOK.z0 && z < LOOK.z1 ? ROOF : null));
+      }
+
       // You can wander about 130 m from the building.
       {
         const N = 40;
@@ -3653,9 +3856,15 @@
       const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
       const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
       const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
-      function floor(x, z) {
-        if (inBuilding(x, z) || onDeck(x, z)) return 0;
-        return TER.height(x, z);
+      // Several levels: the highest surface under you that you can step
+      // onto from where you are (y), else the ground.
+      function floor(x, z, y = 0) {
+        let best = inBuilding(x, z) || onDeck(x, z) ? 0 : TER.height(x, z);
+        for (const s of SURF) {
+          const h = s(x, z);
+          if (h !== null && h > best && h <= y + 0.7) best = h;
+        }
+        return best;
       }
       const barriers = () => doors.filter((door) => !regions[door.room].loaded || (door.slot.main && MAIN_DOOR.open < 0.6)).map((door) => {
         const p0 = door.center.clone().addScaledVector(door.tangent, -door.half - 0.1);
@@ -3757,6 +3966,7 @@
           l.position.set(k < 2 ? -2.5 : 2.5, H - 1.4, clamp(Math.round(you.z / 7) * 7 + (k % 2 ? 4 : -3), 2, LEN - 2));
         });
         poolMat.opacity = 0.08 + 0.32 * lampK;
+        stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK);
         // Rain, debris in a gale, splashes, lightning.
         const windV = WX.U.windDir.value;
         const push = N.wind * 6 + WX.U.gust.value * 4 * N.wind;
@@ -3839,6 +4049,7 @@
         blockers,
         barriers,
         floor,
+        wallTop: 3.6, // plain walls stop below the wing roofs; tall ones say so
         outdoors: api_outdoors,
         lightning,
         update,

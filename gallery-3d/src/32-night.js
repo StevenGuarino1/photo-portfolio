@@ -126,7 +126,10 @@
 
     // Plankton drifting on the lake.
     function glowWater(material) {
-      material.onBeforeCompile = (shader) => {
+      const before = material.onBeforeCompile;
+      const key = material.customProgramCacheKey;
+      material.onBeforeCompile = (shader, r) => {
+        before?.call(material, shader, r);
         uni(shader);
         shader.vertexShader = shader.vertexShader
           .replace("#include <common>", `#include <common>
@@ -146,7 +149,7 @@
               totalEmissiveRadiance += vec3(0.08, 0.55, 0.75) * b * tw * uGlow * 0.5;
             }`);
       };
-      material.customProgramCacheKey = () => "glowWater";
+      material.customProgramCacheKey = () => "glowWater" + (key ? key.call(material) : "");
       return material;
     }
 

@@ -451,6 +451,120 @@
       R.add(water);
       M.water = water.material;
 
+      // The lake mirrors the mountains: each frame the land and sky are
+      // drawn again from a camera flipped under the water (half size, and
+      // only the far things: no building, near trees, grass or rain), and
+      // the water blends that in by the Fresnel angle, wobbled by ripples.
+      const refl = {
+        rt: new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType }),
+        cam: new THREE.PerspectiveCamera(),
+        mat: new THREE.Matrix4(),
+        keep: new Set(),
+        on: { value: 0 },
+      };
+      {
+        const m = water.material;
+        m.onBeforeCompile = (shader) => {
+          shader.uniforms.reflTex = { value: refl.rt.texture };
+          shader.uniforms.reflMat = { value: refl.mat };
+          shader.uniforms.reflOn = refl.on;
+          shader.uniforms.rTime = WX.U.time;
+          shader.uniforms.rWet = WX.U.wet;
+          shader.uniforms.rWind = WX.U.wind;
+          shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", `#include <common>
+              uniform mat4 reflMat;
+              varying vec4 vRUv;
+              varying vec2 vRXZ;`)
+            .replace("#include <project_vertex>", `#include <project_vertex>
+              vec4 rw = modelMatrix * vec4(transformed, 1.0);
+              vRUv = reflMat * rw;
+              vRXZ = rw.xz;`);
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", `#include <common>
+              uniform sampler2D reflTex;
+              uniform float reflOn, rTime, rWet, rWind;
+              varying vec4 vRUv;
+              varying vec2 vRXZ;
+              float rHash(vec2 p) { return fract(sin(dot(p, vec2(12.7, 311.3))) * 43758.55); }
+              float rNoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(rHash(i), rHash(i + vec2(1.0, 0.0)), f.x), mix(rHash(i + vec2(0.0, 1.0)), rHash(i + vec2(1.0, 1.0)), f.x), f.y);
+              }`)
+            .replace("#include <opaque_fragment>", `
+              if (reflOn > 0.5) {
+                vec2 q = vRXZ * 0.045 + vec2(rTime * 0.05, rTime * 0.03);
+                vec2 wob = vec2(rNoise(q) - 0.5, rNoise(q * 1.7 + 9.0) - 0.5) * (0.004 + rWind * 0.012 + rWet * 0.01);
+                vec3 rc = texture2D(reflTex, vRUv.xy / vRUv.w + wob).rgb;
+                float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+                float fres = 0.05 + 0.95 * pow(1.0 - ndv, 4.0);
+                outgoingLight = mix(outgoingLight, rc * 0.92, clamp(fres * 1.15, 0.0, 0.9) * (1.0 - rWet * 0.35));
+              }
+              #include <opaque_fragment>`);
+        };
+        m.customProgramCacheKey = () => "lakeMirror";
+      }
+      const reflect = () => {
+        refl.on.value = 0;
+        const cp = camera.position;
+        if (cp.y < TER.LAKE + 1 || !R.reg.root.visible) return;
+        const dir = camera.getWorldDirection(new THREE.Vector3());
+        // Only when the lake could be in view (it's out west, below).
+        if (dir.x > 0.35 && cp.x > -14) return;
+        const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+        const w = Math.max(64, Math.round(size.x * 0.5));
+        const h = Math.max(64, Math.round(size.y * 0.5));
+        if (refl.rt.width !== w || refl.rt.height !== h) refl.rt.setSize(w, h);
+        const n = new THREE.Vector3(0, 1, 0);
+        const P = new THREE.Vector3(0, TER.LAKE, 0);
+        const vc = refl.cam;
+        camera.updateMatrixWorld();
+        const view = P.clone().sub(cp).reflect(n).negate().add(P);
+        view.x = cp.x;
+        view.z = cp.z;
+        view.y = 2 * TER.LAKE - cp.y;
+        const look = new THREE.Vector3(0, 0, -1).transformDirection(camera.matrixWorld).add(cp);
+        const target = look.clone();
+        target.y = 2 * TER.LAKE - look.y;
+        vc.position.copy(view);
+        vc.up.set(0, 1, 0).transformDirection(camera.matrixWorld).reflect(n);
+        vc.lookAt(target);
+        vc.far = camera.far;
+        vc.updateMatrixWorld();
+        vc.projectionMatrix.copy(camera.projectionMatrix);
+        // Clip everything below the water (an oblique near plane).
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, P).applyMatrix4(vc.matrixWorldInverse);
+        const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+        const pm = vc.projectionMatrix.elements;
+        const q = new THREE.Vector4((Math.sign(clip.x) + pm[8]) / pm[0], (Math.sign(clip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
+        clip.multiplyScalar(2 / clip.dot(q));
+        pm[2] = clip.x;
+        pm[6] = clip.y;
+        pm[10] = clip.z + 1;
+        pm[14] = clip.w;
+        vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
+        refl.mat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
+        // Draw only the far things.
+        const hidden = [];
+        for (const o of [...scene.children, ...R.reg.root.children]) {
+          if (o === R.reg.root || refl.keep.has(o) || !o.visible) continue;
+          o.visible = false;
+          hidden.push(o);
+        }
+        const autoShadow = renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate = false;
+        const prevRT = renderer.getRenderTarget();
+        renderer.setRenderTarget(refl.rt);
+        renderer.clear();
+        renderer.render(scene, vc);
+        renderer.setRenderTarget(prevRT);
+        renderer.shadowMap.autoUpdate = autoShadow;
+        for (const o of hidden) o.visible = true;
+        refl.on.value = 1;
+      };
+
       // ---------- Trees, rocks and grass ----------
       const tint = (geo, hex) => {
         const g = geo.index ? geo.toNonIndexed() : geo;
@@ -578,7 +692,9 @@
       instanced(pineGeo, treeMat, lists.pine, { shadow: true });
       instanced(broadGeo, leafMat, lists.broad, { shadow: true });
       instanced(birchGeo, leafMat, lists.birch, { shadow: true });
-      instanced(farGeo, treeMat, lists.far, { spread: 0.18 });
+      refl.keep.add(instanced(farGeo, treeMat, lists.far, { spread: 0.18 }));
+      refl.keep.add(near).add(far).add(sky);
+      near.userData.keep = far.userData.keep = true; // (mergeStatic would swap them out)
       instanced(grassGeo, grassMat, lists.grass, { spread: 0.25 });
       {
         const rocks = new THREE.InstancedMesh(rockGeo, rockMat, lists.rock.length);
@@ -1538,6 +1654,7 @@
       // Mist over the valley, and birds wheeling below the cliff.
       const mist = WX.makeMist({ center: new THREE.Vector2(-560, 60), radius: 950, heights: [-73, -67, -61, -55] });
       scene.add(mist.group);
+      refl.keep.add(mist.group);
       const birds = WX.makeBirds({ center: new THREE.Vector3(-140, -8, 30) });
       scene.add(birds.mesh);
       const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => (x > -19.5 && x < -5 && z > -0.8 && z < 10.8) || (x > -22 && x < -4.5 && z > 9.5 && z < 39) });
@@ -1750,6 +1867,10 @@
           envRT = rt;
         }
         sky.position.copy(camera.position);
+        // The lake's mirror (the sky dome must sit round the mirrored eye).
+        sky.position.copy(camera.position).setY(2 * TER.LAKE - camera.position.y);
+        reflect();
+        sky.position.copy(camera.position);
         WX.U.you.value.set(camera.position.x, camera.position.y, camera.position.z);
         // Each room's light flickers or ripples the way its room does.
         for (const leak of leaks) {
@@ -1772,6 +1893,7 @@
         wallBottom: -2.5, // ground floor); walls on other levels say so
         outdoors: api_outdoors,
         lightning,
+        refl, // (tests)
         update,
       };
     },

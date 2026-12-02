@@ -642,9 +642,10 @@
       // plain ones block below api.wallTop (if the region has upper levels).
       const py = p.y ?? 0;
       const top = api.wallTop ?? Infinity;
+      const bottom = api.wallBottom ?? -Infinity;
       for (const wall of lines) {
         const [x0, z0, x1, z1] = wall;
-        if (wall.length > 4 ? py < wall[4] || py > wall[5] : py > top) continue;
+        if (wall.length > 4 ? py < wall[4] || py > wall[5] : py > top || py < bottom) continue;
         const dx = x1 - x0;
         const dz = z1 - z0;
         const k = clamp(((local.x - x0) * dx + (local.z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
@@ -721,7 +722,7 @@
   // Which doorway's vestibule you're in, and how far along it (0 at the
   // lobby, 1 at the room).
   function corridorInfo() {
-    if (here !== regions.lobby || me.y > 2.5) return null; // not from the roofs
+    if (here !== regions.lobby || Math.abs(me.y) > 2.5) return null; // not from the roofs or the cliff
     for (const slot of SLOTS) {
       const dx = me.x - slot.base.x;
       const dz = me.z - slot.base.z;
@@ -764,7 +765,7 @@
       return Math.abs(lat) < door.half && (sign > 0 ? s0 < 0 && s1 >= 0 : s0 > 0 && s1 <= 0);
     };
     if (here === lobby) {
-      if (me.y > 2.5) return; // up on the roofs, the doors are far below
+      if (Math.abs(me.y) > 2.5) return; // on the roofs or down the cliff, the doors are elsewhere
       for (const door of doors) if (regions[door.room].loaded && check(door, 1)) return enter(regions[door.room]);
     } else if (here.door && check(here.door, -1)) {
       enter(lobby);

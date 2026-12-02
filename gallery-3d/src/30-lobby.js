@@ -81,6 +81,16 @@
     for (const o of victims) { o.parent.remove(o); o.geometry.dispose(); }
   }
 
+  // The lower level (a terrace and a gallery cut into the cliff, 6 m
+  // below the shelf). Laid out here because the land is cut away for it.
+  const LOWER = {
+    y: -6,
+    notchX: -16.9,
+    stair: { x0: -18.45, x1: -17.05, z0: 9.7, z1: 23 },
+    terrace: { x0: -21.5, x1: -14.2, z0: 10.5, z1: 38 },
+    gallery: { x0: -14.2, x1: -5, z0: 14, z1: 34 },
+  };
+
   // ---------- The land round the building ----------
   // (2026-12-02, Steven: "a gorgeous piece of building set in nature...
   // a vista overlooking a distant landscape.") The building sits on a
@@ -157,12 +167,19 @@
       if (m > 0) h += m * (ridged(x / 850, z / 850) * 700 + 60);
       return h;
     }
+    const T = LOWER.terrace;
+    const G = LOWER.gallery;
+    const notched = (x, z) => (x > LOWER.notchX && x < G.x0 && z > T.z0 - 0.05 && z < T.z1 + 0.05) || (x >= G.x0 && x < G.x1 + 0.2 && z > G.z0 - 0.2 && z < G.z1 + 0.2);
+    // Grid lines either side of the notch's edges, so its walls are sharp.
+    const NOTCH_X = [LOWER.notchX, G.x0, G.x1 + 0.2].flatMap((e) => [e - 0.05, e + 0.05]);
+    const NOTCH_Z = [T.z0 - 0.05, T.z1 + 0.05, G.z0 - 0.2, G.z1 + 0.2].flatMap((e) => [e - 0.05, e + 0.05]);
     function height(x, z) {
       const h = raw(x, z);
       const d = padDist(x, z);
-      return lerp(0, h, sstep(0, x < -12 ? 2.5 : 12, d));
+      const out = lerp(0, h, sstep(0, x < -12 ? 2.5 : 12, d));
+      return notched(x, z) ? Math.min(out, LOWER.y - 0.5) : out;
     }
-    return { height, raw, padDist, fbm, vnoise, hash, LAKE };
+    return { height, raw, padDist, fbm, vnoise, hash, LAKE, NOTCH_X, NOTCH_Z };
   })();
 
   // ---------- The lobby: the building ----------
@@ -198,6 +215,8 @@
       roof: { x: 10.6, z: 20, y: 5, yaw: Math.PI, pitch: -0.05 },
       lookout: { x: -19, z: 31, y: 5, yaw: Math.PI / 2, pitch: -0.1 },
       catwalk: { x: 0, z: 27.6, y: 10, yaw: Math.PI, pitch: -0.6 },
+      lower: { x: -8, z: 24, y: -6, yaw: Math.PI / 2, pitch: -0.04 },
+      terrace: { x: -19, z: 30, y: -6, yaw: Math.PI / 2 + 0.3, pitch: -0.05 },
     },
     build(R) {
       const W = LOBBY.half;
@@ -414,7 +433,8 @@
       }
       const landMat = new THREE.MeshLambertMaterial({ vertexColors: true });
       const NEAR = { x0: -560, x1: 320, z0: -420, z1: 470 };
-      const near = new THREE.Mesh(terrainGeo(axis(NEAR.x0, NEAR.x1, -4, 1.6 * 1.6, 7, 230), axis(NEAR.z0, NEAR.z1, 24, 1.6 * 1.6, 7, 230), (x, z) => (TER.padDist(x, z) < 0.5 ? 0.3 : 0)), landMat);
+      const withLines = (arr, extra) => [...new Set([...arr, ...extra])].sort((p, q) => p - q);
+      const near = new THREE.Mesh(terrainGeo(withLines(axis(NEAR.x0, NEAR.x1, -4, 1.6 * 1.6, 7, 230), TER.NOTCH_X), withLines(axis(NEAR.z0, NEAR.z1, 24, 1.6 * 1.6, 7, 230), TER.NOTCH_Z), (x, z) => (TER.padDist(x, z) < 0.5 ? 0.3 : 0)), landMat);
       near.receiveShadow = true;
       R.add(near);
       const farXs = [];
@@ -791,7 +811,7 @@
         };
         rail(DECK.x0, DECK.z0, DECK.x0, DECK.z1);
         rail(DECK.x0, DECK.z0, -12.5, DECK.z0);
-        rail(DECK.x0, DECK.z1, -14, DECK.z1);
+        rail(LOWER.stair.x1, DECK.z1, -14, DECK.z1); // open at the stair down
         // Raking steel struts under it, back into the rock.
         for (const z of [DECK.z0 + 0.6, DECK.z1 - 0.6]) {
           const strut = new THREE.Mesh(new THREE.BoxGeometry(0.22, 9, 0.22), M.steel);
@@ -1010,9 +1030,10 @@
         balu(LOOK.x0, LOOK.z0, LOOK.x1, LOOK.z0, ROOF);
         balu(LOOK.x0, LOOK.z1, LOOK.x1, LOOK.z1, ROOF);
         for (const z of [LOOK.z0 + 0.7, LOOK.z1 - 0.7]) {
-          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 11, 0.24), M.steel);
-          strut.position.set(-17.2, ROOF - 5, z);
-          strut.rotation.z = -0.6;
+          // braced back to the rock face above the cliff gallery's front
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.24, 8.1, 0.24), M.steel);
+          strut.position.set(-17.45, 1.65, z);
+          strut.rotation.z = 0.855;
           strut.castShadow = true;
           R.add(strut);
         }
@@ -1281,6 +1302,141 @@
         HANG.far.forEach((items, i) => hangGroup(items, new THREE.Vector3((i ? 1 : -1) * (MAIN_DOOR.half + 0.4 + room / 2), 0, LEN - 0.005), Math.PI, room));
       }
 
+      // ---------- The lower level: a gallery in the cliff ----------
+      // A stair drops from the deck's north corner down the cliff face to a
+      // terrace hung 6 m below, and from the terrace a glass front opens
+      // into a long low gallery cut into the rock under the west wing:
+      // photos and empty frames on the back wall, the valley through the
+      // glass. (The land is cut away for it: TER's notch.)
+      {
+        const L = LOWER;
+        const Y = L.y;
+        const CEIL = Y + 3.6;
+        const rampRail = (xa, za, xb, zb, ya, yb, n, block = 2.2) => {
+          for (let i = 0; i < n; i++) {
+            const k0 = i / n;
+            const k1 = (i + 1) / n;
+            const pa = [lerp(xa, xb, k0), lerp(za, zb, k0), lerp(ya, yb, k0)];
+            const pb = [lerp(xa, xb, k1), lerp(za, zb, k1), lerp(ya, yb, k1)];
+            const run = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+            const len = Math.hypot(run, pb[2] - pa[2]);
+            const ym = (pa[2] + pb[2]) / 2;
+            const ry = -Math.atan2(pb[1] - pa[1], pb[0] - pa[0]);
+            const tilt = Math.atan2(pb[2] - pa[2], run);
+            slab(pa[0] - 0.03, pa[0] + 0.03, pa[2], pa[2] + 1.08, pa[1] - 0.03, pa[1] + 0.03, M.steel);
+            for (const [m, hh, dd, yy] of [[M.steel, 0.05, 0.07, 1.08], [stripMat, 0.015, 0.03, 1.05], [M.glass, 0.95, 0.02, 0.55]]) {
+              const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, hh, dd), m);
+              mesh.position.set((pa[0] + pb[0]) / 2, ym + yy, (pa[1] + pb[1]) / 2);
+              mesh.rotation.set(0, ry, tilt, "YXZ");
+              R.add(mesh);
+            }
+            walls.push([pa[0], pa[1], pb[0], pb[1], ym - block, ym + 3]);
+          }
+        };
+        // The stair down from the deck.
+        const S = L.stair;
+        steps(S.x0, S.x1, S.z0, S.z1, 0, Y);
+        const sRun = Math.hypot(S.z1 - S.z0, Y);
+        for (const sx of [S.x0 + 0.12, S.x1 - 0.12]) {
+          const str = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, sRun), M.steel);
+          str.position.set(sx, Y / 2 - 0.25, (S.z0 + S.z1) / 2);
+          str.rotation.x = Math.atan2(-Y, S.z1 - S.z0);
+          str.castShadow = true;
+          R.add(str);
+        }
+        rampRail(S.x0, S.z0, S.x0, S.z1, 0, Y, 7);
+        rampRail(S.x1, S.z0, S.x1, S.z1, 0, Y, 7);
+        // Under the low end of the stair you can't stand up: closed off.
+        const zLow = S.z0 + (S.z1 - S.z0) * (3.8 / -Y);
+        walls.push([S.x0, zLow, S.x1, zLow, Y - 0.5, Y + 1]);
+        SURF.push((x, z) => (x > S.x0 - 0.05 && x < S.x1 + 0.05 && z > S.z0 && z < S.z1 ? (Y * (z - S.z0)) / (S.z1 - S.z0) : null));
+        // The terrace: a slab hung off the rock on raking struts.
+        const T = L.terrace;
+        slab(T.x0, T.x1, Y - 0.5, Y - 0.02, T.z0, T.z1, M.concrete);
+        {
+          const g = new THREE.PlaneGeometry(T.x1 - T.x0, T.z1 - T.z0);
+          g.rotateX(-Math.PI / 2);
+          scaleUV(g, (T.x1 - T.x0) / 2, (T.z1 - T.z0) / 2);
+          const top = new THREE.Mesh(g, M.deck);
+          top.position.set((T.x0 + T.x1) / 2, Y + 0.005, (T.z0 + T.z1) / 2);
+          top.receiveShadow = true;
+          R.add(top);
+        }
+        balu(T.x0, T.z0, T.x0, T.z1, Y);
+        balu(T.x0, T.z0, S.x0, T.z0, Y);
+        balu(S.x1, T.z0, T.x1, T.z0, Y);
+        walls.push([S.x0, T.z0, S.x1, T.z0, Y - 0.5, Y + 2]); // under the stair's foot of the rail
+        balu(T.x0, T.z1, T.x1, T.z1, Y);
+        for (let z = T.z0 + 1.5; z < T.z1; z += 6.5) {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.22, 9.8, 0.22), M.steel);
+          strut.position.set(-19.15, Y - 5, z);
+          strut.rotation.z = 0.39;
+          strut.castShadow = true;
+          R.add(strut);
+        }
+        slab(-20.6, -19.9, Y, Y + 0.44, 26, 33, M.glulam); // a bench at the edge
+        SURF.push((x, z) => (x > T.x0 && x < T.x1 + 0.05 && z > T.z0 && z < T.z1 ? Y : null));
+        // Rock-cut ends: concrete walls up from the terrace to the shelf.
+        const G = L.gallery;
+        slab(G.x0 - 0.15, G.x0 + 0.15, Y, 0.02, T.z0, G.z0, M.concrete);
+        slab(G.x0 - 0.15, G.x0 + 0.15, Y, 0.02, G.z1, T.z1, M.concrete);
+        walls.push([G.x0 - 0.15, T.z0, G.x0 - 0.15, G.z0, Y - 0.5, Y + 3], [G.x0 - 0.15, G.z1, G.x0 - 0.15, T.z1, Y - 0.5, Y + 3]);
+        for (const zz of [T.z0, T.z1]) slab(L.notchX - 0.1, G.x0, Y, 0.02, zz - 0.15, zz + 0.15, M.concrete);
+        // The gallery: floor, ceiling, back wall, ends.
+        {
+          const g = new THREE.PlaneGeometry(G.x1 - G.x0, G.z1 - G.z0);
+          g.rotateX(-Math.PI / 2);
+          scaleUV(g, (G.x1 - G.x0) / 3.2, (G.z1 - G.z0) / 3.2);
+          const f = new THREE.Mesh(g, floorMat);
+          f.position.set((G.x0 + G.x1) / 2, Y + 0.003, (G.z0 + G.z1) / 2);
+          f.receiveShadow = true;
+          R.add(f);
+        }
+        slab(G.x0 - 0.15, G.x1 + 0.3, CEIL, -0.33, G.z0 - 0.3, G.z1 + 0.3, M.concrete);
+        const ceilLow = M.ceiling.clone();
+        ceilLow.emissive = new THREE.Color(0x4a4238);
+        panel(G.x1 - G.x0, G.z1 - G.z0, ceilLow, (G.x0 + G.x1) / 2, CEIL - 0.005, (G.z0 + G.z1) / 2, 0, Math.PI / 2);
+        panel(G.z1 - G.z0, CEIL - Y, M.plaster, G.x1, (Y + CEIL) / 2, (G.z0 + G.z1) / 2, -Math.PI / 2, 0, 3);
+        panel(G.x1 - G.x0, CEIL - Y, M.plaster, (G.x0 + G.x1) / 2, (Y + CEIL) / 2, G.z0, 0, 0, 3);
+        panel(G.x1 - G.x0, CEIL - Y, M.plaster, (G.x0 + G.x1) / 2, (Y + CEIL) / 2, G.z1, Math.PI, 0, 3);
+        slab(G.x1, G.x1 + 0.3, Y, CEIL, G.z0 - 0.3, G.z1 + 0.3, M.concrete);
+        slab(G.x0, G.x1, Y, CEIL, G.z0 - 0.3, G.z0, M.concrete);
+        slab(G.x0, G.x1, Y, CEIL, G.z1, G.z1 + 0.3, M.concrete);
+        walls.push([G.x1, G.z0, G.x1, G.z1, Y - 0.5, Y + 3], [G.x0, G.z0, G.x1, G.z0, Y - 0.5, Y + 3], [G.x0, G.z1, G.x1, G.z1, Y - 0.5, Y + 3]);
+        // The glass front, a wide sliding door in the middle, a lintel above.
+        const D0 = (G.z0 + G.z1) / 2 - 1.6;
+        const D1 = (G.z0 + G.z1) / 2 + 1.6;
+        slab(G.x0 - 0.01, G.x0 + 0.01, Y, CEIL, G.z0, D0, M.glass);
+        slab(G.x0 - 0.01, G.x0 + 0.01, Y, CEIL, D1, G.z1, M.glass);
+        slab(G.x0 - 0.01, G.x0 + 0.01, Y + 2.7, CEIL, D0, D1, M.glass);
+        for (let k = 0; k <= 8; k++) {
+          const mz = G.z0 + ((G.z1 - G.z0) * k) / 8;
+          if (mz > D0 + 0.1 && mz < D1 - 0.1) continue;
+          slab(G.x0 - 0.06, G.x0 + 0.06, Y, CEIL, mz - 0.05, mz + 0.05, M.steel);
+        }
+        for (const dz of [D0, D1]) slab(G.x0 - 0.06, G.x0 + 0.06, Y, CEIL, dz - 0.05, dz + 0.05, M.steel);
+        slab(G.x0 - 0.06, G.x0 + 0.06, Y + 2.65, Y + 2.75, D0, D1, M.steel);
+        slab(G.x0 - 0.3, G.x0 + 0.05, CEIL, 0.02, G.z0 - 0.3, G.z1 + 0.3, M.concrete);
+        walls.push([G.x0, G.z0, G.x0, D0, Y - 0.5, Y + 3], [G.x0, D1, G.x0, G.z1, Y - 0.5, Y + 3]);
+        SURF.push((x, z) => (x >= G.x0 - 0.05 && x < G.x1 && z > G.z0 && z < G.z1 ? Y : null));
+        // The shelf above it stays where it was (you walk over the gallery).
+        SURF.push((x, z) => (x > G.x0 - 0.3 && x < G.x1 + 0.5 && z > T.z0 - 0.5 && z < T.z1 + 0.5 && !inBuilding(x, z) ? 0 : null));
+        // Light: a long warm wash from the ceiling, and pools by the photos.
+        const wash = new THREE.RectAreaLight(0xffe2bf, 5, 1.2, G.z1 - G.z0 - 2);
+        wash.position.set(G.x1 - 2.2, CEIL - 0.02, (G.z0 + G.z1) / 2);
+        wash.rotation.x = -Math.PI / 2;
+        R.add(wash);
+        slab(G.x1 - 2.8, G.x1 - 1.6, CEIL - 0.03, CEIL, G.z0 + 1, G.z1 - 1, new THREE.MeshBasicMaterial({ color: 0xfff1de }));
+        // The back wall: photos and empty frames, three bays.
+        const used = new Set([...HANG.west, ...HANG.east, ...HANG.far].flat());
+        const spare = PHOTOS.map((p) => p.stem).filter((s) => !used.has(s));
+        const lower = [[spare[0] ?? "?"], ["?", spare[1] ?? "?"], ["?tall"]];
+        const bay = (G.z1 - G.z0) / lower.length;
+        lower.forEach((items, i) => hangGroup(items, new THREE.Vector3(G.x1 - 0.005, Y, G.z0 + bay * (i + 0.5)), -Math.PI / 2, bay));
+        hangGroup(["?"], new THREE.Vector3((G.x0 + G.x1) / 2 + 1.5, Y, G.z0 + 0.005), 0, 5);
+        hangGroup(["?tall"], new THREE.Vector3((G.x0 + G.x1) / 2 + 1.5, Y, G.z1 - 0.005), Math.PI, 5);
+      }
+
       // ---------- Furniture ----------
       const blockers = [];
       const benchSteel = mat(0x1a1a1a);
@@ -1319,14 +1475,15 @@
       // Under these roofs it stays dry (the same test in the shaders).
       const ROOFS = `
         if (p.x > -7.4 && p.x < 7.4 && p.z > -2.6 && p.z < 55.4 && p.y < 9.7) return true;
-        if (abs(p.x) < 13.1 && p.z > 8.9 && p.z < 51.1 && p.y < 4.95) return true;`;
-      const roofed = (x, y, z) => (x > -7.4 && x < 7.4 && z > -2.6 && z < 55.4 && y < 9.7) || (Math.abs(x) < 13.1 && z > 8.9 && z < 51.1 && y < 4.95);
+        if (abs(p.x) < 13.1 && p.z > 8.9 && p.z < 51.1 && p.y < 4.95) return true;
+        if (p.x > -14.3 && p.x < -4.9 && p.z > 13.9 && p.z < 34.1 && p.y < -2.3) return true;`;
+      const roofed = (x, y, z) => (x > -7.4 && x < 7.4 && z > -2.6 && z < 55.4 && y < 9.7) || (Math.abs(x) < 13.1 && z > 8.9 && z < 51.1 && y < 4.95) || (x > -14.3 && x < -4.9 && z > 13.9 && z < 34.1 && y < -2.3);
       const rain = WX.makeRain({ count: Math.round(36000 * Math.max(0.4, Q.density)), roofs: ROOFS });
       scene.add(rain.mesh);
       const debris = WX.makeDebris({ roofs: ROOFS });
       scene.add(debris.mesh);
       // The night garden: glowing plants, moss, fireflies, spores (32-night.js).
-      const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => x > -19.5 && x < -5 && z > -0.8 && z < 10.8 });
+      const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => (x > -19.5 && x < -5 && z > -0.8 && z < 10.8) || (x > -22 && x < -4.5 && z > 9.5 && z < 39) });
       // Splashes: little rings where drops land near you.
       const SPL = 320;
       const splashGeo = new THREE.RingGeometry(0.78, 1, 16);
@@ -1351,12 +1508,13 @@
       // Several levels: the highest surface under you that you can step
       // onto from where you are (y), else the ground.
       function floor(x, z, y = 0) {
-        let best = inBuilding(x, z) || onDeck(x, z) ? 0 : TER.height(x, z);
+        const ground = inBuilding(x, z) || onDeck(x, z) ? 0 : TER.height(x, z);
+        let best = ground <= y + 0.7 ? ground : -Infinity;
         for (const s of SURF) {
           const h = s(x, z);
           if (h !== null && h > best && h <= y + 0.7) best = h;
         }
-        return best;
+        return best === -Infinity ? ground : best;
       }
       const barriers = () => doors.filter((door) => !regions[door.room].loaded || (door.slot.main && MAIN_DOOR.open < 0.6)).map((door) => {
         const p0 = door.center.clone().addScaledVector(door.tangent, -door.half - 0.1);
@@ -1541,7 +1699,8 @@
         blockers,
         barriers,
         floor,
-        wallTop: 3.6, // plain walls stop below the wing roofs; tall ones say so
+        wallTop: 3.6, // plain walls block from wallBottom to wallTop (the
+        wallBottom: -2.5, // ground floor); walls on other levels say so
         outdoors: api_outdoors,
         lightning,
         update,

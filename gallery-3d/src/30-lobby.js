@@ -1437,6 +1437,58 @@
         hangGroup(["?tall"], new THREE.Vector3((G.x0 + G.x1) / 2 + 1.5, Y, G.z1 - 0.005), Math.PI, 5);
       }
 
+      // ---------- The building lit up at night ----------
+      // From outside after dark: warm scallops of uplight up the timber
+      // walls, between the fins, and the clerestory glowing like a lantern.
+      // (Thin additive planes just off the walls, facing out, so you never
+      // see them from inside.) Faded in with the lamps.
+      const scallopTex = canvasTex(128, 128, (g, w, h) => {
+        const img = g.createImageData(w, h);
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const up = 1 - y / (h - 1); // 0 at the top, 1 at the foot
+            const across = Math.exp(-((((x + 0.5) / w - 0.5) / 0.24) ** 2));
+            const v = Math.pow(up, 1.8) * across * 0.9 + Math.pow(up, 9) * 0.25;
+            const i = (y * w + x) * 4;
+            img.data[i] = 255;
+            img.data[i + 1] = 196;
+            img.data[i + 2] = 140;
+            img.data[i + 3] = Math.round(Math.min(1, v) * 255);
+          }
+        }
+        g.putImageData(img, 0, 0);
+      });
+      const washMat = new THREE.MeshBasicMaterial({ map: scallopTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffc98f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      const glowBits = [];
+      const wash = (len, hgt, bay, x, y, z, ry) => {
+        const g = new THREE.PlaneGeometry(len, hgt);
+        scaleUV(g, len / bay, 1);
+        const m = new THREE.Mesh(g, washMat);
+        m.position.set(x, y + hgt / 2, z);
+        m.rotation.y = ry;
+        R.add(m);
+        glowBits.push(m);
+      };
+      for (const side of [-1, 1]) {
+        // The wings' timber faces, one scallop per bay between the fins.
+        const nb = Math.floor((WZ1 - 0.5 - WZ0 - 1.2) / 1.75);
+        wash(nb * 1.75, WH - 0.1, 1.75, side * (WING + WT + 0.25), 0.02, WZ0 + 1.2 + (nb * 1.75) / 2, side * Math.PI / 2);
+        // The hall's timber above the wing roofs, lit from the roof.
+        wash(WZ1 - FOYER, CL0 - WH - 0.35, 2.6, side * (W + WT + 0.02), WH + 0.33, (FOYER + WZ1) / 2, side * Math.PI / 2);
+        // The clerestory, glowing from within.
+        const pane = new THREE.Mesh(new THREE.PlaneGeometry(LEN - FOYER, CL1 - CL0), lanternMat);
+        pane.position.set(side * (W + WT + 0.03), (CL0 + CL1) / 2, (FOYER + LEN) / 2);
+        pane.rotation.y = side * Math.PI / 2;
+        R.add(pane);
+        glowBits.push(pane);
+      }
+      // The entrance front and the far end.
+      wash(W * 2 + WT * 2, RH - 0.5, 2.4, 0, 0.02, Z0 - WT - 0.03, Math.PI);
+      wash(W * 2 + WT * 2, RH - 0.5, 2.4, 0, 0.02, LEN + WT + 0.03, 0);
+      // The cliff gallery's lintel, lit from the terrace.
+      wash(LOWER.gallery.z1 - LOWER.gallery.z0, 2.4, 2.5, LOWER.gallery.x0 - 0.33, LOWER.y + 3.6, (LOWER.gallery.z0 + LOWER.gallery.z1) / 2, -Math.PI / 2);
+
       // ---------- Furniture ----------
       const blockers = [];
       const benchSteel = mat(0x1a1a1a);
@@ -1617,6 +1669,9 @@
         });
         poolMat.opacity = 0.08 + 0.32 * lampK;
         stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK);
+        washMat.opacity = 0.55 * lampK;
+        lanternMat.opacity = 0.16 * lampK;
+        for (const b of glowBits) b.visible = lampK > 0.01;
         // Rain, debris in a gale, splashes, lightning.
         const windV = WX.U.windDir.value;
         const push = N.wind * 6 + WX.U.gust.value * 4 * N.wind;

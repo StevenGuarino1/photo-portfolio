@@ -1996,6 +1996,7 @@
         return WX.makeEaves(edges, (x, z, top) => floor(x, z, top - 1.2));
       })();
       scene.add(eaves.mesh);
+      let rainMem = 0;
       const update = (t, dt, { cor }) => {
         WX.U.time.value = t;
         // The weather eases toward what's been asked for, over ~10 s.
@@ -2030,6 +2031,9 @@
         S.moonVis.value = moonVis;
         S.stars.value = L.stars;
         S.aurora.value = night * (1 - N.cover * 0.85);
+        // A rainbow for a minute or so after rain, if the sun is out and low enough.
+        rainMem = Math.max(rainMem * Math.exp(-dt / 55), N.rain);
+        S.rainbow.value = clamp(rainMem * 1.4, 0, 1) * clamp(1 - N.rain * 1.6, 0, 1) * smooth(e, 0.01, 0.08) * (1 - smooth(N.cover, 0.45, 0.85));
         S.hue.value = Math.sin(t * 0.021) * 0.9 + Math.sin(t * 0.0083) * 0.6;
         S.cover.value = N.cover;
         S.dark.value = N.dark;

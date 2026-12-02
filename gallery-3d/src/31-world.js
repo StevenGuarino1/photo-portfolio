@@ -95,6 +95,7 @@
       moonVis: { value: 0 },
       stars: { value: 0 },
       aurora: { value: 0 },
+      rainbow: { value: 0 },
       cover: { value: 0.1 },
       dark: { value: 0 },
       cloudOff: { value: new THREE.Vector2() },
@@ -116,7 +117,7 @@
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
-        uniform float sunVis, moonVis, stars, aurora, cover, dark, time, flash, hue;
+        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, dark, time, flash, hue;
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
@@ -245,6 +246,26 @@
             cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h);
             col = mix(col, cc, c * fade);
+          }
+          // A rainbow as the rain clears: 42 degrees round the point
+          // opposite the sun, red outside; a fainter second bow beyond it,
+          // colours reversed, and the sky a little brighter inside.
+          if (rainbow > 0.002 && h > -0.03) {
+            float ang = degrees(acos(clamp(dot(d, -sunDir), -1.0, 1.0)));
+            float x1 = (ang - 40.4) / 2.0;
+            float x2 = (53.6 - ang) / 3.2;
+            float hue1 = (1.0 - clamp(x1, 0.0, 1.0)) * 0.76;
+            float hue2 = (1.0 - clamp(x2, 0.0, 1.0)) * 0.76;
+            vec3 c1 = clamp(vec3(abs(hue1 * 6.0 - 3.0) - 1.0, 2.0 - abs(hue1 * 6.0 - 2.0), 2.0 - abs(hue1 * 6.0 - 4.0)), 0.0, 1.0);
+            vec3 c2 = clamp(vec3(abs(hue2 * 6.0 - 3.0) - 1.0, 2.0 - abs(hue2 * 6.0 - 2.0), 2.0 - abs(hue2 * 6.0 - 4.0)), 0.0, 1.0);
+            float e1 = smoothstep(-0.1, 0.2, x1) * smoothstep(1.1, 0.8, x1);
+            float e2 = smoothstep(-0.1, 0.25, x2) * smoothstep(1.1, 0.75, x2);
+            // broken up a little, stronger near the ground
+            float patchy = 0.55 + 0.45 * smoothstep(0.3, 0.7, fbm2(d.xz * 3.0 + vec2(time * 0.01, 0.0)));
+            float foot = 1.0 - smoothstep(0.25, 0.7, h) * 0.45;
+            vec3 bright = hor * 0.35 + vec3(0.08);
+            col += (c1 * e1 * 0.45 + c2 * e2 * 0.13) * bright * 2.0 * rainbow * patchy * foot * smoothstep(-0.03, 0.03, h);
+            col += hor * 0.05 * rainbow * (1.0 - smoothstep(37.0, 40.5, ang)) * smoothstep(-0.03, 0.05, h);
           }
           col += vec3(0.5, 0.55, 0.75) * flash * 0.15;
           gl_FragColor = vec4(col, 1.0);

@@ -1130,6 +1130,8 @@
       scene.add(rain.mesh);
       const debris = WX.makeDebris({ roofs: ROOFS });
       scene.add(debris.mesh);
+      // The night garden: glowing plants, moss, fireflies, spores (32-night.js).
+      const garden = NIGHT.build(R, { landMat, waterMat: M.water, roofs: ROOFS, avoid: (x, z) => x > -19.5 && x < -5 && z > -0.8 && z < 10.8 });
       // Splashes: little rings where drops land near you.
       const SPL = 320;
       const splashGeo = new THREE.RingGeometry(0.78, 1, 16);
@@ -1216,6 +1218,8 @@
         cloudOff.x += WX.U.windDir.value.x * dt * (0.004 + N.wind * 0.03);
         cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
         WX.U.night.value = night;
+        WX.U.glow.value = night * (1 - N.dark * 0.3);
+        garden.update();
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;
         const gust = Math.max(0, Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.3) + Math.sin(t * 0.73 + 2) * 0.35);

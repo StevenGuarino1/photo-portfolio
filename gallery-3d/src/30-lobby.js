@@ -299,6 +299,8 @@
       M.deck.map.rotation = Math.PI / 2;
       const wetMats = [M.concrete, M.paving, M.deck, M.timber, M.greenRoof, M.steel];
       for (const m of wetMats) m.userData.dryRough = m.roughness;
+      WX.puddles(M.paving, { key: "pavePuddles" });
+      WX.puddles(M.deck, { scale: 0.45, key: "deckPuddles" });
 
       // A box between two corners, with shadows.
       const slab = (x0, x1, y0, y1, z0, z1, material, uv = 0) => {

@@ -580,6 +580,71 @@
       return { mesh, u };
     }
 
+    // ---------- Puddles ----------
+    // On flat paving and decks: as the rain builds, low patches fill with
+    // water (darker, mirror-smooth, showing the sky), and drops land in
+    // them in little spreading rings. They dry as the rain stops.
+    function puddles(material, { scale = 0.33, key = "puddles" } = {}) {
+      const before = material.onBeforeCompile;
+      const prevKey = material.customProgramCacheKey;
+      material.onBeforeCompile = (shader, r) => {
+        before?.call(material, shader, r);
+        shader.uniforms.pTime = U.time;
+        shader.uniforms.pWet = U.wet;
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", `#include <common>
+            varying vec3 vPW;`)
+          .replace("#include <project_vertex>", `#include <project_vertex>
+            vPW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>
+            uniform float pTime, pWet;
+            varying vec3 vPW;
+            float pH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float pN(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              f = f * f * (3.0 - 2.0 * f);
+              return mix(mix(pH(i), pH(i + vec2(1.0, 0.0)), f.x), mix(pH(i + vec2(0.0, 1.0)), pH(i + vec2(1.0, 1.0)), f.x), f.y);
+            }
+            float puddleMask() {
+              vec2 q = vPW.xz * ${scale.toFixed(3)};
+              float n = pN(q) * 0.65 + pN(q * 2.7 + 7.0) * 0.35;
+              float lvl = 0.66 - pWet * 0.14;
+              return smoothstep(lvl, lvl + 0.04, n) * smoothstep(0.05, 0.45, pWet);
+            }
+            // rings where drops land: one drop per cell, at a random time
+            vec2 ripple() {
+              vec2 acc = vec2(0.0);
+              for (int k = 0; k < 2; k++) {
+                vec2 q = vPW.xz * 2.2 + float(k) * 0.37;
+                vec2 c = floor(q);
+                for (int j = 0; j < 4; j++) {
+                  vec2 cc = c + vec2(float(j % 2), float(j / 2)) - 0.5;
+                  vec2 ctr = cc + vec2(pH(cc), pH(cc + 3.7));
+                  float age = fract(pTime * (0.9 + pH(cc + 9.1) * 0.6) + pH(cc + 1.3));
+                  vec2 d = q - ctr;
+                  float len = length(d);
+                  float ring = sin((len - age * 0.75) * 40.0) * smoothstep(0.12, 0.0, abs(len - age * 0.75)) * (1.0 - age);
+                  acc += d / max(len, 1e-3) * ring;
+                }
+              }
+              return acc;
+            }`)
+          .replace("#include <map_fragment>", `#include <map_fragment>
+            float pMask = puddleMask();
+            diffuseColor.rgb *= mix(1.0, 0.42, pMask);`)
+          .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+            roughnessFactor = mix(roughnessFactor, 0.025, pMask);`)
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+            if (pMask > 0.01) {
+              vec2 rp = ripple() * pWet * 0.18 * pMask;
+              normal = normalize(normal + (viewMatrix * vec4(rp.x, 0.0, rp.y, 0.0)).xyz);
+            }`);
+      };
+      material.customProgramCacheKey = () => key + (prevKey ? prevKey.call(material) : "");
+    }
+
     // ---------- Rain on glass ----------
     // Drops land and dry on sloped or flat glass (the skylight); on upright
     // glass they run down in streaks. Lit by the sky's colour (U.skyLight).
@@ -930,5 +995,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();

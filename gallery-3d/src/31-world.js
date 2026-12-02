@@ -156,7 +156,7 @@
           float ms = max(dot(d, sunDir), 0.0);
           float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0), 3.0);
           col += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - cover * 0.7);
-          col = mix(col, gnd, smoothstep(0.0, -0.2, h));
+          col = mix(col, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
           // Sun: a glow, and the disc.
           float clear = 1.0 - cover * 0.85;
           col += sunCol * (pow(ms, 8.0) * 0.28 + pow(ms, 90.0) * 0.7) * sunVis * clear;
@@ -174,7 +174,7 @@
               vec3 off = vec3(hash3(c + 1.3), hash3(c + 2.7), hash3(c + 5.1)) - 0.5;
               float dd = length(fract(p) - 0.5 - off * 0.5);
               float tw = 0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0);
-              float s = step(L == 0 ? 0.993 : 0.985, r) * smoothstep(0.28, 0.0, dd) * tw;
+              float s = step(L == 0 ? 0.993 : 0.985, r) * (1.0 - smoothstep(0.0, 0.28, dd)) * tw;
               vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash3(c + 9.0));
               acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
             }
@@ -187,7 +187,7 @@
             // more faint stars in the band
             vec3 p3 = d * 620.0;
             float r3 = hash3(floor(p3));
-            acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * smoothstep(0.3, 0.0, length(fract(p3) - 0.5)) * 0.9;
+            acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
             col += (acc + mw * 0.22) * stars * sky * (1.0 - cover * 0.95);
           }
           if (moonVis > 0.002) {
@@ -215,13 +215,13 @@
             vec3 shade = mix(zen, hor, 0.5) * 0.55;
             vec3 cc = mix(lit, shade, thick * 0.85);
             cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
-            cc += vec3(0.65, 0.7, 0.95) * flash * (0.6 + thick);
+            cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
             // moonlit edges at night
             cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h);
             col = mix(col, cc, c * fade);
           }
-          col += vec3(0.5, 0.55, 0.75) * flash * 0.25;
+          col += vec3(0.5, 0.55, 0.75) * flash * 0.15;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -264,6 +264,242 @@
       };
       material.customProgramCacheKey = () => `sway${flutter}${stiff}`;
       return material;
+    }
+
+    // ---------- Rain ----------
+    // Streaks in a box that travels with you, each drop wrapping round it,
+    // slanted by the wind. `dry(x, y, z)` is written into the shader as
+    // the roofs: under them, no rain. `amount` 0..1.5 sets how many fall.
+    function makeRain({ count = 36000, roofs = "" } = {}) {
+      const quad = new THREE.PlaneGeometry(1, 1);
+      quad.translate(0.5, 0.5, 0);
+      const g = new THREE.InstancedBufferGeometry();
+      g.index = quad.index;
+      g.setAttribute("position", quad.attributes.position);
+      g.setAttribute("uv", quad.attributes.uv);
+      const seeds = new Float32Array(count * 4);
+      const r = rng(5);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = count;
+      const u = {
+        time: U.time,
+        flash: U.flash,
+        cam: { value: new THREE.Vector3() },
+        wind: { value: new THREE.Vector2() },
+        amount: { value: 0 },
+        col: { value: new THREE.Color(0.5, 0.55, 0.6) },
+        box: { value: new THREE.Vector3(44, 28, 44) },
+      };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform float time, amount;
+          uniform vec3 cam, box;
+          uniform vec2 wind;
+          varying float vA;
+          varying vec2 vUv;
+          bool dry(vec3 p) { ${roofs} return false; }
+          void main() {
+            vUv = uv;
+            float speed = 8.0 + seed.w * 4.0;
+            vec3 vel = vec3(wind.x, -speed, wind.y);
+            vec3 p = seed.xyz * box + vel * time;
+            vec3 rel = mod(p - cam + box * 0.5, box) - box * 0.5;
+            vec3 wp = cam + rel;
+            float on = step(fract(seed.w * 7.31 + seed.x * 3.7), amount);
+            if (dry(wp)) on = 0.0;
+            vec3 dir = normalize(vel);
+            float len = 0.3 + speed * 0.05;
+            vec3 view = normalize(wp - cameraPosition);
+            vec3 side = normalize(cross(dir, view)) * 0.011;
+            vec3 pos = wp + dir * (uv.y - 0.5) * len + side * (uv.x - 0.5) * 2.0;
+            float d = length(rel);
+            vA = on * (1.0 - smoothstep(6.0, 22.0, d)) * smoothstep(0.25, 1.0, d);
+            gl_Position = vA > 0.001 ? projectionMatrix * viewMatrix * vec4(pos, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 col;
+          uniform float flash;
+          varying float vA;
+          varying vec2 vUv;
+          void main() {
+            float a = vA * (1.0 - abs(vUv.x - 0.5) * 2.0) * smoothstep(0.0, 0.35, vUv.y) * 0.36;
+            gl_FragColor = vec4(col + vec3(0.8, 0.85, 1.0) * flash * 1.2, a);
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 5;
+      return { mesh, u };
+    }
+
+    // Leaves and twigs torn off in a gale, tumbling past on the wind.
+    function makeDebris({ count = 700, roofs = "" } = {}) {
+      const tri = new THREE.BufferGeometry();
+      tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-0.05, 0, 0, 0.05, 0, 0, 0, 0.09, 0.01]), 3));
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute("position", tri.attributes.position);
+      const seeds = new Float32Array(count * 4);
+      const r = rng(9);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = count;
+      const u = { time: U.time, cam: { value: new THREE.Vector3() }, wind: { value: new THREE.Vector2() }, amount: { value: 0 }, light: { value: new THREE.Color() } };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform float time, amount;
+          uniform vec3 cam;
+          uniform vec2 wind;
+          varying vec3 vC;
+          bool dry(vec3 p) { ${roofs} return false; }
+          void main() {
+            vec3 box = vec3(60.0, 14.0, 60.0);
+            vec3 vel = vec3(wind.x * 2.2, -0.6 + sin(time * 1.3 + seed.w * 20.0) * 1.2, wind.y * 2.2);
+            vec3 p = seed.xyz * box + vel * time;
+            vec3 rel = mod(p - cam + box * 0.5, box) - box * 0.5;
+            rel.y += 2.0;
+            vec3 wp = cam + rel;
+            float a = time * (3.0 + seed.w * 6.0) + seed.x * 30.0;
+            mat3 spin = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cos(a * 0.7), sin(a * 0.7), 0.0, -sin(a * 0.7), cos(a * 0.7));
+            float on = step(seed.z, amount) * (dry(wp) ? 0.0 : 1.0) * (1.0 - smoothstep(15.0, 30.0, length(rel)));
+            vC = mix(vec3(0.32, 0.38, 0.16), vec3(0.55, 0.42, 0.2), seed.y);
+            gl_Position = on > 0.01 ? projectionMatrix * viewMatrix * vec4(wp + spin * position * (0.5 + seed.w * 0.6), 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 light;
+          varying vec3 vC;
+          void main() {
+            gl_FragColor = vec4(vC * light, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      return { mesh, u };
+    }
+
+    // ---------- Lightning ----------
+    // A bolt: a jagged path from the cloud base down to the ground, with a
+    // few forks, drawn as flat ribbons turned to face you, plus a glow.
+    const boltMat = new THREE.MeshBasicMaterial({ color: 0xe8eeff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    boltMat.userData.noClip = true;
+    function boltGeometry(top, bottom, eye, r) {
+      const verts = [];
+      const ribbon = (pts, w) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const dir = b.clone().sub(a).normalize();
+          const view = a.clone().sub(eye).normalize();
+          const side = dir.clone().cross(view).normalize().multiplyScalar(w * (1 - (i / pts.length) * 0.5));
+          const a0 = a.clone().sub(side), a1 = a.clone().add(side), b0 = b.clone().sub(side), b1 = b.clone().add(side);
+          verts.push(...a0.toArray(), ...a1.toArray(), ...b1.toArray(), ...a0.toArray(), ...b1.toArray(), ...b0.toArray());
+        }
+      };
+      const path = (from, to, n, jag) => {
+        const pts = [from.clone()];
+        const off = new THREE.Vector3();
+        for (let i = 1; i < n; i++) {
+          const k = i / n;
+          off.x += (r() - 0.5) * jag;
+          off.z += (r() - 0.5) * jag;
+          off.multiplyScalar(0.9);
+          pts.push(from.clone().lerp(to, k + (r() - 0.5) * 0.02).add(off));
+        }
+        pts.push(to.clone());
+        return pts;
+      };
+      const main = path(top, bottom, 34, (top.y - bottom.y) * 0.09);
+      ribbon(main, 2.4);
+      const forks = 3 + Math.floor(r() * 4);
+      for (let f = 0; f < forks; f++) {
+        const i = 3 + Math.floor(r() * (main.length * 0.6));
+        const from = main[i];
+        const drop = (top.y - bottom.y) * (0.12 + r() * 0.3);
+        const to = from.clone().add(new THREE.Vector3((r() - 0.5) * drop * 1.2, -drop, (r() - 0.5) * drop * 1.2));
+        ribbon(path(from, to, 12, drop * 0.25), 1.1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      return g;
+    }
+    // Flash patterns: on/off pulses after a strike, in seconds.
+    const PULSES = [
+      [[0, 0.06, 1], [0.1, 0.16, 0.7], [0.24, 0.34, 1]],
+      [[0, 0.09, 1], [0.15, 0.2, 0.5]],
+      [[0, 0.05, 0.8], [0.09, 0.13, 1], [0.2, 0.26, 0.6], [0.34, 0.45, 0.9]],
+    ];
+    function makeLightning(scene, groundAt, eyeFn, onStrike) {
+      const r = rng(1234);
+      const bolt = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
+      bolt.frustumCulled = false;
+      bolt.visible = false;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x9fb0ff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.material.userData.noClip = true;
+      halo.visible = false;
+      const light = new THREE.DirectionalLight(0xc8d4ff, 0);
+      scene.add(bolt, halo, light, light.target);
+      let next = 3;
+      let strikeAt = -1;
+      let pulses = PULSES[0];
+      let strength = 1;
+      function strike(t, near = false, toward = null) {
+        const eye = eyeFn();
+        const ang = toward ?? r() * Math.PI * 2;
+        const dist = near ? 250 + r() * 300 : 500 + r() * 2600;
+        const gx = eye.x + Math.cos(ang) * dist;
+        const gz = eye.z + Math.sin(ang) * dist;
+        const gy = groundAt(gx, gz);
+        const bottom = new THREE.Vector3(gx, gy, gz);
+        const top = new THREE.Vector3(gx + (r() - 0.5) * 300, Math.max(gy, 0) + 650 + r() * 300, gz + (r() - 0.5) * 300);
+        bolt.geometry.dispose();
+        bolt.geometry = boltGeometry(top, bottom, eye, r);
+        halo.position.copy(top).lerp(bottom, 0.35);
+        halo.scale.setScalar(900);
+        halo.lookAt(eye);
+        light.position.copy(top);
+        light.target.position.copy(eye);
+        strikeAt = t;
+        pulses = PULSES[Math.floor(r() * PULSES.length)];
+        strength = Math.min(1, 900 / dist + 0.25);
+        onStrike?.(dist, strength);
+      }
+      return {
+        strike,
+        update(t, storm) {
+          if (storm > 0.6 && t > next) {
+            strike(t, r() < 0.2);
+            next = t + 4 + r() * 11 / storm;
+          }
+          let f = 0;
+          if (strikeAt >= 0) {
+            const a = t - strikeAt;
+            for (const [p0, p1, k] of pulses) if (a >= p0 && a < p1) f = k;
+            const after = Math.max(0, a - pulses[pulses.length - 1][1]);
+            if (a > pulses[pulses.length - 1][1] + 0.6) strikeAt = -1;
+            f = Math.max(f, Math.exp(-after * 14) * 0.15 * (a > 0.05 ? 1 : 0));
+          }
+          const vis = f > 0.05;
+          bolt.visible = vis;
+          halo.visible = vis;
+          boltMat.opacity = Math.min(1, f * 1.5);
+          halo.material.opacity = f * 0.5;
+          light.intensity = f * 9 * strength;
+          U.flash.value = f * strength;
+          return f * strength;
+        },
+      };
     }
 
     // ---------- The menu's Sky section and the keys ----------
@@ -318,5 +554,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();

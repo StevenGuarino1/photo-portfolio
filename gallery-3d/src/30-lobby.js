@@ -1120,6 +1120,33 @@
       // Everything static that shares a material, drawn as one.
       mergeStatic(R.root);
 
+      // ---------- Weather ----------
+      // Under these roofs it stays dry (the same test in the shaders).
+      const ROOFS = `
+        if (p.x > -7.4 && p.x < 7.4 && p.z > -2.6 && p.z < 55.4 && p.y < 9.7) return true;
+        if (abs(p.x) < 13.1 && p.z > 8.9 && p.z < 51.1 && p.y < 4.95) return true;`;
+      const roofed = (x, y, z) => (x > -7.4 && x < 7.4 && z > -2.6 && z < 55.4 && y < 9.7) || (Math.abs(x) < 13.1 && z > 8.9 && z < 51.1 && y < 4.95);
+      const rain = WX.makeRain({ count: Math.round(36000 * Math.max(0.4, Q.density)), roofs: ROOFS });
+      scene.add(rain.mesh);
+      const debris = WX.makeDebris({ roofs: ROOFS });
+      scene.add(debris.mesh);
+      // Splashes: little rings where drops land near you.
+      const SPL = 320;
+      const splashGeo = new THREE.RingGeometry(0.78, 1, 16);
+      splashGeo.rotateX(-Math.PI / 2);
+      const splashMat = new THREE.MeshBasicMaterial({ color: 0x9aa6b2, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      splashMat.userData.noClip = true;
+      const splashes = new THREE.InstancedMesh(splashGeo, splashMat, SPL);
+      splashes.setColorAt(0, new THREE.Color());
+      splashes.frustumCulled = false;
+      scene.add(splashes);
+      const spl = Array.from({ length: SPL }, () => ({ x: 0, y: -999, z: 0, age: Math.random(), life: 0.22 + Math.random() * 0.2 }));
+      const sm4 = new THREE.Matrix4();
+      const sq = new THREE.Quaternion();
+      const sv = new THREE.Vector3();
+      const ss = new THREE.Vector3();
+      const lightning = WX.makeLightning(scene, (x, z) => TER.height(x, z), () => camera.position, (dist, k) => regions.lobby.audio?.api?.thunder?.(dist, k));
+
       // ---------- Where you can stand ----------
       const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
       const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
@@ -1207,7 +1234,7 @@
         hemi.color.copy(L.hemiS);
         weatherGrey(hemi.color, N.cover * 0.8, N.dark * 0.5);
         hemi.groundColor.copy(L.hemiG);
-        hemi.intensity = L.hemiI * (1 - N.dark * 0.3);
+        hemi.intensity = L.hemiI * (1 - N.dark * 0.12) + N.dark * 0.25;
         scene.userData.exposure = L.exp * (1 + N.dark * 0.35);
         // Haze: the horizon's colour; thicker in rain.
         fogBase.copy(look.hor).lerp(look.zen, 0.25);
@@ -1226,8 +1253,55 @@
           l.position.set(k < 2 ? -2.5 : 2.5, H - 1.4, clamp(Math.round(you.z / 7) * 7 + (k % 2 ? 4 : -3), 2, LEN - 2));
         });
         poolMat.opacity = 0.08 + 0.32 * lampK;
+        // Rain, debris in a gale, splashes, lightning.
+        const windV = WX.U.windDir.value;
+        const push = N.wind * 6 + WX.U.gust.value * 4 * N.wind;
+        rain.u.cam.value.copy(camera.position);
+        rain.u.wind.value.set(windV.x * push, windV.y * push);
+        rain.u.amount.value = N.rain * 0.75;
+        rain.u.col.value.copy(look.hor).lerp(look.zen, 0.3).multiplyScalar(1.1).addScalar(0.1 + night * 0.03);
+        rain.mesh.visible = N.rain > 0.01;
+        debris.u.cam.value.copy(camera.position);
+        debris.u.wind.value.set(windV.x * push, windV.y * push);
+        debris.u.amount.value = smooth(N.wind, 0.55, 1) * 0.9;
+        debris.u.light.value.copy(hemi.color).multiplyScalar(hemi.intensity * 1.6).add(sun.color.clone().multiplyScalar(sun.intensity * 0.25)).addScalar(WX.U.flash.value * 1.5);
+        debris.mesh.visible = N.wind > 0.55;
+        const cp = camera.position;
+        let shown = 0;
+        for (let i = 0; i < SPL; i++) {
+          const sp = spl[i];
+          sp.age += dt;
+          if (sp.age > sp.life) {
+            sp.age = 0;
+            sp.y = -999;
+            if (Math.random() < N.rain) {
+              const a = Math.random() * Math.PI * 2;
+              const rr = Math.sqrt(Math.random()) * 13;
+              const x = cp.x + Math.cos(a) * rr;
+              const z = cp.z + Math.sin(a) * rr;
+              const y = floor(x, z);
+              if (!roofed(x, y + 0.5, z)) { sp.x = x; sp.y = y + 0.03; sp.z = z; }
+            }
+          }
+          const k = sp.age / sp.life;
+          sv.set(sp.x, sp.y, sp.z);
+          const sc = 0.02 + k * 0.12;
+          ss.set(sc, 1, sc);
+          sm4.compose(sv, sq, sp.y < -900 ? ss.set(0, 0, 0) : ss);
+          splashes.setMatrixAt(i, sm4);
+          splashes.setColorAt(i, tmpC.setScalar((1 - k) * (1 - k)));
+          if (sp.y > -900) shown++;
+        }
+        splashes.instanceMatrix.needsUpdate = true;
+        splashes.instanceColor.needsUpdate = true;
+        splashes.visible = shown > 0;
+        splashMat.color.copy(look.hor).multiplyScalar(0.55).addScalar(0.05);
+        const flash = lightning.update(t, N.storm);
+        hemi.intensity += flash * 1.6;
         // Wet stone and timber shine in the rain.
         const wet = clamp(N.rain, 0, 1);
+        landMat.color.setScalar(1 - wet * 0.28);
+        M.water.roughness = 0.06 + wet * 0.3;
         WX.U.wet.value = wet;
         for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
         M.glass.opacity = 0.16 + night * 0.08;
@@ -1262,6 +1336,7 @@
         barriers,
         floor,
         outdoors: api_outdoors,
+        lightning,
         update,
       };
     },
@@ -1274,8 +1349,53 @@
       const windB = A.filter("highpass", 60, 0.5);
       const windG = A.gain(0);
       A.hiss().connect(windB).connect(windF).connect(windG).connect(A.bus);
+      // Rain: a bright hiss outside; inside, a low drumming on the roof.
+      const rainHi = A.filter("bandpass", 3200, 0.45);
+      const rainHiG = A.gain(0);
+      A.hiss().connect(rainHi).connect(rainHiG).connect(A.bus);
+      const rainLo = A.filter("lowpass", 650, 0.7);
+      const rainLoG = A.gain(0);
+      A.hiss().connect(rainLo).connect(rainLoG).connect(A.bus);
       let outK = 0;
+      // Thunder: a crack if it's close, then a long rolling rumble, timed
+      // by the distance (sound takes ~3 s a kilometre).
+      function thunder(dist, k) {
+        const ctx = A.ctx;
+        const t0 = ctx.currentTime + dist / 343;
+        const vol = Math.min(1.3, 520 / dist + 0.18) * (0.6 + 0.4 * k);
+        const make = (type, f) => {
+          const src = ctx.createBufferSource();
+          src.buffer = audio.noise;
+          src.loop = true;
+          const flt = ctx.createBiquadFilter();
+          flt.type = type;
+          flt.frequency.value = f;
+          const g = ctx.createGain();
+          g.gain.value = 0;
+          src.connect(flt).connect(g).connect(A.bus);
+          return { src, flt, g };
+        };
+        const rumble = make("lowpass", dist < 900 ? 700 : 260);
+        const sub = make("lowpass", 70);
+        const g = rumble.g.gain;
+        g.setValueAtTime(0, t0);
+        if (dist < 900) { g.linearRampToValueAtTime(vol, t0 + 0.025); g.exponentialRampToValueAtTime(vol * 0.3, t0 + 0.45); }
+        else g.linearRampToValueAtTime(vol * 0.55, t0 + 0.5);
+        let tt = t0 + 0.5;
+        for (let i = 0; i < 5; i++) {
+          g.linearRampToValueAtTime(vol * (0.2 + Math.random() * 0.4) * Math.exp(-i * 0.3), tt + 0.25 + Math.random() * 0.5);
+          tt += 0.5 + Math.random() * 0.9;
+        }
+        g.exponentialRampToValueAtTime(0.0008, tt + 2.5);
+        rumble.flt.frequency.setValueAtTime(rumble.flt.frequency.value, t0);
+        rumble.flt.frequency.exponentialRampToValueAtTime(120, tt + 2);
+        sub.g.gain.setValueAtTime(0, t0);
+        sub.g.gain.linearRampToValueAtTime(vol * 1.6, t0 + 0.3);
+        sub.g.gain.exponentialRampToValueAtTime(0.0008, tt + 2.5);
+        for (const n of [rumble, sub]) { n.src.start(t0, Math.random() * 1.5); n.src.stop(tt + 3); }
+      }
       return {
+        thunder,
         update(t, dt) {
           const out = api?.outdoors?.() ? 1 : 0;
           outK += (out - outK) * Math.min(1, dt * 2);
@@ -1285,6 +1405,9 @@
           windG.gain.setTargetAtTime((0.025 + w * 0.22 + g * 0.16) * (0.2 + outK * 0.8), now, 0.3);
           windF.frequency.setTargetAtTime((260 + w * 700 + g * 700) * (0.5 + outK * 0.5), now, 0.3);
           toneG.gain.setTargetAtTime(0.04 * (1 - outK * 0.7), now, 0.3);
+          const rn = Math.min(1.3, WX.now.rain);
+          rainHiG.gain.setTargetAtTime(rn * 0.1 * (0.12 + outK * 0.88), now, 0.4);
+          rainLoG.gain.setTargetAtTime(rn * 0.13 * (0.45 + (1 - outK) * 0.55), now, 0.4);
         },
       };
     },

@@ -3620,6 +3620,33 @@
       // Everything static that shares a material, drawn as one.
       mergeStatic(R.root);
 
+      // ---------- Weather ----------
+      // Under these roofs it stays dry (the same test in the shaders).
+      const ROOFS = `
+        if (p.x > -7.4 && p.x < 7.4 && p.z > -2.6 && p.z < 55.4 && p.y < 9.7) return true;
+        if (abs(p.x) < 13.1 && p.z > 8.9 && p.z < 51.1 && p.y < 4.95) return true;`;
+      const roofed = (x, y, z) => (x > -7.4 && x < 7.4 && z > -2.6 && z < 55.4 && y < 9.7) || (Math.abs(x) < 13.1 && z > 8.9 && z < 51.1 && y < 4.95);
+      const rain = WX.makeRain({ count: Math.round(36000 * Math.max(0.4, Q.density)), roofs: ROOFS });
+      scene.add(rain.mesh);
+      const debris = WX.makeDebris({ roofs: ROOFS });
+      scene.add(debris.mesh);
+      // Splashes: little rings where drops land near you.
+      const SPL = 320;
+      const splashGeo = new THREE.RingGeometry(0.78, 1, 16);
+      splashGeo.rotateX(-Math.PI / 2);
+      const splashMat = new THREE.MeshBasicMaterial({ color: 0x9aa6b2, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      splashMat.userData.noClip = true;
+      const splashes = new THREE.InstancedMesh(splashGeo, splashMat, SPL);
+      splashes.setColorAt(0, new THREE.Color());
+      splashes.frustumCulled = false;
+      scene.add(splashes);
+      const spl = Array.from({ length: SPL }, () => ({ x: 0, y: -999, z: 0, age: Math.random(), life: 0.22 + Math.random() * 0.2 }));
+      const sm4 = new THREE.Matrix4();
+      const sq = new THREE.Quaternion();
+      const sv = new THREE.Vector3();
+      const ss = new THREE.Vector3();
+      const lightning = WX.makeLightning(scene, (x, z) => TER.height(x, z), () => camera.position, (dist, k) => regions.lobby.audio?.api?.thunder?.(dist, k));
+
       // ---------- Where you can stand ----------
       const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
       const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
@@ -3707,7 +3734,7 @@
         hemi.color.copy(L.hemiS);
         weatherGrey(hemi.color, N.cover * 0.8, N.dark * 0.5);
         hemi.groundColor.copy(L.hemiG);
-        hemi.intensity = L.hemiI * (1 - N.dark * 0.3);
+        hemi.intensity = L.hemiI * (1 - N.dark * 0.12) + N.dark * 0.25;
         scene.userData.exposure = L.exp * (1 + N.dark * 0.35);
         // Haze: the horizon's colour; thicker in rain.
         fogBase.copy(look.hor).lerp(look.zen, 0.25);
@@ -3726,8 +3753,55 @@
           l.position.set(k < 2 ? -2.5 : 2.5, H - 1.4, clamp(Math.round(you.z / 7) * 7 + (k % 2 ? 4 : -3), 2, LEN - 2));
         });
         poolMat.opacity = 0.08 + 0.32 * lampK;
+        // Rain, debris in a gale, splashes, lightning.
+        const windV = WX.U.windDir.value;
+        const push = N.wind * 6 + WX.U.gust.value * 4 * N.wind;
+        rain.u.cam.value.copy(camera.position);
+        rain.u.wind.value.set(windV.x * push, windV.y * push);
+        rain.u.amount.value = N.rain * 0.75;
+        rain.u.col.value.copy(look.hor).lerp(look.zen, 0.3).multiplyScalar(1.1).addScalar(0.1 + night * 0.03);
+        rain.mesh.visible = N.rain > 0.01;
+        debris.u.cam.value.copy(camera.position);
+        debris.u.wind.value.set(windV.x * push, windV.y * push);
+        debris.u.amount.value = smooth(N.wind, 0.55, 1) * 0.9;
+        debris.u.light.value.copy(hemi.color).multiplyScalar(hemi.intensity * 1.6).add(sun.color.clone().multiplyScalar(sun.intensity * 0.25)).addScalar(WX.U.flash.value * 1.5);
+        debris.mesh.visible = N.wind > 0.55;
+        const cp = camera.position;
+        let shown = 0;
+        for (let i = 0; i < SPL; i++) {
+          const sp = spl[i];
+          sp.age += dt;
+          if (sp.age > sp.life) {
+            sp.age = 0;
+            sp.y = -999;
+            if (Math.random() < N.rain) {
+              const a = Math.random() * Math.PI * 2;
+              const rr = Math.sqrt(Math.random()) * 13;
+              const x = cp.x + Math.cos(a) * rr;
+              const z = cp.z + Math.sin(a) * rr;
+              const y = floor(x, z);
+              if (!roofed(x, y + 0.5, z)) { sp.x = x; sp.y = y + 0.03; sp.z = z; }
+            }
+          }
+          const k = sp.age / sp.life;
+          sv.set(sp.x, sp.y, sp.z);
+          const sc = 0.02 + k * 0.12;
+          ss.set(sc, 1, sc);
+          sm4.compose(sv, sq, sp.y < -900 ? ss.set(0, 0, 0) : ss);
+          splashes.setMatrixAt(i, sm4);
+          splashes.setColorAt(i, tmpC.setScalar((1 - k) * (1 - k)));
+          if (sp.y > -900) shown++;
+        }
+        splashes.instanceMatrix.needsUpdate = true;
+        splashes.instanceColor.needsUpdate = true;
+        splashes.visible = shown > 0;
+        splashMat.color.copy(look.hor).multiplyScalar(0.55).addScalar(0.05);
+        const flash = lightning.update(t, N.storm);
+        hemi.intensity += flash * 1.6;
         // Wet stone and timber shine in the rain.
         const wet = clamp(N.rain, 0, 1);
+        landMat.color.setScalar(1 - wet * 0.28);
+        M.water.roughness = 0.06 + wet * 0.3;
         WX.U.wet.value = wet;
         for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
         M.glass.opacity = 0.16 + night * 0.08;
@@ -3762,6 +3836,7 @@
         barriers,
         floor,
         outdoors: api_outdoors,
+        lightning,
         update,
       };
     },
@@ -3774,8 +3849,53 @@
       const windB = A.filter("highpass", 60, 0.5);
       const windG = A.gain(0);
       A.hiss().connect(windB).connect(windF).connect(windG).connect(A.bus);
+      // Rain: a bright hiss outside; inside, a low drumming on the roof.
+      const rainHi = A.filter("bandpass", 3200, 0.45);
+      const rainHiG = A.gain(0);
+      A.hiss().connect(rainHi).connect(rainHiG).connect(A.bus);
+      const rainLo = A.filter("lowpass", 650, 0.7);
+      const rainLoG = A.gain(0);
+      A.hiss().connect(rainLo).connect(rainLoG).connect(A.bus);
       let outK = 0;
+      // Thunder: a crack if it's close, then a long rolling rumble, timed
+      // by the distance (sound takes ~3 s a kilometre).
+      function thunder(dist, k) {
+        const ctx = A.ctx;
+        const t0 = ctx.currentTime + dist / 343;
+        const vol = Math.min(1.3, 520 / dist + 0.18) * (0.6 + 0.4 * k);
+        const make = (type, f) => {
+          const src = ctx.createBufferSource();
+          src.buffer = audio.noise;
+          src.loop = true;
+          const flt = ctx.createBiquadFilter();
+          flt.type = type;
+          flt.frequency.value = f;
+          const g = ctx.createGain();
+          g.gain.value = 0;
+          src.connect(flt).connect(g).connect(A.bus);
+          return { src, flt, g };
+        };
+        const rumble = make("lowpass", dist < 900 ? 700 : 260);
+        const sub = make("lowpass", 70);
+        const g = rumble.g.gain;
+        g.setValueAtTime(0, t0);
+        if (dist < 900) { g.linearRampToValueAtTime(vol, t0 + 0.025); g.exponentialRampToValueAtTime(vol * 0.3, t0 + 0.45); }
+        else g.linearRampToValueAtTime(vol * 0.55, t0 + 0.5);
+        let tt = t0 + 0.5;
+        for (let i = 0; i < 5; i++) {
+          g.linearRampToValueAtTime(vol * (0.2 + Math.random() * 0.4) * Math.exp(-i * 0.3), tt + 0.25 + Math.random() * 0.5);
+          tt += 0.5 + Math.random() * 0.9;
+        }
+        g.exponentialRampToValueAtTime(0.0008, tt + 2.5);
+        rumble.flt.frequency.setValueAtTime(rumble.flt.frequency.value, t0);
+        rumble.flt.frequency.exponentialRampToValueAtTime(120, tt + 2);
+        sub.g.gain.setValueAtTime(0, t0);
+        sub.g.gain.linearRampToValueAtTime(vol * 1.6, t0 + 0.3);
+        sub.g.gain.exponentialRampToValueAtTime(0.0008, tt + 2.5);
+        for (const n of [rumble, sub]) { n.src.start(t0, Math.random() * 1.5); n.src.stop(tt + 3); }
+      }
       return {
+        thunder,
         update(t, dt) {
           const out = api?.outdoors?.() ? 1 : 0;
           outK += (out - outK) * Math.min(1, dt * 2);
@@ -3785,6 +3905,9 @@
           windG.gain.setTargetAtTime((0.025 + w * 0.22 + g * 0.16) * (0.2 + outK * 0.8), now, 0.3);
           windF.frequency.setTargetAtTime((260 + w * 700 + g * 700) * (0.5 + outK * 0.5), now, 0.3);
           toneG.gain.setTargetAtTime(0.04 * (1 - outK * 0.7), now, 0.3);
+          const rn = Math.min(1.3, WX.now.rain);
+          rainHiG.gain.setTargetAtTime(rn * 0.1 * (0.12 + outK * 0.88), now, 0.4);
+          rainLoG.gain.setTargetAtTime(rn * 0.13 * (0.45 + (1 - outK) * 0.55), now, 0.4);
         },
       };
     },
@@ -3968,7 +4091,7 @@
           float ms = max(dot(d, sunDir), 0.0);
           float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0), 3.0);
           col += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - cover * 0.7);
-          col = mix(col, gnd, smoothstep(0.0, -0.2, h));
+          col = mix(col, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
           // Sun: a glow, and the disc.
           float clear = 1.0 - cover * 0.85;
           col += sunCol * (pow(ms, 8.0) * 0.28 + pow(ms, 90.0) * 0.7) * sunVis * clear;
@@ -3986,7 +4109,7 @@
               vec3 off = vec3(hash3(c + 1.3), hash3(c + 2.7), hash3(c + 5.1)) - 0.5;
               float dd = length(fract(p) - 0.5 - off * 0.5);
               float tw = 0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0);
-              float s = step(L == 0 ? 0.993 : 0.985, r) * smoothstep(0.28, 0.0, dd) * tw;
+              float s = step(L == 0 ? 0.993 : 0.985, r) * (1.0 - smoothstep(0.0, 0.28, dd)) * tw;
               vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash3(c + 9.0));
               acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
             }
@@ -3999,7 +4122,7 @@
             // more faint stars in the band
             vec3 p3 = d * 620.0;
             float r3 = hash3(floor(p3));
-            acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * smoothstep(0.3, 0.0, length(fract(p3) - 0.5)) * 0.9;
+            acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
             col += (acc + mw * 0.22) * stars * sky * (1.0 - cover * 0.95);
           }
           if (moonVis > 0.002) {
@@ -4027,13 +4150,13 @@
             vec3 shade = mix(zen, hor, 0.5) * 0.55;
             vec3 cc = mix(lit, shade, thick * 0.85);
             cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
-            cc += vec3(0.65, 0.7, 0.95) * flash * (0.6 + thick);
+            cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
             // moonlit edges at night
             cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h);
             col = mix(col, cc, c * fade);
           }
-          col += vec3(0.5, 0.55, 0.75) * flash * 0.25;
+          col += vec3(0.5, 0.55, 0.75) * flash * 0.15;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -4076,6 +4199,242 @@
       };
       material.customProgramCacheKey = () => `sway${flutter}${stiff}`;
       return material;
+    }
+
+    // ---------- Rain ----------
+    // Streaks in a box that travels with you, each drop wrapping round it,
+    // slanted by the wind. `dry(x, y, z)` is written into the shader as
+    // the roofs: under them, no rain. `amount` 0..1.5 sets how many fall.
+    function makeRain({ count = 36000, roofs = "" } = {}) {
+      const quad = new THREE.PlaneGeometry(1, 1);
+      quad.translate(0.5, 0.5, 0);
+      const g = new THREE.InstancedBufferGeometry();
+      g.index = quad.index;
+      g.setAttribute("position", quad.attributes.position);
+      g.setAttribute("uv", quad.attributes.uv);
+      const seeds = new Float32Array(count * 4);
+      const r = rng(5);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = count;
+      const u = {
+        time: U.time,
+        flash: U.flash,
+        cam: { value: new THREE.Vector3() },
+        wind: { value: new THREE.Vector2() },
+        amount: { value: 0 },
+        col: { value: new THREE.Color(0.5, 0.55, 0.6) },
+        box: { value: new THREE.Vector3(44, 28, 44) },
+      };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform float time, amount;
+          uniform vec3 cam, box;
+          uniform vec2 wind;
+          varying float vA;
+          varying vec2 vUv;
+          bool dry(vec3 p) { ${roofs} return false; }
+          void main() {
+            vUv = uv;
+            float speed = 8.0 + seed.w * 4.0;
+            vec3 vel = vec3(wind.x, -speed, wind.y);
+            vec3 p = seed.xyz * box + vel * time;
+            vec3 rel = mod(p - cam + box * 0.5, box) - box * 0.5;
+            vec3 wp = cam + rel;
+            float on = step(fract(seed.w * 7.31 + seed.x * 3.7), amount);
+            if (dry(wp)) on = 0.0;
+            vec3 dir = normalize(vel);
+            float len = 0.3 + speed * 0.05;
+            vec3 view = normalize(wp - cameraPosition);
+            vec3 side = normalize(cross(dir, view)) * 0.011;
+            vec3 pos = wp + dir * (uv.y - 0.5) * len + side * (uv.x - 0.5) * 2.0;
+            float d = length(rel);
+            vA = on * (1.0 - smoothstep(6.0, 22.0, d)) * smoothstep(0.25, 1.0, d);
+            gl_Position = vA > 0.001 ? projectionMatrix * viewMatrix * vec4(pos, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 col;
+          uniform float flash;
+          varying float vA;
+          varying vec2 vUv;
+          void main() {
+            float a = vA * (1.0 - abs(vUv.x - 0.5) * 2.0) * smoothstep(0.0, 0.35, vUv.y) * 0.36;
+            gl_FragColor = vec4(col + vec3(0.8, 0.85, 1.0) * flash * 1.2, a);
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 5;
+      return { mesh, u };
+    }
+
+    // Leaves and twigs torn off in a gale, tumbling past on the wind.
+    function makeDebris({ count = 700, roofs = "" } = {}) {
+      const tri = new THREE.BufferGeometry();
+      tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-0.05, 0, 0, 0.05, 0, 0, 0, 0.09, 0.01]), 3));
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute("position", tri.attributes.position);
+      const seeds = new Float32Array(count * 4);
+      const r = rng(9);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = r();
+      g.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4));
+      g.instanceCount = count;
+      const u = { time: U.time, cam: { value: new THREE.Vector3() }, wind: { value: new THREE.Vector2() }, amount: { value: 0 }, light: { value: new THREE.Color() } };
+      const m = new THREE.ShaderMaterial({
+        uniforms: u,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform float time, amount;
+          uniform vec3 cam;
+          uniform vec2 wind;
+          varying vec3 vC;
+          bool dry(vec3 p) { ${roofs} return false; }
+          void main() {
+            vec3 box = vec3(60.0, 14.0, 60.0);
+            vec3 vel = vec3(wind.x * 2.2, -0.6 + sin(time * 1.3 + seed.w * 20.0) * 1.2, wind.y * 2.2);
+            vec3 p = seed.xyz * box + vel * time;
+            vec3 rel = mod(p - cam + box * 0.5, box) - box * 0.5;
+            rel.y += 2.0;
+            vec3 wp = cam + rel;
+            float a = time * (3.0 + seed.w * 6.0) + seed.x * 30.0;
+            mat3 spin = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cos(a * 0.7), sin(a * 0.7), 0.0, -sin(a * 0.7), cos(a * 0.7));
+            float on = step(seed.z, amount) * (dry(wp) ? 0.0 : 1.0) * (1.0 - smoothstep(15.0, 30.0, length(rel)));
+            vC = mix(vec3(0.32, 0.38, 0.16), vec3(0.55, 0.42, 0.2), seed.y);
+            gl_Position = on > 0.01 ? projectionMatrix * viewMatrix * vec4(wp + spin * position * (0.5 + seed.w * 0.6), 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 light;
+          varying vec3 vC;
+          void main() {
+            gl_FragColor = vec4(vC * light, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+      m.userData.noClip = true;
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      return { mesh, u };
+    }
+
+    // ---------- Lightning ----------
+    // A bolt: a jagged path from the cloud base down to the ground, with a
+    // few forks, drawn as flat ribbons turned to face you, plus a glow.
+    const boltMat = new THREE.MeshBasicMaterial({ color: 0xe8eeff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    boltMat.userData.noClip = true;
+    function boltGeometry(top, bottom, eye, r) {
+      const verts = [];
+      const ribbon = (pts, w) => {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const dir = b.clone().sub(a).normalize();
+          const view = a.clone().sub(eye).normalize();
+          const side = dir.clone().cross(view).normalize().multiplyScalar(w * (1 - (i / pts.length) * 0.5));
+          const a0 = a.clone().sub(side), a1 = a.clone().add(side), b0 = b.clone().sub(side), b1 = b.clone().add(side);
+          verts.push(...a0.toArray(), ...a1.toArray(), ...b1.toArray(), ...a0.toArray(), ...b1.toArray(), ...b0.toArray());
+        }
+      };
+      const path = (from, to, n, jag) => {
+        const pts = [from.clone()];
+        const off = new THREE.Vector3();
+        for (let i = 1; i < n; i++) {
+          const k = i / n;
+          off.x += (r() - 0.5) * jag;
+          off.z += (r() - 0.5) * jag;
+          off.multiplyScalar(0.9);
+          pts.push(from.clone().lerp(to, k + (r() - 0.5) * 0.02).add(off));
+        }
+        pts.push(to.clone());
+        return pts;
+      };
+      const main = path(top, bottom, 34, (top.y - bottom.y) * 0.09);
+      ribbon(main, 2.4);
+      const forks = 3 + Math.floor(r() * 4);
+      for (let f = 0; f < forks; f++) {
+        const i = 3 + Math.floor(r() * (main.length * 0.6));
+        const from = main[i];
+        const drop = (top.y - bottom.y) * (0.12 + r() * 0.3);
+        const to = from.clone().add(new THREE.Vector3((r() - 0.5) * drop * 1.2, -drop, (r() - 0.5) * drop * 1.2));
+        ribbon(path(from, to, 12, drop * 0.25), 1.1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      return g;
+    }
+    // Flash patterns: on/off pulses after a strike, in seconds.
+    const PULSES = [
+      [[0, 0.06, 1], [0.1, 0.16, 0.7], [0.24, 0.34, 1]],
+      [[0, 0.09, 1], [0.15, 0.2, 0.5]],
+      [[0, 0.05, 0.8], [0.09, 0.13, 1], [0.2, 0.26, 0.6], [0.34, 0.45, 0.9]],
+    ];
+    function makeLightning(scene, groundAt, eyeFn, onStrike) {
+      const r = rng(1234);
+      const bolt = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
+      bolt.frustumCulled = false;
+      bolt.visible = false;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x9fb0ff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      halo.material.userData.noClip = true;
+      halo.visible = false;
+      const light = new THREE.DirectionalLight(0xc8d4ff, 0);
+      scene.add(bolt, halo, light, light.target);
+      let next = 3;
+      let strikeAt = -1;
+      let pulses = PULSES[0];
+      let strength = 1;
+      function strike(t, near = false, toward = null) {
+        const eye = eyeFn();
+        const ang = toward ?? r() * Math.PI * 2;
+        const dist = near ? 250 + r() * 300 : 500 + r() * 2600;
+        const gx = eye.x + Math.cos(ang) * dist;
+        const gz = eye.z + Math.sin(ang) * dist;
+        const gy = groundAt(gx, gz);
+        const bottom = new THREE.Vector3(gx, gy, gz);
+        const top = new THREE.Vector3(gx + (r() - 0.5) * 300, Math.max(gy, 0) + 650 + r() * 300, gz + (r() - 0.5) * 300);
+        bolt.geometry.dispose();
+        bolt.geometry = boltGeometry(top, bottom, eye, r);
+        halo.position.copy(top).lerp(bottom, 0.35);
+        halo.scale.setScalar(900);
+        halo.lookAt(eye);
+        light.position.copy(top);
+        light.target.position.copy(eye);
+        strikeAt = t;
+        pulses = PULSES[Math.floor(r() * PULSES.length)];
+        strength = Math.min(1, 900 / dist + 0.25);
+        onStrike?.(dist, strength);
+      }
+      return {
+        strike,
+        update(t, storm) {
+          if (storm > 0.6 && t > next) {
+            strike(t, r() < 0.2);
+            next = t + 4 + r() * 11 / storm;
+          }
+          let f = 0;
+          if (strikeAt >= 0) {
+            const a = t - strikeAt;
+            for (const [p0, p1, k] of pulses) if (a >= p0 && a < p1) f = k;
+            const after = Math.max(0, a - pulses[pulses.length - 1][1]);
+            if (a > pulses[pulses.length - 1][1] + 0.6) strikeAt = -1;
+            f = Math.max(f, Math.exp(-after * 14) * 0.15 * (a > 0.05 ? 1 : 0));
+          }
+          const vis = f > 0.05;
+          bolt.visible = vis;
+          halo.visible = vis;
+          boltMat.opacity = Math.min(1, f * 1.5);
+          halo.material.opacity = f * 0.5;
+          light.intensity = f * 9 * strength;
+          U.flash.value = f * strength;
+          return f * strength;
+        },
+      };
     }
 
     // ---------- The menu's Sky section and the keys ----------
@@ -4130,7 +4489,7 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
   })();
 
   // ---------- Voices ----------

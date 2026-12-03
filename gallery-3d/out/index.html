@@ -3285,60 +3285,224 @@
           parts.push(mesh);
           return mesh;
         };
-        // Windows: a canvas of lit and dark panes, warm and cool.
-        const winTex = canvasTex(128, 256, (g, w, h) => {
-          const r = rng(901);
-          g.fillStyle = "#000";
-          g.fillRect(0, 0, w, h);
-          for (let y = 0; y < 64; y++) for (let x = 0; x < 16; x++) {
-            if (r() < 0.68) continue;
-            const warm = r() < 0.75;
-            const v = 150 + r() * 105;
-            g.fillStyle = warm ? `rgb(${v},${v * 0.82},${v * 0.55})` : `rgb(${v * 0.7},${v * 0.85},${v})`;
-            g.fillRect(x * 8 + 2, y * 4 + 1, 5, 2);
-          }
-        });
-        winTex.repeat.set(2, 5);
-        // The towers: taller toward the middle, a few spires.
+        // ---------- Streets and buildings (placeholders) ----------
+        // (Steven, 2026-12-03: "actual city building and regular street size"
+        // ... "do placeholder buildings for now, we're going to fill in the
+        // city with great detail later, I just want to get things up and see
+        // the scale".) A real street grid, laid out from the entrance: blocks
+        // 94 x 74 m between street centre lines 110 / 90 m apart; 10 m roads,
+        // 3 m sidewalks and 3 m forecourts; a 50 m avenue from the entrance to
+        // a round plaza in the middle; the odd park. Buildings are plain
+        // boxes on real lots, with 3.6 m floors and 3 m window bays drawn on
+        // them so you can read their size; lamp posts along every street.
+        const D = new THREE.Vector2(-19 - C.x, 31 - C.z).normalize(); // toward the gallery: the entrance side
+        const P = new THREE.Vector2(-D.y, D.x);
+        const PU = 110, PV = 90, AV = 25, PLAZA = 175;
+        const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
+        const isPark = (i, j) => (((i * 7 + j * 13) % 17) + 17) % 17 === 0;
+        C.D = D; C.P = P; C.PU = PU; C.PV = PV;
+        const cityU = { uNight: { value: 0 }, uD: { value: D }, uP: { value: P } };
+        C.cityU = cityU;
+        const lots = [];
         {
-          const N = Math.round(1400 * S * S * Math.max(0.35, Q.density));
-          const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-          const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.35, metalness: 0.6, emissive: 0xffffff, emissiveMap: winTex, emissiveIntensity: 0.4 }), "cityTowers", kU);
-          const towers = new THREE.InstancedMesh(geo, mat, N);
-          const m4 = new THREE.Matrix4();
           const r = rng(902);
-          let n = 0;
-          for (let i = 0; i < N * 3 && n < N; i++) {
-            const a = r() * Math.PI * 2;
-            const d = Math.sqrt(r()) * (C.R - 30 * S);
-            const x = Math.cos(a) * d;
-            const z = Math.sin(a) * d;
-            if (d > 60 * S && Math.abs(((a * 6) / Math.PI) % 1 - 0.5) > 0.46) continue; // six avenues
-            const core = 1 - d / C.R;
-            const hgt = 25 + Math.pow(r(), 2.2) * 150 + core * core * 420 * r();
-            const wd = 18 + r() * 34;
-            m4.makeScale(wd, hgt, 18 + r() * 34).setPosition(x, 0, z);
-            towers.setMatrixAt(n++, m4);
+          const n = Math.ceil(C.R / Math.min(PU, PV)) + 1;
+          for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+            let u0 = i * PU + 11, u1 = (i + 1) * PU - 11, v0 = j * PV + 11, v1 = (j + 1) * PV - 11;
+            if (j === 0) v0 = Math.max(v0, AV + 3);
+            if (j === -1) v1 = Math.min(v1, -AV - 3);
+            if (v1 - v0 < 20) continue;
+            const corners = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+            if (corners.some(([u, v]) => Math.hypot(u, v) > C.R - 90)) continue;
+            if (corners.some(([u, v]) => Math.hypot(u, v) < PLAZA + 15)) continue;
+            if (isPark(i, j)) { lots.push({ park: true, u0, u1, v0, v1 }); continue; }
+            const nu = 1 + Math.floor(r() * 3), nv = 1 + Math.floor(r() * 2);
+            for (let a = 0; a < nu; a++) for (let b2 = 0; b2 < nv; b2++) {
+              const gap = r() < 0.5 ? 0 : 2 + r() * 4;
+              const lu0 = u0 + ((u1 - u0) * a) / nu + (a ? gap / 2 : 0), lu1 = u0 + ((u1 - u0) * (a + 1)) / nu - (a < nu - 1 ? gap / 2 : 0);
+              const lv0 = v0 + ((v1 - v0) * b2) / nv + (b2 ? gap / 2 : 0), lv1 = v0 + ((v1 - v0) * (b2 + 1)) / nv - (b2 < nv - 1 ? gap / 2 : 0);
+              const cu = (lu0 + lu1) / 2, cv = (lv0 + lv1) / 2;
+              const d = Math.hypot(cu, cv);
+              let h = 3.6 * Math.round(4 + r() * 8);
+              if (d < 1150) h += 3.6 * Math.round(Math.pow(1 - d / 1150, 1.4) * (30 + 110 * Math.pow(r(), 1.3)));
+              lots.push({ u0: lu0, u1: lu1, v0: lv0, v1: lv1, h, tone: r() });
+            }
           }
-          towers.count = n;
-          add(towers, 0);
-          // Spires in the middle, lit at the tips.
+        }
+        {
+          const blds = lots.filter((l) => !l.park);
+          const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+          const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.1 }), "cityBlds", kU);
+          const prev = mat.onBeforeCompile;
+          mat.onBeforeCompile = (sh, rr) => {
+            prev(sh, rr);
+            Object.assign(sh.uniforms, cityU);
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;").replace("#include <begin_vertex>", `#include <begin_vertex>
+              vCP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+              vCN = normalize(mat3(instanceMatrix) * objectNormal);
+              vSeed = instanceMatrix[3].xz;`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+              varying vec3 vCP;
+              varying vec3 vCN;
+              varying vec2 vSeed;
+              uniform float uNight;
+              uniform vec2 uD, uP;
+              float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
+              .replace("#include <color_fragment>", `#include <color_fragment>
+              float cRoof = step(0.5, vCN.y);
+              float along = abs(dot(vCN.xz, uD)) > 0.5 ? dot(vCP.xz, uP) : dot(vCP.xz, uD);
+              float fl = vCP.y / 3.6, bay = along / 3.0;
+              float fy = fract(fl), fx = fract(bay);
+              float win = step(0.16, fx) * step(fx, 0.84) * step(0.25, fy) * step(fy, 0.85);
+              float slab = 1.0 - step(0.08, fy);
+              float shop = step(vCP.y, 4.4) * step(0.3, vCP.y) * step(0.06, fract(along / 6.0));
+              float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
+              win = mix(max(win, shop), 0.45, aa) * (1.0 - cRoof);
+              slab = mix(slab, 0.08, aa) * (1.0 - cRoof);
+              vec3 wallC = diffuseColor.rgb;
+              diffuseColor.rgb = mix(wallC, vec3(0.05, 0.065, 0.08), win);
+              diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.6, slab);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16), cRoof);
+              float cLit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), 0.22 + 0.18 * uNight);
+              vec3 cGlow = mix(vec3(1.0, 0.78, 0.5), vec3(0.75, 0.85, 1.0), step(0.75, cHash(vec3(floor(bay), floor(fl) + 7.0, vSeed.y))));
+              vec3 cEm = cGlow * (win * cLit * (0.03 + uNight * 0.38) + shop * (1.0 - aa) * (0.18 + uNight * 0.35)) * (1.0 - cRoof);`)
+              .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, win);")
+              .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
+          };
+          mat.customProgramCacheKey = () => "cityBlds2";
+          const blds3 = new THREE.InstancedMesh(geo, mat, blds.length);
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-D.y, D.x)); // local x along D, z along P
+          const col = new THREE.Color();
+          const tones = [0xb9b2a6, 0x8e959c, 0xcfc7b6, 0x6f767d, 0xa39486, 0x9aa3a8];
+          blds.forEach((l, k) => {
+            const [x, z] = toXZ((l.u0 + l.u1) / 2, (l.v0 + l.v1) / 2);
+            pos.set(x, 0, z);
+            sc.set(l.u1 - l.u0, l.h, l.v1 - l.v0);
+            m4.compose(pos, q, sc);
+            blds3.setMatrixAt(k, m4);
+            blds3.setColorAt(k, col.setHex(tones[Math.floor(l.tone * tones.length)]));
+          });
+          add(blds3, 0);
+          C.lots = blds;
+        }
+        // Lamp posts along the sidewalks, every ~30 m, both sides.
+        {
+          const lamps = [];
+          for (const l of lots) {
+            const e = 6.5; // into the sidewalk from the building line
+            const U0 = l.u0 - e + 3, U1 = l.u1 + e - 3, V0 = l.v0 - e + 3, V1 = l.v1 + e - 3;
+            for (const [a0, a1, fixed, axis] of [[U0, U1, V0, "u"], [U0, U1, V1, "u"], [V0, V1, U0, "v"], [V0, V1, U1, "v"]]) {
+              const n = Math.max(1, Math.round((a1 - a0) / 30));
+              for (let k = 0; k <= n; k++) {
+                const t = a0 + ((a1 - a0) * k) / n;
+                const [u, v] = axis === "u" ? [t, fixed] : [fixed, t];
+                if (Math.hypot(u, v) > C.R - 40) continue;
+                lamps.push(toXZ(u, v));
+              }
+            }
+          }
+          const poleG = mergeGeometries([
+            new THREE.CylinderGeometry(0.09, 0.13, 7.5, 6).translate(0, 3.75, 0),
+            new THREE.BoxGeometry(0.1, 0.1, 1.4).translate(0, 7.45, 0.6),
+          ]);
+          const headG = new THREE.BoxGeometry(0.35, 0.14, 0.6).translate(0, 7.36, 1.15);
+          const poleM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), "cityPole", kU);
+          const headM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityLampHead", kU);
+          const poles = new THREE.InstancedMesh(poleG, poleM, lamps.length);
+          const heads = new THREE.InstancedMesh(headG, headM, lamps.length);
+          const m4 = new THREE.Matrix4();
+          lamps.forEach(([x, z], k) => {
+            m4.makeRotationY(Math.atan2(-x, -z)).setPosition(x, 0, z); // arm toward the street (roughly)
+            poles.setMatrixAt(k, m4);
+            heads.setMatrixAt(k, m4);
+          });
+          add(poles, 0);
+          add(heads, 0);
+          C.lampM = headM;
+        }
+        // Trees: down the avenue's median, round the plaza, in the parks.
+        {
+          const pts = [];
+          const r = rng(905);
+          for (let u = -C.R + 120; u < C.R - 120; u += 14) if (Math.abs(u) > PLAZA + 5) { pts.push(toXZ(u, 0)); }
+          for (let a = 0; a < Math.PI * 2; a += 0.09) pts.push(toXZ(Math.cos(a) * (PLAZA - 8), Math.sin(a) * (PLAZA - 8)));
+          for (const l of lots) if (l.park) for (let k = 0; k < 26; k++) pts.push(toXZ(l.u0 + r() * (l.u1 - l.u0), l.v0 + r() * (l.v1 - l.v0)));
+          const colored = (g, hex) => { g = g.toNonIndexed(); const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
+          const treeG = mergeGeometries([
+            colored(new THREE.CylinderGeometry(0.18, 0.3, 4, 6).translate(0, 2, 0), 0x5a4330),
+            colored(new THREE.IcosahedronGeometry(2.6, 0).translate(0, 5.6, 0), 0x3f6a2e),
+            colored(new THREE.IcosahedronGeometry(1.9, 0).translate(0.9, 6.9, 0.4), 0x4b7a35),
+          ]);
+          const tm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), "cityTree", kU);
+          const trees = new THREE.InstancedMesh(treeG, tm, pts.length);
+          const m4 = new THREE.Matrix4();
+          pts.forEach(([x, z], k) => { const s2 = 0.9 + r() * 0.6; m4.makeScale(s2, s2, s2).setPosition(x, 0, z); trees.setMatrixAt(k, m4); });
+          add(trees, 0);
+        }
+        // The plaza: a few spires as a landmark in the middle.
+        {
+          const r = rng(906);
           const spireM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3a404c, roughness: 0.3, metalness: 0.8 }), "citySpire", kU);
           const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
-          for (let i = 0; i < 9; i++) {
-            const a = (i / 9) * Math.PI * 2 + r();
-            const d = i === 0 ? 0 : (25 + r() * 70) * S;
-            const h = (230 + r() * 120) * 1.7;
-            const s = add(new THREE.Mesh(new THREE.CylinderGeometry(2, 14, h, 6).translate(0, h / 2, 0), spireM), 0);
-            s.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-            const tip = add(new THREE.Mesh(new THREE.SphereGeometry(8, 8, 6), tipM), 0);
-            tip.position.set(s.position.x, h, s.position.z);
+          for (let i = 0; i < 7; i++) {
+            const a = (i / 7) * Math.PI * 2;
+            const d = i === 0 ? 0 : 70;
+            const h = i === 0 ? 700 : 380 + r() * 160;
+            const sp = add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, i === 0 ? 16 : 9, h, 6).translate(0, h / 2, 0), spireM), 0);
+            sp.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+            const tip = add(new THREE.Mesh(new THREE.SphereGeometry(5, 8, 6), tipM), 0);
+            tip.position.set(sp.position.x, h, sp.position.z);
           }
         }
         // The ground of the city, and the saucer beneath it.
         {
           const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.6, metalness: 0.4 }), "cityDeck", kU);
           add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160).translate(0, -3 * S, 0), deckM), 0);
+          // The street surface: roads with lane lines, sidewalks, the avenue
+          // with its green median, the plaza, grass in the parks.
+          const gM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.0 }), "cityGround", kU);
+          const gPrev = gM.onBeforeCompile;
+          gM.onBeforeCompile = (sh, rr) => {
+            gPrev(sh, rr);
+            Object.assign(sh.uniforms, C.cityU);
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>
+              varying vec2 vG;`).replace("#include <begin_vertex>", `#include <begin_vertex>
+              vG = position.xz;`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+              varying vec2 vG;
+              uniform vec2 uD, uP;
+              uniform float uNight;`).replace("#include <color_fragment>", `#include <color_fragment>
+              {
+                float u = dot(vG, uD), v = dot(vG, uP);
+                float su = abs(u - floor(u / ${C.PU.toFixed(1)} + 0.5) * ${C.PU.toFixed(1)});
+                float sv = abs(v - floor(v / ${C.PV.toFixed(1)} + 0.5) * ${C.PV.toFixed(1)});
+                float av = abs(v);
+                float r = length(vG);
+                vec3 asphalt = vec3(0.055, 0.058, 0.062);
+                vec3 walk = vec3(0.34, 0.33, 0.31);
+                vec3 c = vec3(0.2, 0.2, 0.21); // inside the blocks
+                float road = max(max(step(su, 5.0), step(sv, 5.0)), step(av, 22.0) * step(2.0, av));
+                float side = max(step(su, 11.0), step(sv, 11.0)) + step(av, 25.0);
+                float i = floor(u / ${C.PU.toFixed(1)}), j = floor(v / ${C.PV.toFixed(1)});
+                float park = step(abs(mod(i * 7.0 + j * 13.0, 17.0)), 0.5);
+                c = mix(c, vec3(0.09, 0.16, 0.06), park);
+                c = mix(c, walk * (0.92 + 0.08 * step(0.06, fract(u / 1.5)) * step(0.06, fract(v / 1.5))), step(0.5, side));
+                c = mix(c, asphalt, road);
+                c = mix(c, vec3(0.1, 0.17, 0.07), step(av, 2.0));
+                // dashed centre lines, a solid edge line
+                float dash = step(fract(v / 6.0), 0.5) * step(su, 0.12) + step(fract(u / 6.0), 0.5) * step(sv, 0.12) * step(25.0, av);
+                float edge = step(abs(su - 4.7), 0.08) + step(abs(sv - 4.7), 0.08);
+                c = mix(c, vec3(0.75, 0.68, 0.4), clamp(dash, 0.0, 1.0) * road);
+                c = mix(c, vec3(0.6), clamp(edge, 0.0, 1.0) * road * 0.8);
+                // the plaza: pale stone in rings
+                float pl = step(r, ${(175).toFixed(1)});
+                c = mix(c, vec3(0.45, 0.43, 0.4) * (0.9 + 0.1 * step(0.08, fract(r / 4.0))), pl);
+                diffuseColor.rgb = c;
+              }`);
+          };
+          gM.customProgramCacheKey = () => "cityGround2";
+          add(new THREE.Mesh(new THREE.CircleGeometry(C.R - 1, 256).rotateX(-Math.PI / 2).translate(0, 0.04, 0), gM), 0);
           const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.3, metalness: 0.85 }), "cityHull", kU);
           add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130 * S, 160, 1, true).translate(0, -71 * S, 0), hullM), 0);
           add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
@@ -3368,7 +3532,7 @@
         // brighter at the rim where you see through more of it.
         {
           const m = new THREE.ShaderMaterial({
-            uniforms: { uFarK: kU, uNight: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) } },
+            uniforms: { uFarK: kU, uNight: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uDoor: { value: C.D } },
             transparent: false,
             depthWrite: false,
             side: THREE.DoubleSide,
@@ -3390,6 +3554,7 @@
             fragmentShader: `
               uniform float uNight;
               uniform vec3 uSun;
+              uniform vec2 uDoor;
               varying vec3 vP;
               varying vec3 vN;
               varying vec3 vW;
@@ -3398,6 +3563,8 @@
                 return 1.0 - smoothstep(0.0, fwidth(v * n) * 1.2, 0.5 - f);
               }
               void main() {
+                // the entrance: an opening where the bridge comes in
+                if (dot(vP.xz, uDoor) > 0.0 && abs(dot(vP.xz, vec2(-uDoor.y, uDoor.x))) < 9.0 && vP.y < 42.0) discard;
                 vec3 d = normalize(vP);
                 float lat = asin(clamp(d.y, -1.0, 1.0)) / 1.5708;
                 float lon = atan(d.z, d.x) / 6.2832 + 0.5;
@@ -3432,7 +3599,8 @@
             const d = camera.position.distanceTo(root.position);
             const want = d > C.R + 2500; // close enough to fly in: drawn normally
             if (want !== far) { far = want; setMode(far); }
-            parts[0].material.emissiveIntensity = 0.3 + nightK * 2.2;
+            C.cityU.uNight.value = nightK;
+            C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
             C.bandM.color.setScalar(0.6 + nightK * 2.4);
             C.domeM.uniforms.uNight.value = nightK;
             if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
@@ -5306,36 +5474,94 @@
       const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
       // Several levels: the highest surface under you that you can step
       // onto from where you are (y), else the ground.
-      // ---------- The sky city's landing pad ----------
-      // On the city's near side, toward the lookout: a square deck standing
-      // off the rim, a lit circle to aim for, a walkway to the dome's edge.
+      // ---------- The sky city: landing pad, bridge in, walking ----------
+      // The pad stands off the rim on the gallery side, above the rings; a
+      // bridge runs from it through an opening in the dome, and a ramp takes
+      // you down the avenue to street level. Inside, the city's ground is a
+      // floor, every building a block you bump into, and a wall round the
+      // dome's edge so you can't step off into the sky.
       const PAD = (() => {
         const C = skyCity.C;
-        const dx = -19 - C.x, dz = 31 - C.z;
-        const l = Math.hypot(dx, dz);
-        const x = C.x + (dx / l) * (C.R + 118), z = C.z + (dz / l) * (C.R + 118), y = C.y + 6, half = 17;
+        const D = C.D, Pv = C.P;
+        const UV = (x, z) => [(x - C.x) * D.x + (z - C.z) * D.y, (x - C.x) * Pv.x + (z - C.z) * Pv.y];
+        const XZ = (u, v) => [C.x + D.x * u + Pv.x * v, C.z + D.y * u + Pv.y * v];
+        const Y = C.y + 28; // above the rings
+        const half = 17, padU = C.R + 118, BW = 6, rampU0 = C.R - 310, rampU1 = C.R - 30;
+        const [x, z] = XZ(padU, 0);
+        const rot = Math.atan2(-D.y, D.x);
         const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
         const glowM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
-        const add = (m) => { m.frustumCulled = false; m.userData.keep = true; R.add(m); return m; };
-        add(new THREE.Mesh(new THREE.BoxGeometry(half * 2, 1.2, half * 2), padM)).position.set(x, y - 0.6, z);
-        const ring = add(new THREE.Mesh(new THREE.RingGeometry(6.2, 6.6, 64).rotateX(-Math.PI / 2), glowM));
-        ring.position.set(x, y + 0.02, z);
-        const cross = add(new THREE.Mesh(new THREE.RingGeometry(0.0, 0.5, 16).rotateX(-Math.PI / 2), glowM));
-        cross.position.set(x, y + 0.02, z);
-        // Edge lights and a low rail all round.
-        for (let i = 0; i < 4; i++) {
-          const a = (i * Math.PI) / 2;
-          const ex = Math.round(Math.cos(a)), ez = Math.round(Math.sin(a));
-          const rail = add(new THREE.Mesh(new THREE.BoxGeometry(ez ? half * 2 : 0.08, 0.08, ex ? half * 2 : 0.08), padM));
-          rail.position.set(x + ex * half, y + 1.05, z + ez * half);
-          for (let k = -4; k <= 4; k++) {
-            const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), glowM));
-            lamp.position.set(x + ex * (half - 0.2) + (ez ? 0 : 0) + Math.abs(ez) * k * 4 * 0 + (ex ? 0 : k * 4), y + 0.1, z + ez * (half - 0.2) + (ez ? 0 : k * 4));
-          }
-          walls.push(ez ? [x - half, z + ez * half, x + half, z + ez * half, y - 2, y + 6] : [x + ex * half, z - half, x + ex * half, z + half, y - 2, y + 6]);
+        const add = (m) => { m.frustumCulled = false; m.userData.keep = true; m.rotation.y = rot; R.add(m); return m; };
+        const box = (u0, u1, v0, v1, y0, y1, m) => {
+          const [cx, cz] = XZ((u0 + u1) / 2, (v0 + v1) / 2);
+          const o = add(new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, y1 - y0, v1 - v0), m));
+          o.position.set(cx, (y0 + y1) / 2, cz);
+          return o;
+        };
+        box(padU - half, padU + half, -half, half, Y - 1.2, Y, padM);
+        add(new THREE.Mesh(new THREE.RingGeometry(6.2, 6.6, 64).rotateX(-Math.PI / 2), glowM)).position.set(x, Y + 0.02, z);
+        // The bridge in, and the ramp down to the street.
+        box(rampU1, padU - half, -BW, BW, Y - 0.8, Y, padM);
+        {
+          const len = rampU1 - rampU0, drop = Y - C.y;
+          const o = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len, drop), 0.8, BW * 2), padM));
+          const [cx, cz] = XZ((rampU0 + rampU1) / 2, 0);
+          o.position.set(cx, C.y + drop / 2 - 0.4, cz);
+          o.rotation.set(0, rot, Math.atan2(drop, len));
         }
-        SURF.push((px, pz) => (Math.abs(px - x) < half && Math.abs(pz - z) < half ? y : null));
-        return { x, y, z, half };
+        // Rails, lit along their foot.
+        for (const sgn of [-1, 1]) {
+          box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.9, Y + 1.0, padM);
+          box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.02, Y + 0.08, glowM);
+        }
+        for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.3, k * 4], [-half + 0.3, k * 4], [k * 4, half - 0.3], [k * 4, -half + 0.3]]) {
+          const [lx, lz] = XZ(padU + du, dv);
+          const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), glowM));
+          lamp.position.set(lx, Y + 0.1, lz);
+        }
+        // A frame round the opening in the dome.
+        for (const sgn of [-1, 1]) box(C.R - 6, C.R, sgn * 9 - 0.6, sgn * 9 + 0.6, C.y, C.y + 42, padM);
+        box(C.R - 6, C.R, -9.6, 9.6, C.y + 41, C.y + 43, padM);
+        // Floors.
+        SURF.push((px, pz) => {
+          const [u, v] = UV(px, pz);
+          if (Math.abs(u - padU) < half && Math.abs(v) < half) return Y;
+          if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
+          if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
+          if (u * u + v * v < (C.R - 4) * (C.R - 4)) return C.y;
+          return null;
+        });
+        // Walls: the pad's and bridge's edges, the ramp's sides, the dome's
+        // edge (bar the way in), every building.
+        const W = (u0, v0, u1, v1, y0, y1) => { const [ax, az] = XZ(u0, v0), [bx, bz] = XZ(u1, v1); walls.push([ax, az, bx, bz, y0, y1]); };
+        W(padU - half, -half, padU + half, -half, Y - 2, Y + 4);
+        W(padU - half, half, padU + half, half, Y - 2, Y + 4);
+        W(padU + half, -half, padU + half, half, Y - 2, Y + 4);
+        W(padU - half, -half, padU - half, -BW, Y - 2, Y + 4);
+        W(padU - half, BW, padU - half, half, Y - 2, Y + 4);
+        for (const sgn of [-1, 1]) W(rampU0, sgn * BW, padU - half, sgn * BW, C.y + 1.5, Y + 4);
+        for (let k = 0; k < 96; k++) {
+          const a0 = (k / 96) * Math.PI * 2, a1 = ((k + 1) / 96) * Math.PI * 2;
+          const rr = C.R - 6;
+          if (Math.cos((a0 + a1) / 2) > 0.995) continue; // the entrance (closed again below, bar the bridge)
+          W(Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, C.y - 2, C.y + 40);
+        }
+        {
+          const rr = C.R - 6, a1 = (2 * Math.PI) / 96;
+          W(Math.cos(a1) * rr, Math.sin(a1) * rr, rr, BW + 0.5, C.y - 2, C.y + 40);
+          W(Math.cos(-a1) * rr, Math.sin(-a1) * rr, rr, -BW - 0.5, C.y - 2, C.y + 40);
+        }
+        for (const l of C.lots) {
+          W(l.u0, l.v0, l.u1, l.v0, C.y - 2, C.y + l.h);
+          W(l.u1, l.v0, l.u1, l.v1, C.y - 2, C.y + l.h);
+          W(l.u1, l.v1, l.u0, l.v1, C.y - 2, C.y + l.h);
+          W(l.u0, l.v1, l.u0, l.v0, C.y - 2, C.y + l.h);
+        }
+        // Where to start (Steven: "start me over there so I can see it"):
+        // on the avenue just past the foot of the ramp, looking in.
+        const [sx, sz] = XZ(rampU0 - 40, 14);
+        const start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
+        return { x, y: Y, z, half, start };
       })();
 
       // ---------- The lander ----------
@@ -5958,6 +6184,7 @@
         fire: FIRE,
         lander, // (tests)
         pad: PAD,
+        cityStart: PAD.start,
         update,
         // The lander takes the controls while you're in it (10-core.js).
         action: { label: "Climb in", run: () => lander.board() },
@@ -20903,11 +21130,11 @@
   } else {
     // On its own, the lobby's window shows a sketch of the site instead.
     siteSketch().then((snap) => SITE.paint(snap));
-    // You start on the forecourt in front of the lander (Steven, 2026-12-03:
-    // "spawn me outside the lander"; before that the lookout, outside by the
-    // truck, the lobby, and the lighthouse).
+    // You start in the sky city, on its avenue, looking in (Steven,
+    // 2026-12-03: "start me over there so I can see it"; before that by the
+    // lander, the lookout, outside by the truck, the lobby, the lighthouse).
     const lob = regions.lobby;
-    const sp = lob.def.spots.lander;
+    const sp = lob.api.cityStart ?? lob.def.spots.lander;
     const w = lob.toWorld(sp.x, sp.z);
     me.x = w.x;
     me.z = w.z;

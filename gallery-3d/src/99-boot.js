@@ -21,11 +21,11 @@
   } else {
     // On its own, the lobby's window shows a sketch of the site instead.
     siteSketch().then((snap) => SITE.paint(snap));
-    // You start on the forecourt in front of the lander (Steven, 2026-12-03:
-    // "spawn me outside the lander"; before that the lookout, outside by the
-    // truck, the lobby, and the lighthouse).
+    // You start in the sky city, on its avenue, looking in (Steven,
+    // 2026-12-03: "start me over there so I can see it"; before that by the
+    // lander, the lookout, outside by the truck, the lobby, the lighthouse).
     const lob = regions.lobby;
-    const sp = lob.def.spots.lander;
+    const sp = lob.api.cityStart ?? lob.def.spots.lander;
     const w = lob.toWorld(sp.x, sp.z);
     me.x = w.x;
     me.z = w.z;

@@ -479,15 +479,23 @@
               vec3 toEye = normalize(cameraPosition - wp);
               float fres = 1.0 - abs(dot(nrm, toEye));
               vJ = vec2(fres, rim);
-              // eight soft ribs, like the canals inside a moon jelly
-              vRib = pow(abs(cos(atan(position.z, position.x) * 4.0 + s.y * 3.0)), 10.0) * (1.0 - rim * 0.6);
-              vA = 0.55;`, `
+              // (2026-12-03, Steven: "way fainter, thin spindly lines if
+              // anything".) Now ghosts: almost no fill, just hairline ribs
+              // (eight canals, like a moon jelly's) and a hairline rim,
+              // drawn a pixel or so wide at any distance.
+              vLP = vec4(position, s.y * 3.0);
+              vA = 0.4;`, `
               float fres = vJ.x;
-              float edge = smoothstep(0.86, 1.0, vJ.y);
-              float a = (pow(fres, 3.5) * 0.8 + 0.03 + vRib * 0.16 + edge * 0.55) * vA;
-              gl_FragColor = vec4(vC * a + vec3(a * a * 0.3), 1.0);`);
-        m.vertexShader = m.vertexShader.replace("varying float vA;", "varying float vA;\n            varying vec2 vJ;\n            varying float vRib;");
-        m.fragmentShader = m.fragmentShader.replace("varying float vA;", "varying float vA;\n            varying float vRib;");
+              float ang = atan(vLP.z, vLP.x) * 4.0 + vLP.w;
+              float rl = abs(sin(ang));
+              float rib = 1.0 - smoothstep(0.0, fwidth(rl) * 1.4, rl);
+              rib *= smoothstep(-0.19, 0.1, vLP.y) * (1.0 - smoothstep(0.85, 1.0, vLP.y));
+              float dr = vLP.y + 0.1874;
+              float rimL = 1.0 - smoothstep(0.0, fwidth(dr) * 1.6, dr);
+              float a = (pow(fres, 6.0) * 0.1 + 0.012 + rib * 0.35 + rimL * 0.6) * vA;
+              gl_FragColor = vec4(vC * a, 1.0);`);
+        m.vertexShader = m.vertexShader.replace("varying float vA;", "varying float vA;\n            varying vec2 vJ;\n            varying vec4 vLP;");
+        m.fragmentShader = m.fragmentShader.replace("varying float vA;", "varying float vA;\n            varying vec4 vLP;");
         const mesh = new THREE.Mesh(g, m);
         mesh.frustumCulled = false;
         mesh.renderOrder = 7;
@@ -515,7 +523,7 @@
         const m = jellyMat(`
               float v = -position.y; // 0 at the bell, 1 at the tip
               float ang = jWhich * 6.2832 + s.z * 3.0;
-              float len = size * (2.2 + fract(jWhich * 7.3 + s.x) * 2.2);
+              float len = size * (3.2 + fract(jWhich * 7.3 + s.x) * 3.5);
               vec3 root = c + vec3(cos(ang), 0.0, sin(ang)) * size * (0.55 - 0.1 * squeeze) + vec3(0.0, size * 0.05, 0.0);
               float ph = t * 1.3 + jWhich * 9.0 + s.y * 20.0;
               vec3 sway = vec3(sin(ph + v * 4.5), 0.0, cos(ph * 0.85 + v * 3.8)) * v * v * size * 0.45
@@ -523,10 +531,13 @@
               vec3 wp = root + vec3(0.0, -v * len, 0.0) + sway;
               // face the strip toward the eye
               vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(cameraPosition - wp)));
-              wp += side * position.x * (1.0 - v * 0.8) * size * 0.6;
-              vJ = vec2(v, 0.0);
-              vA = 0.5;`, `
-              float a = (1.0 - vJ.x) * (1.0 - vJ.x) * vA;
+              wp += side * position.x * (1.0 - v * 0.6) * size * 0.22;
+              vJ = vec2(v, ph);
+              vA = 0.32;`, `
+              // Faint hairs, with now and then a bead of light running
+              // down each one.
+              float bead = smoothstep(0.92, 1.0, sin(vJ.x * 9.0 - vJ.y * 1.6));
+              float a = (1.0 - vJ.x) * (0.35 + bead * 1.4) * vA;
               gl_FragColor = vec4(vC * a, 1.0);`);
         m.vertexShader = m.vertexShader
           .replace("varying float vA;", "varying float vA;\n            varying vec2 vJ;\n            attribute float jWhich;");

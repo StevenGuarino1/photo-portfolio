@@ -100,6 +100,11 @@
       dark: { value: 0 },
       cloudOff: { value: new THREE.Vector2() },
       hue: { value: 0 },
+      scatter: { value: 1 },
+      scatterGain: { value: 0.12 },
+      sRay: { value: 3 },
+      sTurb: { value: 2 },
+      sPow: { value: 1 },
       time: U.time,
       flash: U.flash,
     };
@@ -117,7 +122,7 @@
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
-        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, dark, time, flash, hue;
+        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
@@ -153,6 +158,34 @@
           }
           return acc * smoothstep(0.02, 0.2, d.y);
         }
+        // Daylight from the Preetham sky model, as in three.js's Sky add-on
+        // (examples/jsm/objects/Sky.js, MIT): real scattering, so the blue
+        // deepens overhead, whitens to the horizon and burns orange round a
+        // low sun. Worked out per pixel here (the add-on splits it between
+        // vertex and fragment) so it can sit under our clouds, stars,
+        // aurora and rainbow. (2026-12-03, Steven: "option 1".)
+        vec3 preetham(vec3 dir, vec3 sd) {
+          const vec3 totalRayleigh = vec3(5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5);
+          const vec3 MieConst = vec3(1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14);
+          float RAYLEIGH = sRay;
+          float TURB = sTurb;
+          const float MIE = 0.005;
+          const float G = 0.8;
+          float sunE = 1000.0 * max(0.0, 1.0 - exp(-((1.6110731556870734 - acos(clamp(sd.y, -1.0, 1.0))) / 1.5)));
+          vec3 betaR = totalRayleigh * RAYLEIGH;
+          vec3 betaM = 0.434 * (0.2 * TURB) * 1E-17 * MieConst * MIE;
+          float za = acos(max(0.0, dir.y));
+          float inv = 1.0 / (cos(za) + 0.15 * pow(93.885 - degrees(za), -1.253));
+          vec3 Fex = exp(-(betaR * 8.4E3 * inv + betaM * 1.25E3 * inv));
+          float cosT = dot(dir, sd);
+          float rPhase = 0.05968310365946075 * (1.0 + pow(cosT * 0.5 + 0.5, 2.0));
+          float mPhase = 0.07957747154594767 * ((1.0 - G * G) / pow(1.0 - 2.0 * G * cosT + G * G, 1.5));
+          vec3 bt = (betaR * rPhase + betaM * mPhase) / (betaR + betaM);
+          vec3 Lin = pow(sunE * bt * (1.0 - Fex), vec3(1.5));
+          Lin *= mix(vec3(1.0), pow(sunE * bt * Fex, vec3(0.5)), clamp(pow(1.0 - sd.y, 5.0), 0.0, 1.0));
+          vec3 tex = (Lin + vec3(0.1) * Fex) * 0.04 + vec3(0.0, 0.0003, 0.00075);
+          return pow(tex, vec3(sPow));
+        }
         void main() {
           vec3 d = normalize(vDir);
           float h = d.y;
@@ -162,6 +195,13 @@
           float ms = max(dot(d, sunDir), 0.0);
           float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0), 3.0);
           col += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - cover * 0.7);
+          // By day the scattering model takes over from the hand-made
+          // gradient (it fades as cloud thickens and through twilight).
+          if (scatter > 0.001 && sunDir.y > -0.15) {
+            vec3 ps = preetham(vec3(d.x, max(d.y, 0.0), d.z), sunDir) * scatterGain;
+            float k = scatter * smoothstep(-0.15, 0.03, sunDir.y) * (1.0 - cover * 0.75) * (1.0 - dark);
+            col = mix(col, ps, k);
+          }
           col = mix(col, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
           // Sun: a glow, and the disc.
           float clear = 1.0 - cover * 0.85;
@@ -172,23 +212,10 @@
           float sky = smoothstep(-0.02, 0.12, h);
           if (stars > 0.002) {
             vec3 acc = vec3(0.0);
-            // The night is a bit of a trip: the whole sky turns slowly, and
-            // three whirlpools twist the stars back and forth round them,
-            // with faint spiral glows, like a painting of a starry night.
+            // The whole sky turns slowly. (The three whirlpools that twisted
+            // the stars and Milky Way are gone: Steven, 2026-12-03, "remove
+            // the swirl on the milky way".)
             vec3 sd = rotAxis(d, normalize(vec3(0.0, 0.8, 0.6)), time * 0.004);
-            vec3 swirlGlow = vec3(0.0);
-            for (int k = 0; k < 3; k++) {
-              vec3 cdir = normalize(k == 0 ? vec3(-0.75, 0.45, 0.2) : k == 1 ? vec3(0.3, 0.6, -0.7) : vec3(0.5, 0.75, 0.6));
-              float cd = acos(clamp(dot(sd, cdir), -1.0, 1.0));
-              float tw = sin(time * 0.05 + float(k) * 2.1) * 0.9 + 0.5;
-              float fall = exp(-cd * cd / 0.03);
-              vec3 t1 = normalize(cross(cdir, vec3(0.0, 1.0, 0.0)));
-              vec3 t2 = cross(cdir, t1);
-              float a = atan(dot(sd, t2), dot(sd, t1));
-              float arm = smoothstep(0.55, 1.0, sin(a * 2.0 + cd * 34.0 - time * 0.25));
-              swirlGlow += mix(vec3(0.25, 0.45, 0.9), vec3(0.85, 0.75, 0.35), float(k) * 0.5) * arm * fall * 0.1;
-              sd = rotAxis(sd, cdir, tw * fall * 0.9);
-            }
             // a slow wave of brightness rolling across the sky
             float wave = 0.72 + 0.28 * sin(time * 0.5 - dot(sd, normalize(vec3(1.0, 0.2, 0.4))) * 9.0);
             for (int L = 0; L < 2; L++) {
@@ -205,7 +232,6 @@
               tint = mix(tint, hueShift(vec3(1.0, 0.45, 0.75), time * 0.06 + hash3(c + 6.0) * 6.28), 0.4);
               acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
             }
-            acc += swirlGlow;
             vec3 mwN = normalize(vec3(0.42, 0.3, 0.86));
             float off = dot(sd, mwN);
             float band = exp(-off * off / 0.022);

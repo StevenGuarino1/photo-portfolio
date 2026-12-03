@@ -2683,7 +2683,9 @@
         S.sunVis.value = smooth(e, -0.04, 0.02);
         S.moonVis.value = moonVis;
         S.stars.value = L.stars;
-        S.aurora.value = night * (1 - N.cover * 0.85);
+        // No aurora (Steven, 2026-12-03: "remove the aurora at night, just
+        // the milky way is awesome"). The shader still has it, switched off.
+        S.aurora.value = 0;
         // A rainbow for a minute or so after rain, if the sun is out and low enough.
         rainMem = Math.max(rainMem * Math.exp(-dt / 55), N.rain);
         S.rainbow.value = clamp(rainMem * 1.4, 0, 1) * clamp(1 - N.rain * 1.6, 0, 1) * smooth(e, 0.01, 0.08) * (1 - smooth(N.cover, 0.45, 0.85));

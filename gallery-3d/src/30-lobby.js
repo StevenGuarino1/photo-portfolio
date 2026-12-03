@@ -222,6 +222,7 @@
       hill: { x: 40, z: -20, yaw: -2.2, pitch: -0.02 },
       roof: { x: 10.6, z: 20, y: 5, yaw: Math.PI, pitch: -0.05 },
       lookout: { x: -19, z: 31, y: 5, yaw: Math.PI / 2, pitch: -0.1 },
+      lander: { x: 2.6, z: -13.1, yaw: 0.35 + Math.PI, pitch: 0.08 }, // facing the lander's window
       catwalk: { x: 0, z: 27.6, y: 10, yaw: Math.PI, pitch: -0.6 },
       lower: { x: -8, z: 24, y: -6, yaw: Math.PI / 2, pitch: -0.04 },
       terrace: { x: -19, z: 30, y: -6, yaw: Math.PI / 2 + 0.3, pitch: -0.05 },

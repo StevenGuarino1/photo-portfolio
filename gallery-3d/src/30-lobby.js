@@ -751,7 +751,18 @@
       // in the far layer (shrunk toward the eye); within ~2.5 km it's drawn
       // normally, so you can fly right up to it.
       const skyCity = (() => {
-        const C = { x: -3400, y: 1450, z: -600, R: 360 };
+        // (Then, same day, "it's tiny" up close: now ~3 km across, towers to
+        // ~500 m, set ~15 km out on the same bearing and ~4 km up, so from the
+        // gallery it looks about as it did. S scales everything from the
+        // first, 360 m version.)
+        const C = (() => {
+          const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
+          const x = -19 + (bx / bl) * 15000, z = 31 + (bz / bl) * 15000;
+          let top = -Infinity;
+          for (let a = 0; a < Math.PI * 2; a += 0.3) for (const rr of [0, 800, 1600]) top = Math.max(top, hzHeight(x + Math.cos(a) * rr, z + Math.sin(a) * rr));
+          return { x, y: Math.max(4000, top + 1300), z, R: 1500 };
+        })();
+        const S = C.R / 360;
         const kU = { value: 16 };
         const root = new THREE.Group();
         root.position.set(C.x, C.y, C.z);
@@ -777,10 +788,10 @@
             g.fillRect(x * 8 + 2, y * 4 + 1, 5, 2);
           }
         });
-        winTex.repeat.set(1, 3);
+        winTex.repeat.set(2, 5);
         // The towers: taller toward the middle, a few spires.
         {
-          const N = Math.round(1400 * Math.max(0.5, Q.density));
+          const N = Math.round(1400 * S * S * Math.max(0.35, Q.density));
           const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
           const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.35, metalness: 0.6, emissive: 0xffffff, emissiveMap: winTex, emissiveIntensity: 0.4 }), "cityTowers", kU);
           const towers = new THREE.InstancedMesh(geo, mat, N);
@@ -789,14 +800,14 @@
           let n = 0;
           for (let i = 0; i < N * 3 && n < N; i++) {
             const a = r() * Math.PI * 2;
-            const d = Math.sqrt(r()) * (C.R - 30);
+            const d = Math.sqrt(r()) * (C.R - 30 * S);
             const x = Math.cos(a) * d;
             const z = Math.sin(a) * d;
-            if (d > 60 && Math.abs(((a * 6) / Math.PI) % 1 - 0.5) > 0.46) continue; // six avenues
+            if (d > 60 * S && Math.abs(((a * 6) / Math.PI) % 1 - 0.5) > 0.46) continue; // six avenues
             const core = 1 - d / C.R;
-            const hgt = 12 + Math.pow(r(), 2.2) * 60 + core * core * 210 * r();
-            const wd = 8 + r() * 16;
-            m4.makeScale(wd, hgt, 8 + r() * 16).setPosition(x, 0, z);
+            const hgt = 25 + Math.pow(r(), 2.2) * 150 + core * core * 420 * r();
+            const wd = 18 + r() * 34;
+            m4.makeScale(wd, hgt, 18 + r() * 34).setPosition(x, 0, z);
             towers.setMatrixAt(n++, m4);
           }
           towers.count = n;
@@ -806,21 +817,21 @@
           const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
           for (let i = 0; i < 9; i++) {
             const a = (i / 9) * Math.PI * 2 + r();
-            const d = i === 0 ? 0 : 25 + r() * 70;
-            const h = 230 + r() * 120;
-            const s = add(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 5, h, 6).translate(0, h / 2, 0), spireM), 0);
+            const d = i === 0 ? 0 : (25 + r() * 70) * S;
+            const h = (230 + r() * 120) * 1.7;
+            const s = add(new THREE.Mesh(new THREE.CylinderGeometry(2, 14, h, 6).translate(0, h / 2, 0), spireM), 0);
             s.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-            const tip = add(new THREE.Mesh(new THREE.SphereGeometry(3.5, 8, 6), tipM), 0);
+            const tip = add(new THREE.Mesh(new THREE.SphereGeometry(8, 8, 6), tipM), 0);
             tip.position.set(s.position.x, h, s.position.z);
           }
         }
         // The ground of the city, and the saucer beneath it.
         {
           const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.6, metalness: 0.4 }), "cityDeck", kU);
-          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6, 96).translate(0, -3, 0), deckM), 0);
+          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160).translate(0, -3 * S, 0), deckM), 0);
           const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.3, metalness: 0.85 }), "cityHull", kU);
-          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130, 96, 1, true).translate(0, -71, 0), hullM), 0);
-          add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 48).rotateX(Math.PI / 2).translate(0, -136, 0), hullM), 0);
+          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130 * S, 160, 1, true).translate(0, -71 * S, 0), hullM), 0);
+          add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
           // Two rings round the rim, with bands of tiny lights.
           const lightsTex = canvasTex(1024, 16, (g, w, h) => {
             const r = rng(903);
@@ -832,13 +843,13 @@
               g.fillRect(x, 4 + Math.floor(r() * 3) * 3, 2, 2);
             }
           });
-          lightsTex.repeat.set(6, 1);
+          lightsTex.repeat.set(24, 1);
           const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.25, metalness: 0.9 }), "cityRing", kU);
           const bandM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffffff, map: lightsTex }), "cityBand", kU);
-          for (const [rr, y, hh] of [[C.R + 22, -8, 26], [C.R + 6, -58, 18]]) {
-            add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6, hh, 128, 1, true), ringM), 0).position.y = y;
-            add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6, rr - 5.4, hh * 0.35, 128, 1, true), bandM), 0).position.y = y;
-            const lip = new THREE.Mesh(new THREE.RingGeometry(C.R - 2, rr, 128).rotateX(-Math.PI / 2), ringM);
+          for (const [rr, y, hh] of [[C.R + 22 * S, -8 * S, 26 * S], [C.R + 6 * S, -58 * S, 18 * S]]) {
+            add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6 * S, hh, 256, 1, true), ringM), 0).position.y = y;
+            add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6 * S, rr - 5.4 * S, hh * 0.35, 256, 1, true), bandM), 0).position.y = y;
+            const lip = new THREE.Mesh(new THREE.RingGeometry(C.R - 2, rr, 256).rotateX(-Math.PI / 2), ringM);
             add(lip, 0).position.y = y + hh / 2;
           }
           C.bandM = bandM;
@@ -892,7 +903,7 @@
                 #include <colorspace_fragment>
               }`,
           });
-          const dome = add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
+          const dome = add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 160, 64, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
           C.domeM = m;
           dome.position.y = 0;
         }
@@ -909,7 +920,7 @@
           update(t, nightK, sunDir) {
             // (Held still: there's a landing pad to stand on now.)
             const d = camera.position.distanceTo(root.position);
-            const want = d > 2600;
+            const want = d > C.R + 2500; // close enough to fly in: drawn normally
             if (want !== far) { far = want; setMode(far); }
             parts[0].material.emissiveIntensity = 0.3 + nightK * 2.2;
             C.bandM.color.setScalar(0.6 + nightK * 2.4);
@@ -2792,7 +2803,7 @@
         const C = skyCity.C;
         const dx = -19 - C.x, dz = 31 - C.z;
         const l = Math.hypot(dx, dz);
-        const x = C.x + (dx / l) * 432, z = C.z + (dz / l) * 432, y = C.y + 6, half = 17;
+        const x = C.x + (dx / l) * (C.R + 118), z = C.z + (dz / l) * (C.R + 118), y = C.y + 6, half = 17;
         const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
         const glowM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
         const add = (m) => { m.frustumCulled = false; m.userData.keep = true; R.add(m); return m; };
@@ -3205,7 +3216,6 @@
       })();
       scene.add(eaves.mesh);
       let rainMem = 0;
-      let landerLabel = null;
       const update = (t, dt, { cor }) => {
         WX.U.time.value = t;
         // The weather eases toward what's been asked for, over ~10 s.
@@ -3323,8 +3333,9 @@
           ls.near = !ls.flying && here === R.reg && Math.hypot(me.x - atLadder.x, me.z - atLadder.z) < 3.2 && Math.abs(me.y - ls.pos.y) < 2.5;
           if (ls.near && !was) toast("Lander", TOUCH ? "Tap Climb in" : "Press F to climb the ladder in");
           const label = ls.flying ? (ls.climb > 0 ? "" : "Get out") : ls.near ? "Climb in" : "";
-          if (here === R.reg && label !== landerLabel) {
-            landerLabel = label;
+          // (Checked against the button itself: entering the lobby shows
+          // `action`'s label whether or not you're by the lander.)
+          if (here === R.reg && (roomActionBtn.hidden !== !label || (label && roomActionBtn.textContent !== label))) {
             roomActionBtn.hidden = !label;
             if (label) roomActionBtn.textContent = label;
           }

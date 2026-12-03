@@ -945,6 +945,93 @@
       // A fire pit on the deck, lit from dusk: a stone bowl of glowing
       // coals and logs, flame tongues leaning in the wind, embers rising,
       // a warm flickering light. A bench faces it and the view beyond.
+      // Far out on the lake, seen from the lookout: a rowboat at anchor,
+      // nodding on the water, with a lantern on a pole that lights at dusk
+      // (a warm point in the dark valley, doubled in the lake's mirror).
+      const dock = (() => {
+        // the nearest open water you can actually see from the lookout
+        const eye = new THREE.Vector3(-19, 6.5, 31);
+        let spot = null;
+        for (let d = 80; d < 700 && !spot; d += 6) {
+          for (const a of [0.12, -0.05, 0.25, -0.2]) {
+            const px = eye.x - Math.cos(a) * d;
+            const pz = eye.z + Math.sin(a) * d;
+            if (TER.height(px, pz) > TER.LAKE - 2) continue;
+            let seen = true;
+            for (let t = 0.04; t < 0.97 && seen; t += 0.02) {
+              const x = eye.x + (px - eye.x) * t;
+              const z = eye.z + (pz - eye.z) * t;
+              const y = eye.y + (TER.LAKE + 1.5 - eye.y) * t;
+              if (TER.height(x, z) > y - (x < -30 ? 16 : 0.3)) seen = false; // room for the trees below the cliff
+            }
+            if (seen) { spot = { x: px - Math.cos(a) * 25, z: pz + Math.sin(a) * 25 }; break; }
+          }
+        }
+        spot ??= { x: -320, z: 40 };
+        const g = new THREE.Group();
+        const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a4c, roughness: 0.9, flatShading: true });
+        const dark = new THREE.MeshStandardMaterial({ color: 0x3a2e24, roughness: 0.95, flatShading: true });
+        const boat = new THREE.Group();
+        const hullG = new THREE.BoxGeometry(4.4, 0.62, 1.5, 8, 2, 2);
+        const hp = hullG.attributes.position;
+        for (let i = 0; i < hp.count; i++) {
+          const x = hp.getX(i) / 2.2;
+          const y = hp.getY(i);
+          const pinch = 1 - Math.pow(Math.abs(x), 2.2) * 0.9;
+          hp.setZ(i, hp.getZ(i) * pinch * (y < 0 ? 0.62 : 1));
+          hp.setY(i, y + Math.pow(Math.abs(x), 3) * 0.28 * (y > 0 ? 1 : 0.4));
+        }
+        hullG.computeVertexNormals();
+        const hull = new THREE.Mesh(hullG, new THREE.MeshStandardMaterial({ color: 0x9c3b2a, roughness: 0.7, flatShading: true }));
+        hull.castShadow = true;
+        boat.add(hull);
+        const inside = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 1.05), wood);
+        inside.position.y = 0.2;
+        boat.add(inside);
+        for (const sx of [-0.7, 0.8]) {
+          const seat = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 1.25), wood);
+          seat.position.set(sx, 0.36, 0);
+          boat.add(seat);
+        }
+        for (const sz of [-1, 1]) {
+          const oar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 0.08), wood);
+          oar.position.set(-0.1, 0.42, sz * 0.45);
+          oar.rotation.y = sz * 0.12;
+          boat.add(oar);
+        }
+        const pole = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.9, 0.07), dark);
+        pole.position.set(1.75, 1.1, 0);
+        boat.add(pole);
+        const lampMat = new THREE.MeshBasicMaterial({ color: 0x2a2018 });
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.22), lampMat);
+        lamp.position.set(1.75, 2.15, 0);
+        boat.add(lamp);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff9a40, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false, toneMapped: false }));
+        halo.scale.setScalar(16);
+        halo.renderOrder = 10; // after the lake, which would paint over it
+        halo.position.copy(lamp.position);
+        boat.add(halo);
+        boat.position.set(spot.x, TER.LAKE + 0.12, spot.z);
+        boat.rotation.y = 0.6;
+        g.add(boat);
+        g.traverse((o) => { o.userData.keep = true; });
+        R.add(g);
+        refl.keep.add(g);
+        return {
+          spot,
+          update(t, lampK, wind) {
+            const sw = 1 + wind * 2;
+            boat.position.y = TER.LAKE + 0.12 + Math.sin(t * 0.9) * 0.05 * sw;
+            boat.rotation.z = Math.sin(t * 0.7 + 1) * 0.03 * sw;
+            boat.rotation.x = Math.sin(t * 1.1) * 0.035 * sw;
+            boat.rotation.y = 0.6 + Math.sin(t * 0.05) * 0.5; // swinging on its anchor
+            const k = clamp(lampK * 1.4, 0, 1) * (0.92 + 0.08 * Math.sin(t * 9.3) * Math.sin(t * 3.1));
+            lampMat.color.setRGB(0.16 + k * 1.0, 0.12 + k * 0.62, 0.09 + k * 0.25);
+            halo.material.opacity = k;
+          },
+        };
+      })();
+
       const FIRE = { x: -12.2, z: 5, k: 0 };
       const fire = (() => {
         const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.7, 0.36, 12), M.concrete);
@@ -2277,6 +2364,7 @@
         stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK);
         washMat.opacity = 0.55 * lampK;
         fire.update(t, lampK, clamp(N.rain, 0, 1));
+        dock.update(t, lampK, N.wind);
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;

@@ -2998,9 +2998,18 @@
             #ifdef FOG_EXP2
               float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
               gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
+              // Lost in the haze it fades out into the sky itself, so in
+              // rain the far ranges vanish into the cloud instead of
+              // standing as a flat wall of fog colour.
+              gl_FragColor.a = 1.0 - smoothstep(0.7, 0.97, hzK);
             #endif`);
         };
         m.customProgramCacheKey = () => key;
+        // Blended but still drawn in the opaque pass (so it keeps its place
+        // straight after the sky): custom blending works with transparent off.
+        m.blending = THREE.CustomBlending;
+        m.blendSrc = THREE.SrcAlphaFactor;
+        m.blendDst = THREE.OneMinusSrcAlphaFactor;
         return m;
       };
       // (Finer since "add detail to distant mountains": twice the facets
@@ -5233,6 +5242,9 @@
         scene.userData.exposure = L.exp * (1 + N.dark * 0.35);
         // Haze: the horizon's colour; thicker in rain.
         fogBase.copy(look.hor).lerp(look.zen, 0.25);
+        // Under storm cloud the haze darkens with the sky, or the far hills
+        // stand pale against dark cloud (2026-12-03).
+        fogBase.multiplyScalar(1 - 0.5 * N.dark);
         const fogD = 0.00019 * N.fog;
         // Walking down a vestibule, the air takes on the room's colour.
         const target = cor?.room ? fogBase.clone().lerp(new THREE.Color(ROOMS[cor.room].fogColor ?? 0x0a0a0a), smooth(cor.progress, 0, 1) * 0.8) : fogBase;

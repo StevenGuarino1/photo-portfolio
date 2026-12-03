@@ -473,13 +473,40 @@
       // It's drawn first, shrunk 16x toward the eye so it fits the depth
       // range (same place on screen, so nobody can tell), then the depth is
       // cleared: everything nearer simply paints over it.
-      const HZ = { r0: 3500, r1: 42000, rings: 76, segs: 384, k: 16 };
+      // The far layer's shader: draw a thing shrunk 16x toward the eye (it
+      // lands in the same place on screen but well inside the depth range),
+      // and haze it by its true distance, thinner high up.
+      const farLayer = (m, key) => {
+        m.onBeforeCompile = (sh) => {
+          const v = "varying float vHzD;\nvarying float vHzY;";
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
+            vec3 hzW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vHzD = distance(hzW, cameraPosition);
+            vHzY = hzW.y;
+            vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / 16.0, 1.0);
+            gl_Position = projectionMatrix * mvPosition;`);
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <fog_fragment>", `
+            #ifdef FOG_EXP2
+              float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
+            #endif`);
+        };
+        m.customProgramCacheKey = () => key;
+        return m;
+      };
+      // (Finer since "add detail to distant mountains": twice the facets
+      // round, half again outward, and a second, smaller layer of ridges
+      // carving gullies and arêtes into the big ranges.)
+      const HZ = { r0: 3500, r1: 42000, rings: Q.density >= 1 ? 120 : 84, segs: Q.density >= 1 ? 768 : 448, k: 16 };
       const hzHeight = (x, z) => {
         const r = Math.hypot(x, z - 22);
         const edge = TER.raw(clamp(x, -4400, 3800), clamp(z, -4200, 4300));
         let h = lerp(edge, -300 + (TER.fbm(x / 2600, z / 2600, 3) - 0.5) * 700, smooth(r, 4200, 9000));
         const west = 1 + 0.5 * Math.max(0, -x / r); // the grandest range beyond the lake
-        h += smooth(r, 4800, 13000) * (Math.pow(TER.ridged(x / 5200 + 5.3, z / 5200 - 2.1), 1.5) * 3600 * west + 150);
+        const big = Math.pow(TER.ridged(x / 5200 + 5.3, z / 5200 - 2.1), 1.5);
+        h += smooth(r, 4800, 13000) * (big * 3600 * west + 150);
+        // Gullies and arêtes, strongest on the high ground.
+        h += smooth(r, 4500, 9000) * (Math.pow(TER.ridged(x / 1150 - 3.7, z / 1150 + 8.2), 2) * 520 - 120) * (0.35 + Math.min(1, big * 1.6));
         return h - (r * r) / (2 * 6.37e6 * 1.17); // the earth's curve
       };
       const horizon = (() => {
@@ -521,28 +548,180 @@
         g.setAttribute("color", new THREE.BufferAttribute(col, 3));
         g.computeVertexNormals();
         const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-        m.onBeforeCompile = (sh) => {
-          const v = "varying float vHzD;\nvarying float vHzY;";
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
-            vec3 hzW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-            vHzD = distance(hzW, cameraPosition);
-            vHzY = hzW.y;
-            vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / ${HZ.k.toFixed(1)}, 1.0);
-            gl_Position = projectionMatrix * mvPosition;`);
-          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <fog_fragment>", `
-            #ifdef FOG_EXP2
-              float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
-              gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
-            #endif`);
-        };
-        m.customProgramCacheKey = () => "horizon";
+        farLayer(m, "horizon");
         const mesh = new THREE.Mesh(g, m);
         mesh.frustumCulled = false;
         mesh.renderOrder = -9; // straight after the sky
         mesh.userData.keep = true;
-        mesh.onAfterRender = (r) => r.clearDepth();
         R.add(mesh);
         return mesh;
+      })();
+      // After the far layer (the horizon, the dragon) the depth is cleared,
+      // by an empty mesh drawn next, so everything nearer paints over it.
+      {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+        const clearer = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false }));
+        clearer.frustumCulled = false;
+        clearer.renderOrder = -8;
+        clearer.userData.keep = true;
+        clearer.onAfterRender = (r) => r.clearDepth();
+        R.add(clearer);
+      }
+
+      // A dragon (Steven, 2026-12-03: "add a dragon circling the top of one,
+      // or two... alternate between the two mountain tops"). It picks the
+      // two grandest peaks seen from the lookout, circles one a couple of
+      // times, then crosses the sky to the other, and back. Low-poly and
+      // dark; ~500 m across the wings, so it reads as a dragon, not a bird, at
+      // 8-13 km. It lives in
+      // the far layer (shrunk toward the eye like the horizon).
+      const dragon = (() => {
+        const LK = { x: -19, z: 31 };
+        let best = [];
+        for (let a = -1.2; a <= 1.2; a += 0.02) {
+          for (let d = 6000; d <= 13000; d += 250) {
+            const x = LK.x - Math.cos(a) * d;
+            const z = LK.z + Math.sin(a) * d;
+            best.push({ x, z, y: hzHeight(x, z), a });
+          }
+        }
+        best.sort((p, q) => q.y - p.y);
+        const A = best[0];
+        const B = best.find((p) => Math.abs(p.a - A.a) > 0.3 && Math.hypot(p.x - A.x, p.z - A.z) > 2500) ?? best[1];
+        const peaks = [A, B];
+
+        const body = new THREE.MeshLambertMaterial({ color: 0x3a1c17, flatShading: true });
+        const wingM = new THREE.MeshLambertMaterial({ color: 0x5c2118, flatShading: true, side: THREE.DoubleSide });
+        const eyeM = new THREE.MeshBasicMaterial({ color: 0xffa040, fog: false });
+        for (const [m, k] of [[body, "dragonBody"], [wingM, "dragonWing"], [eyeM, "dragonEye"]]) farLayer(m, k);
+        const root = new THREE.Group();
+        const part = (geo, m, parent, x = 0, y = 0, z = 0) => {
+          const o = new THREE.Mesh(geo, m);
+          o.position.set(x, y, z);
+          o.frustumCulled = false;
+          o.renderOrder = -8.5;
+          parent.add(o);
+          return o;
+        };
+        const bodyG = new THREE.SphereGeometry(1, 7, 5);
+        part(bodyG, body, root).scale.set(2.1, 1.8, 6.5);
+        // Neck and head, reaching forward (+z).
+        const neck = new THREE.Group();
+        neck.position.set(0, 0.6, 5.5);
+        root.add(neck);
+        const neckG = new THREE.CylinderGeometry(0.7, 1.2, 5, 6).rotateX(Math.PI / 2).translate(0, 0, 2.2);
+        part(neckG, body, neck);
+        const head = new THREE.Group();
+        head.position.set(0, 0.3, 4.8);
+        neck.add(head);
+        part(new THREE.ConeGeometry(1.1, 4, 5).rotateX(Math.PI / 2).translate(0, 0, 1.8), body, head);
+        for (const s of [-1, 1]) {
+          part(new THREE.ConeGeometry(0.25, 2.2, 4).rotateX(-Math.PI / 2.6).translate(0, 0.4, -0.9), body, head, s * 0.6, 0.7, 0.2);
+          part(new THREE.SphereGeometry(0.22, 5, 3), eyeM, head, s * 0.6, 0.35, 1.1);
+        }
+        // The tail: a chain of tapering segments that undulate.
+        const tail = [];
+        let prev = root;
+        for (let i = 0; i < 9; i++) {
+          const seg = new THREE.Group();
+          seg.position.set(0, 0, i === 0 ? -5.5 : -2.5);
+          prev.add(seg);
+          const r0 = 1.1 * (1 - i / 9) + 0.1;
+          part(new THREE.CylinderGeometry(Math.max(0.08, r0 * 0.75), r0, 2.7, 5).rotateX(-Math.PI / 2).translate(0, 0, -1.25), body, seg);
+          tail.push(seg);
+          prev = seg;
+        }
+        part(new THREE.ConeGeometry(0.9, 1.6, 3).rotateX(-Math.PI / 2).rotateZ(Math.PI / 2).scale(1, 0.25, 1).translate(0, 0, -2.4), body, prev);
+        // Wings: an inner part flapping at the shoulder, an outer part
+        // hinged at the elbow that lags behind, so the stroke whips.
+        const tri = (pts) => {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flat(), 3));
+          g.computeVertexNormals();
+          return g;
+        };
+        const bone = (a, b, parent) => {
+          const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+          const len = d.length();
+          const g = new THREE.CylinderGeometry(0.12, 0.2, len, 4).translate(0, len / 2, 0);
+          g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+          return part(g, body, parent, a[0], a[1], a[2]);
+        };
+        const wings = [];
+        for (const s of [-1, 1]) {
+          const inner = new THREE.Group();
+          inner.position.set(s * 1.5, 0.9, 1.8);
+          root.add(inner);
+          const E = [s * 6.5, 0.5, 0.6];
+          part(tri([[0, 0, 0], E, [s * 6.5, 0, -6.2], [0, 0, 0], [s * 6.5, 0, -6.2], [s * 0.4, -0.2, -5.2]]), wingM, inner);
+          bone([0, 0, 0], E, inner);
+          const outer = new THREE.Group();
+          outer.position.set(...E);
+          inner.add(outer);
+          const Wr = [s * 6, 0.3, -0.4];
+          const T1 = [s * 10, 0, -3.8];
+          const T2 = [s * 7, 0, -7];
+          const T3 = [0, -0.5, -6.8];
+          part(tri([[0, 0, 0], Wr, T1, [0, 0, 0], T1, T2, [0, 0, 0], T2, T3]), wingM, outer);
+          bone([0, 0, 0], Wr, outer);
+          bone(Wr, T1, outer);
+          bone(Wr, T2, outer);
+          wings.push({ s, inner, outer });
+        }
+        root.scale.setScalar(14);
+        root.userData.keep = true; // it moves: mergeStatic must leave it be
+        R.add(root);
+
+        // Flight: steer at a point a little ahead round the current peak;
+        // switching peaks just changes the circle it steers for, so the
+        // crossing is a natural sweeping turn.
+        const RAD = 1000;
+        const SPEED = 190;
+        let cur = 0;
+        let lapT = 0;
+        const pos = new THREE.Vector3(A.x + RAD, A.y + 300, A.z);
+        let head2 = 0; // heading, radians (0 = +z)
+        let bank = 0;
+        const tgt = new THREE.Vector3();
+        return {
+          root,
+          update(t, dt, nightK) {
+            dt = Math.min(dt, 0.1);
+            lapT += dt;
+            if (lapT > 80) { lapT = 0; cur = 1 - cur; }
+            const P = peaks[cur];
+            const a = Math.atan2(pos.z - P.z, pos.x - P.x) + 0.55;
+            tgt.set(P.x + Math.cos(a) * RAD, P.y + 420 + Math.sin(t * 0.13) * 80, P.z + Math.sin(a) * RAD);
+            const want = Math.atan2(tgt.x - pos.x, tgt.z - pos.z);
+            let dh = want - head2;
+            dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+            const turn = clamp(dh, -0.45 * dt, 0.45 * dt);
+            head2 += turn;
+            bank = lerp(bank, clamp((-turn / Math.max(dt, 1e-3)) * 1.6, -0.7, 0.7), Math.min(1, dt * 2));
+            pos.x += Math.sin(head2) * SPEED * dt;
+            pos.z += Math.cos(head2) * SPEED * dt;
+            const climb = clamp((tgt.y - pos.y) * 0.3, -40, 40);
+            pos.y += climb * dt;
+            root.position.copy(pos);
+            root.rotation.set(-climb / SPEED * 0.6, head2, bank, "YXZ");
+            // Wingbeats: steady while it crosses, gliding with the odd
+            // stroke while it circles.
+            const far = Math.hypot(pos.x - P.x, pos.z - P.z) > RAD * 1.6;
+            const amp = far || climb > 15 ? 0.65 : 0.12 + 0.5 * Math.pow(Math.max(0, Math.sin(t * 0.21)), 6);
+            const ph = t * 3.4;
+            for (const w of wings) {
+              w.inner.rotation.z = w.s * (Math.sin(ph) * amp + 0.08);
+              w.outer.rotation.z = w.s * (Math.sin(ph - 0.9) * amp * 0.8);
+            }
+            tail.forEach((seg, i) => {
+              seg.rotation.y = Math.sin(t * 1.3 - i * 0.55) * 0.12 + bank * 0.08;
+              seg.rotation.x = Math.sin(t * 0.9 - i * 0.4) * 0.05;
+            });
+            neck.rotation.y = -bank * 0.25;
+            eyeM.color.setRGB(1, 0.62, 0.25).multiplyScalar(0.4 + nightK * 1.6);
+          },
+        };
       })();
       // The lake, and every hollow in the valley floor below its level.
       const water = new THREE.Mesh(new THREE.PlaneGeometry(2200, 2600), new THREE.MeshStandardMaterial({ color: 0x0f1c22, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.3 }));
@@ -712,7 +891,7 @@
         }
         return mergeGeometries(parts);
       })();
-      const treeMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { stiff: 1.3 });
+      const treeMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { stiff: 0.9 });
       const leafMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { flutter: 0.06 });
       const grassMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { flutter: 0.02, stiff: 0.02 });
       const rockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
@@ -789,7 +968,11 @@
         R.add(mesh);
         return mesh;
       };
-      instanced(pineGeo, treeMat, lists.pine, { shadow: true });
+      // Pines bend and shiver more than they did (Steven, 2026-12-03: "pine
+      // trees aren't windy"): softer trunks, and the tiers of branches
+      // shake in the gusts.
+      const pineMat = WX.sway(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { stiff: 0.7, flutter: 0.045 });
+      instanced(pineGeo, pineMat, lists.pine, { shadow: true });
       instanced(broadGeo, leafMat, lists.broad, { shadow: true });
       instanced(birchGeo, leafMat, lists.birch, { shadow: true });
       refl.keep.add(instanced(farGeo, treeMat, lists.far, { spread: 0.18 }));
@@ -2556,6 +2739,7 @@
         washMat.opacity = 0.55 * lampK;
         fire.update(t, lampK, clamp(N.rain, 0, 1));
         dock.update(t, lampK, N.wind);
+        dragon.update(t, dt, lampK);
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;

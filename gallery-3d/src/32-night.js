@@ -70,6 +70,10 @@
               #endif
               float seed = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
               vGlow = nightHue(glowCol, seed) * glowPart * uGlow * nightPulse(ip, seed) * 1.4;
+              // They grow up out of the ground as dusk falls, each in its
+              // own time, and sink back at dawn: by day they stood about
+              // as big grey pillars (2026-12-03).
+              transformed *= smoothstep(0.03 + seed * 0.25, 0.3 + seed * 0.3, uGlow);
             }`);
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", `#include <common>

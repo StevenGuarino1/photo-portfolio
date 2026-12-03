@@ -305,6 +305,8 @@
       const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: floorTex, roughnessMap: mottle(8, 512, 110, 90, 60, 20, false), roughness: 0.62 });
       M.deck = new THREE.MeshStandardMaterial({ color: 0xffffff, map: boards(17, [110, 88, 66], 10), roughness: 0.85 });
       M.deck.map.rotation = Math.PI / 2;
+      // The front's slot window: dark glass that glows warm from dusk.
+      const slotMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.12, metalness: 0.3, emissive: 0xffc27a, emissiveIntensity: 0 });
       const wetMats = [M.concrete, M.paving, M.deck, M.timber, M.greenRoof, M.steel];
       for (const m of wetMats) m.userData.dryRough = m.roughness;
       WX.puddles(M.paving, { key: "pavePuddles" });
@@ -940,7 +942,7 @@
         R.add(front);
         walls.push([-W - WT, Z0 - 0.15, W + WT, Z0 - 0.15, -99, 8.3]);
         // A tall slot window in the front, so the face isn't blank.
-        slab(-0.6, 0.6, 1.2, RH - 1.2, Z0 - WT - 0.02, Z0 - WT + 0.02, M.steel);
+        slab(-0.6, 0.6, 1.2, RH - 1.2, Z0 - WT - 0.02, Z0 - WT + 0.02, slotMat);
       }
 
       // The roof: a slab with a long glass ridge down the middle, and the
@@ -954,6 +956,14 @@
         slab(SKY_X, x1, H, RH, z0, z1, M.concrete);
         slab(-SKY_X, SKY_X, H, RH, z0, SKY_Z0, M.concrete);
         slab(-SKY_X, SKY_X, H, RH, SKY_Z1, z1, M.concrete);
+        // A dark steel fascia round the roof's edge: a crisp thin line
+        // instead of a thick white slab end.
+        const fy0 = H - 0.03;
+        const fy1 = RH + 0.05;
+        slab(x0 - 0.03, x1 + 0.03, fy0, fy1, z0 - 0.03, z0, M.steel);
+        slab(x0 - 0.03, x1 + 0.03, fy0, fy1, z1, z1 + 0.03, M.steel);
+        slab(x0 - 0.03, x0, fy0, fy1, z0, z1, M.steel);
+        slab(x1, x1 + 0.03, fy0, fy1, z0, z1, M.steel);
         // The ceiling's underside, light, either side of the skylight.
         for (const s of [-1, 1]) panel(W - SKY_X, LEN - Z0, M.ceiling, s * (W + SKY_X) / 2, H - 0.005, (LEN + Z0) / 2, 0, Math.PI / 2);
         // The glass ridge: two sloping panes and their bars.
@@ -2096,6 +2106,37 @@
         rillNormal.repeat.set(0.5, (len - RILL.curb * 2) / (RILL.half * 2 * 6));
         rillGlow.repeat.copy(rillNormal.repeat);
       }
+      // The front (2026-12-03, Steven: "enhance the look of the building"):
+      // it was a blank concrete face with one dark slot. Now a screen of
+      // timber fins stands off it, parting round the slot, which is lit
+      // glass in a deep steel frame and glows warm from dusk. The forecourt
+      // in front gets planted: trees in concrete planters, a bench.
+      {
+        const zf = Z0 - WT;
+        const fx0 = -W - WT + 0.15;
+        const fx1 = W + WT - 0.15;
+        for (let x = fx0; x <= fx1 + 0.001; x += 0.32) {
+          if (Math.abs(x) < 0.85) continue;
+          slab(x - 0.04, x + 0.04, 0.25, RH - 0.25, zf - 0.22, zf, M.timber);
+        }
+        slab(-0.68, -0.6, 1.12, RH - 1.12, zf - 0.24, zf, M.steel);
+        slab(0.6, 0.68, 1.12, RH - 1.12, zf - 0.24, zf, M.steel);
+        slab(-0.68, 0.68, 1.12, 1.2, zf - 0.24, zf, M.steel);
+        slab(-0.68, 0.68, RH - 1.2, RH - 1.12, zf - 0.24, zf, M.steel);
+        walls.push([-W - WT, zf - 0.24, W + WT, zf - 0.24, -99, 8.3]);
+        for (const [px, pz, s] of [[-7, -9.5, 0.85], [1.5, -11.2, 0.75], [10, -8.5, 0.9]]) {
+          slab(px - 1, px + 1, 0, 0.55, pz - 1, pz + 1, M.concrete);
+          const tree = new THREE.Mesh(broadGeo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+          tree.scale.setScalar(s);
+          tree.position.set(px, 0.5, pz);
+          tree.rotation.y = px * 1.7;
+          tree.castShadow = true;
+          R.add(tree);
+          blockers.push({ x: px, z: pz, r: 1.25 });
+        }
+        outBench(-4.6, -4.1, 0, -10.6, -8);
+      }
+
       // Two trees growing in the foyer, in big concrete planters.
       for (const [px, pz] of [[-4.3, 8.4], [4.3, 8.4]]) {
         slab(px - 0.8, px + 0.8, 0, 0.6, pz - 0.8, pz + 0.8, M.concrete);
@@ -2519,6 +2560,7 @@
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;
         rillMat.emissiveIntensity = 0.5 * WX.U.glow.value + 0.04 * lampK;
+        slotMat.emissiveIntensity = 1.4 * lampK;
         lanternMat.opacity = 0.16 * lampK;
         for (const b of glowBits) b.visible = lampK > 0.01;
         // Rain, debris in a gale, splashes, lightning.

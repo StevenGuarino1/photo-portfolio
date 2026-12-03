@@ -2985,16 +2985,24 @@
       // The far layer's shader: draw a thing shrunk 16x toward the eye (it
       // lands in the same place on screen but well inside the depth range),
       // and haze it by its true distance, thinner high up.
-      const farLayer = (m, key) => {
+      // `kU` (a uniform) lets a thing switch the shrink off (1) when you come
+      // close to it, like the sky city.
+      const FAR_K = { value: 16 };
+      const farLayer = (m, key, kU = FAR_K) => {
         m.onBeforeCompile = (sh) => {
-          const v = "varying float vHzD;\nvarying float vHzY;";
+          sh.uniforms.uFarK = kU;
+          const v = "varying float vHzD;\nvarying float vHzY;\nuniform float uFarK;";
           sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
-            vec3 hzW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vec4 hzL = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              hzL = instanceMatrix * hzL;
+            #endif
+            vec3 hzW = (modelMatrix * hzL).xyz;
             vHzD = distance(hzW, cameraPosition);
             vHzY = hzW.y;
-            vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / 16.0, 1.0);
+            vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / uFarK, 1.0);
             gl_Position = projectionMatrix * mvPosition;`);
-          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <fog_fragment>", `
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying float vHzD;\nvarying float vHzY;`).replace("#include <fog_fragment>", `
             #ifdef FOG_EXP2
               float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
               gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
@@ -3238,6 +3246,184 @@
             });
             neck.rotation.y = -bank * 0.25;
             eyeM.color.setRGB(1, 0.62, 0.25).multiplyScalar(0.4 + nightK * 1.6);
+          },
+        };
+      })();
+
+      // A city in a glass bubble, hanging in the sky west of the lookout,
+      // ~1.5 km up and 3.5 km out (Steven, 2026-12-03: "we add a city in a
+      // bubble in the sky up there, and then we're gonna build a vehicle to
+      // manually fly up to it"; sky first, space later). A disc of towers
+      // with lit windows under a geodesic glass dome, a dark saucer beneath
+      // with rings of lights round its rim, turning slowly. From afar it's
+      // in the far layer (shrunk toward the eye); within ~2.5 km it's drawn
+      // normally, so you can fly right up to it.
+      const skyCity = (() => {
+        const C = { x: -3400, y: 1450, z: -600, R: 360 };
+        const kU = { value: 16 };
+        const root = new THREE.Group();
+        root.position.set(C.x, C.y, C.z);
+        root.userData.keep = true;
+        const parts = [];
+        const add = (mesh, order) => {
+          mesh.frustumCulled = false;
+          mesh.userData.order = order; // 0 solid, 1 glass
+          root.add(mesh);
+          parts.push(mesh);
+          return mesh;
+        };
+        // Windows: a canvas of lit and dark panes, warm and cool.
+        const winTex = canvasTex(128, 256, (g, w, h) => {
+          const r = rng(901);
+          g.fillStyle = "#000";
+          g.fillRect(0, 0, w, h);
+          for (let y = 0; y < 64; y++) for (let x = 0; x < 16; x++) {
+            if (r() < 0.68) continue;
+            const warm = r() < 0.75;
+            const v = 150 + r() * 105;
+            g.fillStyle = warm ? `rgb(${v},${v * 0.82},${v * 0.55})` : `rgb(${v * 0.7},${v * 0.85},${v})`;
+            g.fillRect(x * 8 + 2, y * 4 + 1, 5, 2);
+          }
+        });
+        winTex.repeat.set(1, 3);
+        // The towers: taller toward the middle, a few spires.
+        {
+          const N = Math.round(1400 * Math.max(0.5, Q.density));
+          const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+          const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.35, metalness: 0.6, emissive: 0xffffff, emissiveMap: winTex, emissiveIntensity: 0.4 }), "cityTowers", kU);
+          const towers = new THREE.InstancedMesh(geo, mat, N);
+          const m4 = new THREE.Matrix4();
+          const r = rng(902);
+          let n = 0;
+          for (let i = 0; i < N * 3 && n < N; i++) {
+            const a = r() * Math.PI * 2;
+            const d = Math.sqrt(r()) * (C.R - 30);
+            const x = Math.cos(a) * d;
+            const z = Math.sin(a) * d;
+            if (d > 60 && Math.abs(((a * 6) / Math.PI) % 1 - 0.5) > 0.46) continue; // six avenues
+            const core = 1 - d / C.R;
+            const hgt = 12 + Math.pow(r(), 2.2) * 60 + core * core * 210 * r();
+            const wd = 8 + r() * 16;
+            m4.makeScale(wd, hgt, 8 + r() * 16).setPosition(x, 0, z);
+            towers.setMatrixAt(n++, m4);
+          }
+          towers.count = n;
+          add(towers, 0);
+          // Spires in the middle, lit at the tips.
+          const spireM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3a404c, roughness: 0.3, metalness: 0.8 }), "citySpire", kU);
+          const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
+          for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * Math.PI * 2 + r();
+            const d = i === 0 ? 0 : 25 + r() * 70;
+            const h = 230 + r() * 120;
+            const s = add(new THREE.Mesh(new THREE.CylinderGeometry(0.8, 5, h, 6).translate(0, h / 2, 0), spireM), 0);
+            s.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+            const tip = add(new THREE.Mesh(new THREE.SphereGeometry(3.5, 8, 6), tipM), 0);
+            tip.position.set(s.position.x, h, s.position.z);
+          }
+        }
+        // The ground of the city, and the saucer beneath it.
+        {
+          const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.6, metalness: 0.4 }), "cityDeck", kU);
+          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6, 96).translate(0, -3, 0), deckM), 0);
+          const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.3, metalness: 0.85 }), "cityHull", kU);
+          add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130, 96, 1, true).translate(0, -71, 0), hullM), 0);
+          add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 48).rotateX(Math.PI / 2).translate(0, -136, 0), hullM), 0);
+          // Two rings round the rim, with bands of tiny lights.
+          const lightsTex = canvasTex(1024, 16, (g, w, h) => {
+            const r = rng(903);
+            g.fillStyle = "#000";
+            g.fillRect(0, 0, w, h);
+            for (let x = 0; x < w; x += 3) if (r() < 0.6) {
+              const v = 170 + r() * 85;
+              g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`;
+              g.fillRect(x, 4 + Math.floor(r() * 3) * 3, 2, 2);
+            }
+          });
+          lightsTex.repeat.set(6, 1);
+          const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.25, metalness: 0.9 }), "cityRing", kU);
+          const bandM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffffff, map: lightsTex }), "cityBand", kU);
+          for (const [rr, y, hh] of [[C.R + 22, -8, 26], [C.R + 6, -58, 18]]) {
+            add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6, hh, 128, 1, true), ringM), 0).position.y = y;
+            add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6, rr - 5.4, hh * 0.35, 128, 1, true), bandM), 0).position.y = y;
+            const lip = new THREE.Mesh(new THREE.RingGeometry(C.R - 2, rr, 128).rotateX(-Math.PI / 2), ringM);
+            add(lip, 0).position.y = y + hh / 2;
+          }
+          C.bandM = bandM;
+        }
+        // The dome: clear glass, a geodesic web of struts in fine lines,
+        // brighter at the rim where you see through more of it.
+        {
+          const m = new THREE.ShaderMaterial({
+            uniforms: { uFarK: kU, uNight: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) } },
+            transparent: false,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            blending: THREE.CustomBlending,
+            blendSrc: THREE.SrcAlphaFactor,
+            blendDst: THREE.OneMinusSrcAlphaFactor,
+            vertexShader: `
+              uniform float uFarK;
+              varying vec3 vP;
+              varying vec3 vN;
+              varying vec3 vW;
+              void main() {
+                vP = position;
+                vec3 w = (modelMatrix * vec4(position, 1.0)).xyz;
+                vW = w;
+                vN = normalize(mat3(modelMatrix) * normal);
+                gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + (w - cameraPosition) / uFarK, 1.0);
+              }`,
+            fragmentShader: `
+              uniform float uNight;
+              uniform vec3 uSun;
+              varying vec3 vP;
+              varying vec3 vN;
+              varying vec3 vW;
+              float lines(float v, float n) {
+                float f = abs(fract(v * n) - 0.5);
+                return 1.0 - smoothstep(0.0, fwidth(v * n) * 1.2, 0.5 - f);
+              }
+              void main() {
+                vec3 d = normalize(vP);
+                float lat = asin(clamp(d.y, -1.0, 1.0)) / 1.5708;
+                float lon = atan(d.z, d.x) / 6.2832 + 0.5;
+                // a skewed lattice, like a geodesic frame
+                float g = max(max(lines(lat, 9.0), lines(lon + lat * 0.35, 24.0)), lines(lon - lat * 0.35, 24.0));
+                vec3 toEye = normalize(cameraPosition - vW);
+                float fres = pow(1.0 - abs(dot(normalize(vN), toEye)), 3.0);
+                float glint = pow(max(dot(reflect(-toEye, normalize(vN)), uSun), 0.0), 60.0);
+                vec3 c = mix(vec3(0.75, 0.82, 0.9), vec3(1.0, 0.92, 0.78), uNight);
+                float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.3) + glint * 0.8;
+                gl_FragColor = vec4(c * (0.6 + g * 0.8 + glint * 3.0), clamp(a, 0.0, 0.9));
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+              }`,
+          });
+          const dome = add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
+          C.domeM = m;
+          dome.position.y = 0;
+        }
+        R.add(root);
+        const setMode = (far) => {
+          kU.value = far ? 16 : 1;
+          for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
+        };
+        setMode(true);
+        let far = true;
+        return {
+          C,
+          root,
+          update(t, nightK, sunDir) {
+            root.rotation.y = t * 0.004;
+            root.position.y = C.y + Math.sin(t * 0.07) * 6;
+            const d = camera.position.distanceTo(root.position);
+            const want = d > 2600;
+            if (want !== far) { far = want; setMode(far); }
+            parts[0].material.emissiveIntensity = 0.3 + nightK * 2.2;
+            C.bandM.color.setScalar(0.6 + nightK * 2.4);
+            C.domeM.uniforms.uNight.value = nightK;
+            if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
           },
         };
       })();
@@ -5267,6 +5453,7 @@
         fire.update(t, lampK, clamp(N.rain, 0, 1));
         dock.update(t, lampK, N.wind);
         dragon.update(t, dt, lampK);
+        skyCity.update(t, lampK, sun.position.clone().sub(sun.target.position).normalize());
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;

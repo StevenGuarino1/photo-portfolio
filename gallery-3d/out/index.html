@@ -3552,6 +3552,9 @@
           if (z1 - z0 < 0.01) return;
           panel(z1 - z0, CL0, M.plaster, x, CL0 / 2, (z0 + z1) / 2, -side * Math.PI / 2, 0, 3);
           walls.push([x, z0, x, z1]);
+          // A dark skirting, so the walls sit on the floor instead of
+          // floating on it.
+          slab(Math.min(x, x - side * 0.018), Math.max(x, x - side * 0.018), 0, 0.1, z0, z1, M.steel);
         };
         for (const dz of doorsHere) {
           run(z, dz - DOOR_HALF);
@@ -4233,7 +4236,8 @@
         const d = slot.dir;
         const t = new THREE.Vector3(d.z, 0, -d.x);
         const turn = Math.atan2(d.x, d.z);
-        const frame = doorFrame(0x161616, DOOR_HALF, DOOR_H, 0.2, 0.05);
+        // Oak casings, warmer against the plaster than the thin black ones.
+        const frame = doorFrame(0xa9825a, DOOR_HALF, DOOR_H, 0.34, 0.09);
         frame.position.copy(slot.base);
         frame.rotation.y = turn + Math.PI;
         R.add(frame);

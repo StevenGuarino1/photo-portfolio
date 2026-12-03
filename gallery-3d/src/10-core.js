@@ -623,6 +623,34 @@
   const me = { x: 0, z: -4, y: 0, yaw: Math.PI, pitch: 0, stride: 0, vy: 0 };
   let running = false; // false until you press Enter
 
+  // Walls near a point. A room with many walls (the sky city has thousands)
+  // gets a 40 m grid, built the first time it's asked and rebuilt if the
+  // wall list grows; each wall sits in every cell its box (plus 3 m) covers.
+  const WCELL = 40;
+  function nearWalls(api, x, z, extra) {
+    const all = api.walls;
+    if (all.length < 400) return extra?.length ? all.concat(extra) : all;
+    let g = api._wallGrid;
+    if (!g || g.n !== all.length || g.first !== all[0] || g.last !== all[all.length - 1]) {
+      g = { n: all.length, first: all[0], last: all[all.length - 1], cells: new Map() };
+      for (const w of all) {
+        const i0 = Math.floor((Math.min(w[0], w[2]) - 3) / WCELL), i1 = Math.floor((Math.max(w[0], w[2]) + 3) / WCELL);
+        const j0 = Math.floor((Math.min(w[1], w[3]) - 3) / WCELL), j1 = Math.floor((Math.max(w[1], w[3]) + 3) / WCELL);
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4000) { (g.big ??= []).push(w); continue; } // huge walls: always tested
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const k = i * 100003 + j;
+          let c = g.cells.get(k);
+          if (!c) g.cells.set(k, (c = []));
+          c.push(w);
+        }
+      }
+      api._wallGrid = g;
+    }
+    const c = g.cells.get(Math.floor(x / WCELL) * 100003 + Math.floor(z / WCELL)) ?? [];
+    const out = g.big ? c.concat(g.big) : c;
+    return extra?.length ? out.concat(extra) : out;
+  }
+
   // What's in a room for you to bump into: its walls (as lines on the floor
   // plan), round blockers, its people, and, in the lobby, any doorway whose
   // room isn't built yet.
@@ -637,7 +665,7 @@
         const d = Math.hypot(dx, dz);
         if (d < b.r + pad && d > 1e-6) { local.x = b.x + (dx / d) * (b.r + pad); local.z = b.z + (dz / d) * (b.r + pad); }
       }
-      const lines = reg.id === "lobby" ? api.walls.concat(api.barriers?.() ?? []) : api.walls;
+      const lines = nearWalls(api, local.x, local.z, reg.id === "lobby" ? api.barriers?.() : null);
       // A wall can say which heights it blocks ([x0, z0, x1, z1, yLo, yHi]);
       // plain ones block below api.wallTop (if the region has upper levels).
       const py = p.y ?? 0;

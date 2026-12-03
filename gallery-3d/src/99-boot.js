@@ -21,21 +21,18 @@
   } else {
     // On its own, the lobby's window shows a sketch of the site instead.
     siteSketch().then((snap) => SITE.paint(snap));
-    // You start outside, just out of the main doors, with the road ahead and
-    // the truck on the forecourt (Steven, 2026-11-30: "spawn me outside
-    // already"; before that it was the lobby, and before that the
-    // lighthouse gallery). The lobby is still built first: it's the hub,
-    // and you see into it back through the doors.
-    const out = regions.outside;
-    buildRegion(out);
-    const sp = out.def.spawn;
-    const w = out.toWorld(sp.x, sp.z);
+    // You start on the lookout, out over the cliff with the valley and the
+    // ranges ahead (Steven, 2026-12-03: "spawn me at the lookout"; before
+    // that it was outside by the truck, the lobby, and the lighthouse).
+    const lob = regions.lobby;
+    const sp = lob.def.spots.lookout;
+    const w = lob.toWorld(sp.x, sp.z);
     me.x = w.x;
     me.z = w.z;
-    me.yaw = sp.yaw + out.rot;
+    me.yaw = sp.yaw + lob.rot;
     me.pitch = sp.pitch ?? 0;
-    me.y = out.api.floor ? out.api.floor(sp.x, sp.z) : 0;
-    enter(out, { quiet: true });
+    const l = lob.toLocal(me.x, me.z);
+    me.y = lob.api.floor ? lob.api.floor(l.x, l.z, sp.y ?? 0) : 0;
     syncMenu();
     renderer.setAnimationLoop(frame);
   }

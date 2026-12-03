@@ -334,6 +334,17 @@
         return m;
       };
 
+      // An outdoor bench running along z: a glulam seat on steel legs (they
+      // were solid blocks of wood standing on the deck).
+      const outBench = (x0, x1, y, z0, z1) => {
+        slab(x0, x1, y + 0.36, y + 0.44, z0, z1, M.glulam);
+        const n = Math.max(2, Math.round((z1 - z0) / 1.8) + 1);
+        for (let i = 0; i < n; i++) {
+          const zz = z0 + 0.25 + ((z1 - z0 - 0.5) * i) / (n - 1);
+          slab(x0 + 0.05, x1 - 0.05, y, y + 0.36, zz - 0.025, zz + 0.025, M.steel);
+        }
+      };
+
       // ---------- Sky and light ----------
       const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), WX.skyMat);
       sky.frustumCulled = false;
@@ -1024,7 +1035,7 @@
           R.add(strut);
         }
         // A long bench on the deck, facing the view.
-        slab(-16.2, -15.6, 0, 0.44, 2.2, 7.8, M.glulam);
+        outBench(-16.2, -15.6, 0, 2.2, 7.8);
       }
 
       // A fire pit on the deck, lit from dusk: a stone bowl of glowing
@@ -1143,7 +1154,7 @@
         walls.push([FIRE.x - 0.85, FIRE.z - 0.85, FIRE.x + 0.85, FIRE.z - 0.85, -0.5, 2], [FIRE.x + 0.85, FIRE.z - 0.85, FIRE.x + 0.85, FIRE.z + 0.85, -0.5, 2],
           [FIRE.x + 0.85, FIRE.z + 0.85, FIRE.x - 0.85, FIRE.z + 0.85, -0.5, 2], [FIRE.x - 0.85, FIRE.z + 0.85, FIRE.x - 0.85, FIRE.z - 0.85, -0.5, 2]);
         // The bench across the fire, facing it and the valley.
-        slab(-10.3, -9.75, 0, 0.44, 3.6, 6.4, M.glulam);
+        outBench(-10.3, -9.75, 0, 3.6, 6.4);
         walls.push([-10.3, 3.6, -9.75, 3.6, -0.5, 2], [-9.75, 3.6, -9.75, 6.4, -0.5, 2], [-9.75, 6.4, -10.3, 6.4, -0.5, 2], [-10.3, 6.4, -10.3, 3.6, -0.5, 2]);
         const fU = { time: WX.U.time, k: { value: 0 }, wind: WX.U.wind, windDir: WX.U.windDir };
         // Flame tongues: upright quads that turn to face you.
@@ -1266,17 +1277,34 @@
         const len = Math.hypot(xb - xa, zb - za);
         const ang = -Math.atan2(zb - za, xb - xa);
         if (solid) {
-          const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.8, 0.4), M.concrete);
-          m.position.set((xa + xb) / 2, 0.4, (za + zb) / 2);
+          // Down into the ground 1.6 m, so it doesn't hang off the cliff
+          // edge where the land falls away under its outer half.
+          const m = new THREE.Mesh(new THREE.BoxGeometry(len, 2.4, 0.4), M.concrete);
+          m.position.set((xa + xb) / 2, -0.4, (za + zb) / 2);
           m.rotation.y = ang;
           m.castShadow = m.receiveShadow = true;
           R.add(m);
         } else {
-          for (let s = 0; s <= len; s += 2.5) {
+          // Posts with two rails between them, following the ground (they
+          // were bare posts, like stray sticks).
+          let prev = null;
+          for (let s = 0; s <= len + 0.01; s += 2.5) {
             const px = xa + ((xb - xa) * s) / len;
             const pz = za + ((zb - za) * s) / len;
             const py = TER.height(px, pz);
-            slab(px - 0.06, px + 0.06, py, py + 1.05, pz - 0.06, pz + 0.06, M.steel);
+            slab(px - 0.05, px + 0.05, py - 0.3, py + 1.05, pz - 0.05, pz + 0.05, M.steel);
+            if (prev) {
+              for (const hy of [0.5, 0.98]) {
+                const a = new THREE.Vector3(prev.x, prev.y + hy, prev.z);
+                const b = new THREE.Vector3(px, py + hy, pz);
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, a.distanceTo(b)), M.steel);
+                rail.position.copy(a).add(b).multiplyScalar(0.5);
+                rail.lookAt(b);
+                rail.castShadow = true;
+                R.add(rail);
+              }
+            }
+            prev = { x: px, y: py, z: pz };
           }
         }
         walls.push([xa, za, xb, zb]);
@@ -1473,7 +1501,7 @@
           strut.castShadow = true;
           R.add(strut);
         }
-        slab(-19.6, -18.9, ROOF, ROOF + 0.44, LOOK.z0 + 1.2, LOOK.z1 - 1.2, M.glulam);
+        outBench(-19.6, -18.9, ROOF, LOOK.z0 + 1.2, LOOK.z1 - 1.2);
         SURF.push((x, z) => (x > LOOK.x0 && x < LOOK.x1 + 0.1 && z > LOOK.z0 && z < LOOK.z1 ? ROOF : null));
       }
 
@@ -1810,7 +1838,7 @@
           strut.castShadow = true;
           R.add(strut);
         }
-        slab(-20.6, -19.9, Y, Y + 0.44, 26, 33, M.glulam); // a bench at the edge
+        outBench(-20.6, -19.9, Y, 26, 33); // a bench at the edge
         SURF.push((x, z) => (x > T.x0 && x < T.x1 + 0.05 && z > T.z0 && z < T.z1 ? Y : null));
         // Rock-cut ends: concrete walls up from the terrace to the shelf.
         const G = L.gallery;

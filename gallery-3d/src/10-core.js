@@ -960,6 +960,7 @@
       pedal: clamp((held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y, -1, 1),
       brake: held.has("brake"),
       boost: held.has("run"),
+      roll: (held.has("tr") ? 1 : 0) - (held.has("tl") ? 1 : 0), // Q / E (the lander)
       analog: stickVec.x !== 0 || stickVec.y !== 0,
     };
   }

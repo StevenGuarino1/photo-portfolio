@@ -1,4 +1,4 @@
-﻿# Full context for continuing Steven's photo portfolio work
+# Full context for continuing Steven's photo portfolio work
 
 This is everything relevant from the long Windows session, which built this gallery between September and October 2026. Read this and `HANDOFF.md` before doing anything.
 

@@ -140,7 +140,10 @@
       }
       return best;
     }
-    const LAKE = -79; // the water's height
+    // (2026-12-03, Steven: "a step up of scale outside, put us higher, see
+    // further.") Below the cliff's foot a second, far bigger drop: a steep
+    // mountainside falls ~380 m more to the valley and the lake.
+    const LAKE = -420; // the water's height
     function raw(x, z) {
       let h;
       if (x > -13) {
@@ -150,7 +153,10 @@
         const u = -x - 13;
         const t = Math.min(1, u / 24);
         h = -36 * (1 - (1 - t) ** 3) - Math.max(0, u - 24) * 0.17;
-        h = Math.max(h, -80.5 + (fbm(x / 150, z / 150, 3) - 0.5) * 7);
+        // The mountainside, with a few ledges stepping down it.
+        const s = sstep(55, 470, u);
+        h -= 330 * s + (fbm(x / 70 + 8, z / 70, 3) - 0.5) * 60 * s * (1 - s) * 4;
+        h = Math.max(h, LAKE - 1.5 + (fbm(x / 150, z / 150, 3) - 0.5) * 7);
         h += Math.max(0, u - 1250) * 0.12;
       }
       const dz = z - 22;
@@ -161,7 +167,7 @@
       h += (fbm(x / 21, z / 21, 3) - 0.5) * (1.4 + Math.min(1, r / 120) * 3);
       // The lake in the valley.
       const e = ((x + 760) / 270) ** 2 + ((z - 80) / 640) ** 2 + (fbm(x / 140, z / 140, 3) - 0.5) * 0.9;
-      if (e < 1.3) h = lerp(h, -88, sstep(1.3, 0.6, e));
+      if (e < 1.3) h = lerp(h, LAKE - 9, sstep(1.3, 0.6, e));
       // Mountains all round, far off.
       const m = sstep(1300, 2900, r);
       if (m > 0) h += m * (ridged(x / 850, z / 850) * 700 + 60);
@@ -179,7 +185,7 @@
       const out = lerp(0, h, sstep(0, x < -12 ? 2.5 : 12, d));
       return notched(x, z) ? Math.min(out, LOWER.y - 0.5) : out;
     }
-    return { height, raw, padDist, fbm, vnoise, hash, LAKE, NOTCH_X, NOTCH_Z };
+    return { height, raw, padDist, fbm, vnoise, hash, ridged, LAKE, NOTCH_X, NOTCH_Z };
   })();
 
   // ---------- The lobby: the building ----------
@@ -446,6 +452,83 @@
       const inNear = (x, z, m) => x > NEAR.x0 + m && x < NEAR.x1 - m && z > NEAR.z0 + m && z < NEAR.z1 - m;
       const far = new THREE.Mesh(terrainGeo(farXs, farZs, (x, z) => (inNear(x, z, 60) ? 30 : 0)), landMat);
       R.add(far);
+      // The far horizon: a ring of land from where the far grid ends out
+      // to 42 km, with great snowy ranges 5-15 km off, hazed by distance
+      // (thinner air up high, so the peaks stand clear of the valleys).
+      // It's drawn first, shrunk 16x toward the eye so it fits the depth
+      // range (same place on screen, so nobody can tell), then the depth is
+      // cleared: everything nearer simply paints over it.
+      const HZ = { r0: 3500, r1: 42000, rings: 76, segs: 384, k: 16 };
+      const hzHeight = (x, z) => {
+        const r = Math.hypot(x, z - 22);
+        const edge = TER.raw(clamp(x, -4400, 3800), clamp(z, -4200, 4300));
+        let h = lerp(edge, -300 + (TER.fbm(x / 2600, z / 2600, 3) - 0.5) * 700, smooth(r, 4200, 9000));
+        const west = 1 + 0.5 * Math.max(0, -x / r); // the grandest range beyond the lake
+        h += smooth(r, 4800, 13000) * (Math.pow(TER.ridged(x / 5200 + 5.3, z / 5200 - 2.1), 1.5) * 3600 * west + 150);
+        return h - (r * r) / (2 * 6.37e6 * 1.17); // the earth's curve
+      };
+      const horizon = (() => {
+        const { r0, r1, rings, segs } = HZ;
+        const P = [];
+        for (let i = 0; i <= rings; i++) {
+          const r = r0 * Math.pow(r1 / r0, i / rings);
+          const row = [];
+          for (let j = 0; j < segs; j++) {
+            const a = ((j + (i % 2) * 0.5) / segs) * Math.PI * 2;
+            const x = Math.cos(a) * r;
+            const z = 22 + Math.sin(a) * r;
+            row.push(new THREE.Vector3(x, hzHeight(x, z), z));
+          }
+          P.push(row);
+        }
+        const pos = new Float32Array(rings * segs * 18);
+        const col = new Float32Array(rings * segs * 18);
+        let o = 0;
+        const e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+        const tri = (a, b, c) => {
+          e1.subVectors(b, a);
+          e2.subVectors(c, a);
+          const ny = Math.abs(e1.cross(e2).normalize().y);
+          const fc = faceColor((a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3, ny);
+          for (const v of [a, b, c]) {
+            pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
+            col[o] = fc.r; col[o + 1] = fc.g; col[o + 2] = fc.b;
+            o += 3;
+          }
+        };
+        for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
+          const a = P[i][j], b = P[i][(j + 1) % segs], c = P[i + 1][j], d = P[i + 1][(j + 1) % segs];
+          tri(a, b, c);
+          tri(b, d, c);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        g.computeVertexNormals();
+        const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+        m.onBeforeCompile = (sh) => {
+          const v = "varying float vHzD;\nvarying float vHzY;";
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
+            vec3 hzW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+            vHzD = distance(hzW, cameraPosition);
+            vHzY = hzW.y;
+            vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / ${HZ.k.toFixed(1)}, 1.0);
+            gl_Position = projectionMatrix * mvPosition;`);
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <fog_fragment>", `
+            #ifdef FOG_EXP2
+              float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
+            #endif`);
+        };
+        m.customProgramCacheKey = () => "horizon";
+        const mesh = new THREE.Mesh(g, m);
+        mesh.frustumCulled = false;
+        mesh.renderOrder = -9; // straight after the sky
+        mesh.userData.keep = true;
+        mesh.onAfterRender = (r) => r.clearDepth();
+        R.add(mesh);
+        return mesh;
+      })();
       // The lake, and every hollow in the valley floor below its level.
       const water = new THREE.Mesh(new THREE.PlaneGeometry(2200, 2600), new THREE.MeshStandardMaterial({ color: 0x0f1c22, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.3 }));
       water.rotation.x = -Math.PI / 2;
@@ -2166,7 +2249,7 @@
       scene.add(debris.mesh);
       // The night garden: glowing plants, moss, fireflies, spores (32-night.js).
       // Mist over the valley, and birds wheeling below the cliff.
-      const mist = WX.makeMist({ center: new THREE.Vector2(-560, 60), radius: 950, heights: [-73, -67, -61, -55] });
+      const mist = WX.makeMist({ center: new THREE.Vector2(-560, 60), radius: 950, heights: [6, 12, 18, 24].map((d) => TER.LAKE + d) });
       scene.add(mist.group);
       refl.keep.add(mist.group);
       const birds = WX.makeBirds({ center: new THREE.Vector3(-140, -8, 30) });

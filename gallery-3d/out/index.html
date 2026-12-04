@@ -7791,6 +7791,8 @@
     const MUSEUM = { c: pol(320, 1080) };
     const GTOWER = { c: pol(163, 1200) };
     const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
+    // (for drawings of the plan: city_plan.py)
+    C.layout = { rD, CANAL, PLAZA, AV, HILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK };
     const SITES = [
       { c: WELL.c, r: WELL.ro + 25 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
       ...PADS.map((c) => ({ c, r: 60 })),

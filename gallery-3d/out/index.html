@@ -5680,6 +5680,95 @@
         R.add(groundGlow);
         const dustM = new THREE.SpriteMaterial({ map: glowTex, color: 0xb8a58a, transparent: true, opacity: 0, depthWrite: false });
         const dust = Array.from({ length: 28 }, (_, i) => { const sp = new THREE.Sprite(dustM.clone()); sp.userData.a = (i / 28) * Math.PI * 2 + Math.random() * 0.2; sp.userData.ph = Math.random(); R.add(sp); return sp; });
+        // The cockpit (look-and-feel pass 4, 2026-12-04: inside it was a
+        // bare drum). A padded, riveted lining (windows cut through it as
+        // through the hull), rubber gaskets round the windows, a live
+        // instrument screen under the big window (attitude ball, altitude,
+        // vertical speed, speed, throttle, a compass needle to the sky
+        // city's pad), a row of lit switches overhead, a dim warm cabin
+        // light after dark.
+        const linerTex = canvasTex(256, 256, (g, w, h) => {
+          g.fillStyle = "#8e8a80"; g.fillRect(0, 0, w, h);
+          for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+            const x = i * 128, y = j * 128, gr = g.createRadialGradient(x + 64, y + 64, 8, x + 64, y + 64, 80);
+            gr.addColorStop(0, "#a29d92"); gr.addColorStop(1, "#77736a");
+            g.fillStyle = gr; g.fillRect(x + 3, y + 3, 122, 122);
+          }
+          g.fillStyle = "#4a4740";
+          for (let i = 0; i <= 2; i++) { g.fillRect(i * 128 - 2, 0, 4, h); g.fillRect(0, i * 128 - 2, w, 4); }
+          g.fillStyle = "#c9c2b2";
+          for (let i = 0; i < 16; i++) { g.beginPath(); g.arc((i % 4) * 64 + 8, Math.floor(i / 4) * 64 + 8, 2.2, 0, Math.PI * 2); g.fill(); }
+        });
+        linerTex.repeat.set(14, 3);
+        const linerM = new THREE.MeshStandardMaterial({ map: linerTex, roughness: 0.85, side: THREE.BackSide, emissive: 0xffd2a0, emissiveIntensity: 0 });
+        linerM.onBeforeCompile = (sh) => {
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLin;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvLin = position;");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLin;").replace("void main() {", `void main() {
+            { float a = atan(vLin.x, -vLin.z);
+              ${WINDOWS.map(([th, y, r]) => `{ float da = (a - ${th.toFixed(3)}) * ${CR.toFixed(2)}; float dy = vLin.y - ${y.toFixed(3)}; if (da * da + dy * dy < ${((r + 0.02) * (r + 0.02)).toFixed(4)}) discard; }`).join("\n")} }`);
+        };
+        linerM.customProgramCacheKey = () => "landerLiner";
+        put(new THREE.CylinderGeometry(CR - 0.04, CR - 0.04, C1 - C0 - 0.04, 48, 1, true).translate(0, (C0 + C1) / 2, 0), linerM).castShadow = false;
+        put(new THREE.CircleGeometry(CR - 0.04, 48).rotateX(Math.PI / 2).translate(0, C1 - 0.03, 0), linerM).castShadow = false; // the ceiling
+        for (const [th, y, r] of WINDOWS) {
+          const d = V(Math.sin(th), 0, -Math.cos(th));
+          const gk = put(new THREE.TorusGeometry(r + 0.03, 0.035, 8, 40), dark, 0, 0, 0);
+          gk.position.copy(d.clone().multiplyScalar(CR - 0.06)).setY(y);
+          gk.lookAt(gk.position.clone().add(d));
+          gk.castShadow = false;
+        }
+        // the instrument screen: drawn into a canvas a dozen times a second while you fly
+        const instr = { cv: document.createElement("canvas"), at: -1 };
+        instr.cv.width = 512; instr.cv.height = 200;
+        instr.tex = new THREE.CanvasTexture(instr.cv);
+        instr.tex.colorSpace = THREE.SRGBColorSpace;
+        const screen = put(new THREE.PlaneGeometry(0.86, 0.336), new THREE.MeshBasicMaterial({ map: instr.tex, toneMapped: false }), 0, C0 + 0.84, -0.8);
+        screen.rotation.x = -0.62;
+        screen.castShadow = false;
+        const bezel = put(new THREE.BoxGeometry(0.94, 0.4, 0.04), dark, 0, C0 + 0.835, -0.825);
+        bezel.rotation.x = -0.62;
+        put(new THREE.BoxGeometry(1.1, 0.06, 0.5), dark, 0, C0 + 0.64, -0.9); // the shelf it sits on
+        const switchM = new THREE.MeshBasicMaterial({ color: 0x6aff9a, toneMapped: false });
+        const ambM = new THREE.MeshBasicMaterial({ color: 0xffb34a, toneMapped: false });
+        put(new THREE.BoxGeometry(0.9, 0.08, 0.3), dark, 0, C1 - 0.1, -0.55).castShadow = false;
+        for (let i = 0; i < 9; i++) put(new THREE.BoxGeometry(0.035, 0.02, 0.06), i % 3 === 1 ? ambM : switchM, -0.36 + i * 0.09, C1 - 0.15, -0.5).castShadow = false;
+        function drawInstruments(alt, vs, spd, thr, pitch, roll, padDist, padRel, padDh) {
+          const g = instr.cv.getContext("2d"), W = 512, Hh = 200;
+          g.fillStyle = "#06100b"; g.fillRect(0, 0, W, Hh);
+          g.strokeStyle = "#1d3a28"; g.lineWidth = 2; g.strokeRect(3, 3, W - 6, Hh - 6);
+          // attitude: sky over ground, turned by the roll, moved by the pitch
+          g.save(); g.beginPath(); g.arc(100, 100, 78, 0, Math.PI * 2); g.clip();
+          g.translate(100, 100); g.rotate(-roll); g.translate(0, pitch * 160);
+          g.fillStyle = "#2f6fa8"; g.fillRect(-200, -300, 400, 300);
+          g.fillStyle = "#7a5530"; g.fillRect(-200, 0, 400, 300);
+          g.strokeStyle = "#f2f2e8"; g.lineWidth = 2; g.beginPath(); g.moveTo(-200, 0); g.lineTo(200, 0); g.stroke();
+          g.lineWidth = 1; for (let k = -3; k <= 3; k++) if (k) { g.beginPath(); g.moveTo(-18, k * 26); g.lineTo(18, k * 26); g.stroke(); }
+          g.restore();
+          g.strokeStyle = "#ffcf4a"; g.lineWidth = 3; g.beginPath(); g.moveTo(62, 100); g.lineTo(88, 100); g.lineTo(100, 110); g.lineTo(112, 100); g.lineTo(138, 100); g.stroke();
+          g.strokeStyle = "#3f7a55"; g.lineWidth = 2; g.beginPath(); g.arc(100, 100, 78, 0, Math.PI * 2); g.stroke();
+          // the numbers
+          g.fillStyle = "#8dffb0"; g.font = "bold 15px ui-monospace, monospace"; g.textBaseline = "top";
+          g.fillText("ALT", 200, 22); g.fillText("V/S", 200, 82); g.fillText("SPD", 200, 142);
+          g.font = "bold 30px ui-monospace, monospace";
+          g.fillText(`${Math.round(alt)}`.padStart(5), 236, 14);
+          g.fillStyle = vs < -7 ? "#ff9a6a" : "#8dffb0";
+          g.fillText(`${vs >= 0 ? "+" : ""}${vs.toFixed(1)}`.padStart(6), 236, 74);
+          g.fillStyle = "#8dffb0";
+          g.fillText(`${Math.round(spd)}`.padStart(5), 236, 134);
+          // throttle bar
+          g.strokeStyle = "#3f7a55"; g.strokeRect(352, 20, 18, 160);
+          g.fillStyle = thr > 0.62 ? "#ffcf4a" : "#5aff8a"; g.fillRect(354, 178 - thr * 156, 14, thr * 156);
+          // the pad: a needle relative to the nose, distance and height
+          g.save(); g.translate(436, 82);
+          g.strokeStyle = "#3f7a55"; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 46, 0, Math.PI * 2); g.stroke();
+          g.rotate(padRel); g.fillStyle = "#ffcf4a"; g.beginPath(); g.moveTo(0, -40); g.lineTo(9, 6); g.lineTo(0, 0); g.lineTo(-9, 6); g.fill();
+          g.restore();
+          g.fillStyle = "#8dffb0"; g.font = "bold 13px ui-monospace, monospace"; g.textAlign = "center";
+          g.fillText(padDist < 30 ? "ON PAD" : `PAD ${padDist > 1000 ? (padDist / 1000).toFixed(1) + "km" : Math.round(padDist) + "m"}`, 436, 140);
+          g.fillText(`${padDh >= 0 ? "UP" : "DN"} ${Math.abs(Math.round(padDh))}`, 436, 158);
+          g.textAlign = "left";
+          instr.tex.needsUpdate = true;
+        }
         R.add(root);
 
         // ---------- Flight ----------
@@ -5822,6 +5911,14 @@
             d.visible = low > 0.01;
           }
           roar(k, st.rcs || 0);
+          linerM.emissiveIntensity = 0.04 + night * 0.12;
+          if (st.flying && t - instr.at > 0.08) {
+            instr.at = t;
+            eul.setFromQuaternion(st.q, "YXZ");
+            const px = PAD.x - st.pos.x, pz = PAD.z - st.pos.z;
+            fwd.set(0, 0, -1).applyQuaternion(st.q);
+            drawInstruments(Math.max(0, alt), st.vel.y, st.vel.length(), st.main / FULL, eul.x, eul.z, Math.hypot(px, pz), Math.atan2(px, pz) - Math.atan2(fwd.x, fwd.z), PAD.y - st.pos.y);
+          }
         }
         // The engine's sound: a filtered roar and a low rumble that follow
         // the throttle, a hiss from the thrusters; quieter the further away.
@@ -6099,7 +6196,7 @@
             roomActionBtn.hidden = !label;
             if (label) roomActionBtn.textContent = label;
           }
-          lander.hud(ls.flying && ls.climb <= 0 && here === R.reg);
+          lander.hud(ls.flying && ls.climb <= 0 && here === R.reg && ls.view === 1); // (in the cockpit its own screen shows it)
           // set down on the sky city's pad: a welcome, once a visit
           const onPad = ls.flying && ls.grounded && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) < PAD.half + 2 && Math.abs(ls.pos.y - PAD.y) < 3;
           if (onPad && !ls.welcomed) { ls.welcomed = true; toast("Sky City", "Welcome. F to climb out; the bridge leads through the Gate, the red car is parked at the foot of the ramp"); }

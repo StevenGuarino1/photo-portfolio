@@ -432,7 +432,12 @@
           varying float vBase;
           varying float vFoot;
           uniform float uNight;
-          float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
+          float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+          float cNoise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(cHash(vec3(i, 7.0)), cHash(vec3(i + vec2(1.0, 0.0), 7.0)), f.x), mix(cHash(vec3(i + vec2(0.0, 1.0), 7.0)), cHash(vec3(i + vec2(1.0), 7.0)), f.x), f.y);
+          }`)
           .replace("#include <color_fragment>", `#include <color_fragment>
           // Facades by style: 0 offices, 1 homes, 2 old brick, 3 sheds,
           // 4 glass towers. Shops along the street, a cornice at the top.
@@ -479,8 +484,51 @@
             float sl = mix(1.0 - step(0.07, fy), 0.07, aa) * upper;
             if (st > 1.5 && st < 2.5) col *= mix(0.9 + 0.1 * step(0.5, fract(vCP.y * 4.0)), 0.95, clamp(fwidth(vCP.y * 4.0) - 0.3, 0.0, 1.0));
             if (st > 2.5 && st < 3.5) col *= mix(0.86 + 0.14 * step(0.5, fract(along / 0.6)), 0.93, clamp(fwidth(along / 0.6) - 0.3, 0.0, 1.0));
+            // Up close (graphics pass, 2026-12-03): the wall's own surface,
+            // render with soft patches, weather streaks running down, brick
+            // bond on the Old Quarter's houses; fading out with distance.
+            float nK = 1.0 - clamp(fwidth(along) * 4.0, 0.0, 1.0);
+            vec2 wp = vec2(mod(along, 512.0), gy);
+            if (nK > 0.0 && st < 3.5) {
+              float vn = cNoise(wp * 1.3) * 0.45 + cNoise(wp * 0.35 + h1 * 9.0) * 0.55;
+              col *= 1.0 + (vn - 0.5) * 0.16 * nK;
+              float streak = cNoise(vec2(wp.x * 2.2, wp.y * 0.08 + h2 * 20.0));
+              col *= 1.0 - 0.12 * smoothstep(0.5, 0.95, streak) * nK * (st > 0.5 ? 1.0 : 0.5);
+              if (st > 1.5 && st < 2.5) {
+                float by = gy / 0.17, bx = wp.x / 0.34 + 0.5 * mod(floor(by), 2.0);
+                float bk = clamp(fwidth(by) * 2.0 - 0.2, 0.0, 1.0);
+                float mortar = 1.0 - step(0.12, fract(by)) * step(0.06, fract(bx));
+                vec3 brick = wallC * (0.85 + 0.3 * cHash(vec3(floor(bx), floor(by), h1)));
+                col = mix(col, mix(brick, wallC * 1.35 + 0.08, mortar), (1.0 - bk) * nK * 0.9);
+              }
+            }
             vec3 glassC = (st < 0.5 || st > 3.5) ? vec3(0.1, 0.14, 0.18) : vec3(0.05, 0.06, 0.07);
+            // Windows up close: the sky's gleam in the top of the pane by day,
+            // curtains drawn in some, a frame (and a middle bar and transom on
+            // homes), a stone sill, and the reveal's shadow inside the opening.
+            float wW = (WB.y - WB.x) * BW, wH = (WB.w - WB.z) * FH;
+            float wx = (fx - WB.x) * BW, wy = (fy - WB.z) * FH;
+            float wK = nK * upper * (1.0 - aa);
+            float wFrame = 0.0, curt = 0.0;
+            if (wK > 0.0 && st < 3.5) {
+              float wid = cHash(vec3(floor(bay), floor(fl), vSeed.x * 0.37 + 2.0));
+              glassC += vec3(0.1, 0.13, 0.17) * smoothstep(0.2, 1.0, wy / wH) * (1.0 - uNight) * wK;
+              curt = step(wid, 0.35) * max(step(wx, wW * (0.18 + 0.1 * wid)), step(wW * (0.82 - 0.1 * wid), wx));
+              glassC = mix(glassC, mix(vec3(0.5, 0.45, 0.36), vec3(0.42, 0.2, 0.16), step(0.15, wid)) * 0.6, curt * win * wK);
+              float fr = 0.06;
+              float inner = step(fr, wx) * step(wx, wW - fr) * step(fr, wy) * step(wy, wH - fr);
+              float bars = st > 0.5 && wW > 0.9 ? max(step(abs(wx - wW * 0.5), 0.03), step(abs(wy - wH * 0.74), 0.03)) : 0.0;
+              wFrame = win * max(1.0 - inner, bars) * wK;
+              float sill = step(-0.09, wy) * step(wy, 0.0) * step(-0.07, wx) * step(wx, wW + 0.07) * wK * step(st, 2.5) * step(0.5, st);
+              col = mix(col, wallC * 1.2 + 0.06, sill);
+            }
             col = mix(col, glassC, w);
+            if (wK > 0.0 && st < 3.5) {
+              vec3 frameC = st < 0.5 ? vec3(0.1, 0.11, 0.12) : h1 > 0.45 ? vec3(0.82, 0.81, 0.77) : vec3(0.22, 0.17, 0.13);
+              col = mix(col, frameC, wFrame);
+              float rev = win * max(1.0 - smoothstep(0.0, 0.16, wH - wy), 1.0 - smoothstep(0.0, 0.1, wx)) * (1.0 - wFrame);
+              col *= 1.0 - 0.45 * rev * wK;
+            }
             col = mix(col, col * 0.62, sl * (1.0 - w) * step(st, 3.5));
             if (st < 1.5 && st > 0.5) {
               float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * step(0.02, fy) * step(fy, 0.3) * upper * (1.0 - aa);
@@ -506,9 +554,10 @@
             // (graphics pass: offices mostly warm white with the odd cool floor,
             // and brighter after dark, so lit windows read as lit, not grey)
             float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
-            vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), wh);
-            cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
-            cGlass = w;
+            vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh); // homes: warm lamplight
+            float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK); // a ceiling light: brighter up top; curtains dimmer
+            cEm += glow * upper * (win * inside * (1.0 - wFrame) * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
+            cGlass = w * (1.0 - wFrame);
             // below the street (the downhill side on a slope): a stone plinth;
             // darker where the wall meets the ground, a touch lighter up high
             float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
@@ -516,13 +565,17 @@
             cGlass *= 1.0 - plinth;
             col *= 0.72 + 0.28 * smoothstep(-2.0, 7.0, gy) * mix(1.0, 0.85, plinth);
             col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
+            // after dark, street lamps wash the lower walls warm, in pools
+            // along the street (graphics pass: walls were pitch black)
+            float pool = 0.55 + 0.45 * cos(6.2832 * (wp.x / 30.0 + h1));
+            cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
           }
           diffuseColor.rgb = col;`)
           .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
           .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
           .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
       };
-      mat.customProgramCacheKey = () => "cityBlds6";
+      mat.customProgramCacheKey = () => "cityBlds8";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
@@ -1306,13 +1359,9 @@
     // Things that walk or drive along straight paths: each instance sits
     // at the path's start, turned so local +z runs along it; aMove is
     // (length, speed, phase) and the shader slides it along, wrapping.
-    const mover = (m, key, bob) => {
-      const p = m.onBeforeCompile;
-      m.onBeforeCompile = (sh, rr) => {
-        p(sh, rr);
-        sh.uniforms.uTime = cityU.uTime;
-        sh.uniforms.uNight = cityU.uNight;
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+    const moverVS = (sh, bob) => {
+      sh.uniforms.uTime = cityU.uTime;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
           vML = position;
           float mT = uTime * aMove.y + aMove.z;
           float mS = mod(mT, aMove.x);
@@ -1320,6 +1369,22 @@
           transformed.z += mS;
           transformed.y += mS * aMove.w; // up or down the slope
           ${bob ? "transformed.y += abs(sin(mT * 5.5)) * 0.05;" : ""}`);
+    };
+    // Their shadows: the sun's depth pass moved the same way (graphics
+    // pass, 2026-12-03), so the shadow goes along with them.
+    const moverDepth = (key, vs) => {
+      const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      d.onBeforeCompile = vs;
+      d.customProgramCacheKey = () => key + "Depth";
+      return d;
+    };
+    const mover = (m, key, bob) => {
+      const p = m.onBeforeCompile;
+      m.userData.depth = moverDepth(key, (sh) => moverVS(sh, bob));
+      m.onBeforeCompile = (sh, rr) => {
+        p(sh, rr);
+        sh.uniforms.uNight = cityU.uNight;
+        moverVS(sh, bob);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           ${bob ? "" : `
           float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
@@ -1350,6 +1415,7 @@
         mv.set([o.len, o.sp, o.ph, o.len > 0.5 ? (yb - ya) / o.len : 0], k * 4);
       });
       mesh.geometry.setAttribute("aMove", new THREE.InstancedBufferAttribute(mv, 4));
+      if (mesh.material.userData.depth) mesh.customDepthMaterial = mesh.material.userData.depth;
       add(mesh, 0);
     };
     {
@@ -1459,10 +1525,8 @@
         hTex.needsUpdate = true;
         const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), key, kU);
         const rp = ringM.onBeforeCompile;
-        ringM.onBeforeCompile = (sh, rr) => {
-          rp(sh, rr);
+        const ringVS = (sh) => {
           sh.uniforms.uTime = cityU.uTime;
-          sh.uniforms.uNight = cityU.uNight;
           sh.uniforms.uHR = { value: hTex };
           sh.uniforms.uD = cityU.uD;
           sh.uniforms.uP = cityU.uP;
@@ -1477,6 +1541,11 @@
             vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
             vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
             transformed = vec3(pxz.x + nxz.x * position.x + txz.x * position.z, tb.r + position.y + position.z * slope, pxz.y + nxz.y * position.x + txz.y * position.z);`);
+        };
+        ringM.onBeforeCompile = (sh, rr) => {
+          rp(sh, rr);
+          sh.uniforms.uNight = cityU.uNight;
+          ringVS(sh);
           sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
             float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
             float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
@@ -1494,6 +1563,7 @@
         const rm = new THREE.InstancedMesh(rg, ringM, count);
         const col = new THREE.Color();
         for (let k = 0; k < count; k++) rm.setColorAt(k, col.setHex(carCols[k % carCols.length]));
+        rm.customDepthMaterial = moverDepth(key, ringVS);
         add(rm, 0);
       };
       const RMID = (RIM.r0 + RIM.r1) / 2;
@@ -1503,7 +1573,8 @@
     // The ground: one big sheet following the lie of the land, painted
     // with the plan (roads, sidewalks, parks, canal, plaza) from a canvas.
     const plan = (() => {
-      const N = 2048, K = N / (2 * C.R);
+      // (graphics pass: twice as sharp on the high tier, ~0.7 m a pixel)
+      const N = Q.density >= 1 ? 4096 : 2048, K = N / (2 * C.R);
       const cv = document.createElement("canvas");
       cv.width = cv.height = N;
       const g = cv.getContext("2d");
@@ -1583,7 +1654,7 @@
       }
       // soft shadows where the buildings meet the ground
       g.shadowColor = "rgba(0,0,0,0.55)";
-      g.shadowBlur = 5;
+      g.shadowBlur = 5 * (N / 2048);
       for (const l of lots) {
         g.save();
         g.translate(l.u, l.v);
@@ -1658,7 +1729,7 @@
         ua.setXY(i, x / (2 * C.R) + 0.5, z / (2 * C.R) + 0.5);
       }
       gg.computeVertexNormals();
-      const gM = farLayer(new THREE.MeshStandardMaterial({ map: plan.tex, roughness: 0.92, emissive: 0xffffff, emissiveMap: plan.lightTex, emissiveIntensity: 0 }), "cityGround", kU);
+      const gM = farLayer(new THREE.MeshStandardMaterial({ map: plan.tex, roughness: 0.92, envMapIntensity: 0.35, emissive: 0xffffff, emissiveMap: plan.lightTex, emissiveIntensity: 0 }), "cityGround", kU);
       C.groundM = gM;
       const grain = canvasTex(128, 128, (g, w, h) => {
         const r = rng(941);
@@ -1695,11 +1766,34 @@
             float gk = clamp(1.6 - fwidth(vG.x) * 3.0, 0.0, 1.0);
             float n = texture2D(uGrain, vG / 2.3).r * 0.6 + texture2D(uGrain, vG / 0.55).r * 0.4;
             diffuseColor.rgb *= mix(1.0, 0.82 + n * 0.36, gk);
+            // (graphics pass, 2026-12-03) Told apart by colour: grass gets
+            // lusher and drier patches, roads worn patches, pavements slabs.
+            vec3 gc = diffuseColor.rgb;
+            float lum = dot(gc, vec3(0.3, 0.59, 0.11));
+            float grassK = smoothstep(0.004, 0.015, gc.g - max(gc.r, gc.b));
+            float asph = (1.0 - smoothstep(0.03, 0.06, lum)) * (1.0 - grassK);
+            float walk = smoothstep(0.12, 0.2, lum) * (1.0 - grassK);
+            float dk = clamp(1.4 - fwidth(vG.x) * 6.0, 0.0, 1.0);
+            float n1 = gNoise(vG * 0.3), n2 = gNoise(vG * 1.9), n3 = gNoise(vG * 0.045);
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.78, 0.9, 0.72), vec3(1.22, 1.14, 0.8), n1 * 0.6 + n3 * 0.4) * (0.9 + 0.2 * n2 * dk), grassK);
+            diffuseColor.rgb *= 1.0 + asph * ((n1 - 0.5) * 0.25 + (n3 - 0.5) * 0.2);
+            vec2 sl = vG / 1.25;
+            float joint = 1.0 - step(0.05, fract(sl.x)) * step(0.05, fract(sl.y));
+            diffuseColor.rgb *= 1.0 - walk * dk * (joint * 0.2 + (gHash(floor(sl)) - 0.5) * 0.08);
           }`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;\nuniform sampler2D uGrain;\n" + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+          varying vec2 vG;
+          uniform sampler2D uGrain;
+          float gHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          float gNoise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0)), f.x), f.y);
+          }
+          ` + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
           #include <clipping_planes_fragment>`);
       };
-      gM.customProgramCacheKey = () => "cityGround4";
+      gM.customProgramCacheKey = () => "cityGround5";
       add(new THREE.Mesh(gg, gM), 0);
     }
     // The deck under the ground (lowered below the bowl, with a hole for
@@ -1812,7 +1906,8 @@
       if (!m || m.isShaderMaterial || m.isMeshBasicMaterial) continue;
       const key = m.customProgramCacheKey?.() ?? "";
       p.receiveShadow = true;
-      p.castShadow = !m.transparent && !/People|Cars/.test(key);
+      // (people and cars cast too, through a depth pass moved like them)
+      p.castShadow = !m.transparent && (!/People|Cars/.test(key) || !!p.customDepthMaterial);
     }
     const setMode = (far) => {
       kU.value = far ? 16 : 1;

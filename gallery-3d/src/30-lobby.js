@@ -3892,7 +3892,10 @@
           if (code === "KeyP" && lander.st.flying && lander.st.climb <= 0) lander.engage("auto");
           if (code === "KeyX" && lander.st.flying && lander.toggleSeat) lander.toggleSeat(); // Gemini's lander: stand up / sit
         },
-        onFire() { if (lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
+        // A tap switches the lander's view on a touch screen (no V key there). Not
+        // a mouse click: clicking to look round kept throwing Steven out of the
+        // cockpit view (2026-12-04).
+        onFire() { if (TOUCH && lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
         drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input),
         view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : car.st.driving ? car.view() : null),
         car, // (tests)

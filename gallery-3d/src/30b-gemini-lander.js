@@ -2247,12 +2247,15 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       euler.setFromQuaternion(cam.quaternion, "YXZ");
       return { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: euler.y, pitch: euler.x, roll: euler.z };
     },
+    // F does what it does in ours: climb in, sit at the helm, stand up, climb out at the hatch.
     board() {
-      if (sim.location === "OUTSIDE") {
+      const loc = sim.location;
+      if (loc === "OUTSIDE") {
         if (!st.near) return;
         audio.unlock();
-      }
-      sim.boardOrExit();
+        sim.boardOrExit();
+      } else if (loc === "PILOT_SEAT" || sim.isNearSeat()) sim.toggleStandOrSit();
+      else if (sim.isNearHatch()) sim.boardOrExit();
     },
     toggleSeat() { sim.toggleStandOrSit(); },
     engage(mode) {
@@ -2269,7 +2272,10 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
     label() {
       if (!st.flying) return st.near ? "Climb in" : "";
       if (sim.location === "CLIMBING") return "";
-      return sim.grounded ? "Climb out" : "";
+      if (sim.location === "PILOT_SEAT") return "Stand up";
+      if (sim.isNearSeat()) return "Take the seat";
+      if (sim.isNearHatch()) return sim.grounded ? "Climb out" : "";
+      return "";
     },
   };
 }

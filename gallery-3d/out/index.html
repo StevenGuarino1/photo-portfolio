@@ -6756,7 +6756,10 @@
           if (code === "KeyP" && lander.st.flying && lander.st.climb <= 0) lander.engage("auto");
           if (code === "KeyX" && lander.st.flying && lander.toggleSeat) lander.toggleSeat(); // Gemini's lander: stand up / sit
         },
-        onFire() { if (lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
+        // A tap switches the lander's view on a touch screen (no V key there). Not
+        // a mouse click: clicking to look round kept throwing Steven out of the
+        // cockpit view (2026-12-04).
+        onFire() { if (TOUCH && lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
         drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input),
         view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : car.st.driving ? car.view() : null),
         car, // (tests)
@@ -9207,12 +9210,15 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       euler.setFromQuaternion(cam.quaternion, "YXZ");
       return { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: euler.y, pitch: euler.x, roll: euler.z };
     },
+    // F does what it does in ours: climb in, sit at the helm, stand up, climb out at the hatch.
     board() {
-      if (sim.location === "OUTSIDE") {
+      const loc = sim.location;
+      if (loc === "OUTSIDE") {
         if (!st.near) return;
         audio.unlock();
-      }
-      sim.boardOrExit();
+        sim.boardOrExit();
+      } else if (loc === "PILOT_SEAT" || sim.isNearSeat()) sim.toggleStandOrSit();
+      else if (sim.isNearHatch()) sim.boardOrExit();
     },
     toggleSeat() { sim.toggleStandOrSit(); },
     engage(mode) {
@@ -9229,7 +9235,10 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
     label() {
       if (!st.flying) return st.near ? "Climb in" : "";
       if (sim.location === "CLIMBING") return "";
-      return sim.grounded ? "Climb out" : "";
+      if (sim.location === "PILOT_SEAT") return "Stand up";
+      if (sim.isNearSeat()) return "Take the seat";
+      if (sim.isNearHatch()) return sim.grounded ? "Climb out" : "";
+      return "";
     },
   };
 }

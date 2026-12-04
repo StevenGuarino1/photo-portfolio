@@ -1,6 +1,11 @@
   import * as THREE from "three";
   import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
   import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+  import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+  import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+  import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+  import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+  import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
@@ -1177,6 +1182,38 @@
     renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
     renderer.toneMappingExposure = scene.userData.exposure ?? 1;
   }
+  // ---------- Post-processing (graphics pass, 2026-12-03) ----------
+  // Only where a region asks for it (the sky city, via api.post) and no
+  // doorway is in view: soft shading where things meet and in corners
+  // (GTAO, worked out from the depth of the frame itself), a glow round
+  // bright lights (bloom), then tone mapping. Made the first time it's
+  // needed; follows the window's size and the resolution governor.
+  let post = null;
+  function postFor(scene) {
+    const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
+    if (!post) {
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4 });
+      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);
+      const composer = new EffectComposer(renderer, rt);
+      const rp = new RenderPass(scene, camera);
+      const ao = new GTAOPass(scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
+      composer.addPass(rp);
+      composer.addPass(ao);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      post = { composer, rp, ao, bloom, w: 0, h: 0, pr: 0, depth: rt.depthTexture };
+    }
+    if (post.w !== w || post.h !== h || post.pr !== pr) {
+      Object.assign(post, { w, h, pr });
+      post.composer.setPixelRatio(pr);
+      post.composer.setSize(w, h);
+    }
+    post.rp.scene = post.ao.scene = scene;
+    const d = post.composer.readBuffer.depthTexture;
+    if (d !== post.depth) { post.depth = d; post.ao.setGBuffer(d); }
+    return post;
+  }
   function draw(now) {
     renderer.info.reset();
     renderer.setScissorTest(false);
@@ -1188,6 +1225,12 @@
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
+    if (!views.length && here.api?.post?.on()) {
+      const p = postFor(here.scene);
+      here.api.post.tune(p);
+      p.composer.render();
+      return;
+    }
     renderer.render(here.scene, camera);
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;

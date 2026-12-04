@@ -549,8 +549,10 @@
       }
 
       return {
-        update() {
-          const on = U.glow.value > 0.01;
+        update(away) {
+          // (away: you're up in the sky city, where the spores and
+          // fireflies that follow you about don't belong)
+          const on = U.glow.value > 0.01 && !away;
           for (const j of jellies) j.visible = on;
           haloDots.mesh.visible = on;
           flies.mesh.visible = on && U.wet.value < 0.95;

@@ -503,8 +503,11 @@
               w = max(w, sp * 0.35);
             }
             float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
-            vec3 glow = (st < 0.5 || st > 3.5) ? vec3(0.8, 0.88, 1.0) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), cHash(vec3(floor(bay), floor(fl), 4.0)));
-            cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * 0.09) + aa * WA * (0.01 + 0.03 * uNight));
+            // (graphics pass: offices mostly warm white with the odd cool floor,
+            // and brighter after dark, so lit windows read as lit, not grey)
+            float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
+            vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), wh);
+            cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
             cGlass = w;
             // below the street (the downhill side on a slope): a stone plinth;
             // darker where the wall meets the ground, a touch lighter up high
@@ -515,11 +518,11 @@
             col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
           }
           diffuseColor.rgb = col;`)
-          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, cGlass * (1.0 - uNight));")
-          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.25, cGlass * (1.0 - uNight));")
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
+          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
           .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
       };
-      mat.customProgramCacheKey = () => "cityBlds5";
+      mat.customProgramCacheKey = () => "cityBlds6";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
@@ -1788,8 +1791,9 @@
             float fres = pow(1.0 - abs(dot(normalize(vN), toEye)), 3.0);
             float glint = pow(max(dot(reflect(-toEye, normalize(vN)), uSun), 0.0), 60.0);
             vec3 c = mix(vec3(0.75, 0.82, 0.9), vec3(1.0, 0.92, 0.78), uNight);
-            float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.3) + glint * 0.8;
-            gl_FragColor = vec4(c * (0.6 + g * 0.8 + glint * 3.0), clamp(a, 0.0, 0.9));
+            float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.15) + glint * 0.8;
+            // (the frame lines dimmer after dark since the city got a glow pass: they lit up like neon)
+            gl_FragColor = vec4(c * (0.6 - 0.25 * uNight + g * (0.8 - 0.6 * uNight) + glint * 3.0), clamp(a, 0.0, 0.9));
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`,
@@ -1799,6 +1803,17 @@
       dome.position.y = 0;
     }
     R.add(root);
+    // Sun shadows (graphics pass, 2026-12-03): everything solid casts and
+    // takes them, except what the shader moves about (people and cars,
+    // whose shadows would stay at their start) and the see-through things.
+    // The lobby points its sun's shadow at you while you're in the city.
+    for (const p of parts) {
+      const m = p.material;
+      if (!m || m.isShaderMaterial || m.isMeshBasicMaterial) continue;
+      const key = m.customProgramCacheKey?.() ?? "";
+      p.receiveShadow = true;
+      p.castShadow = !m.transparent && !/People|Cars/.test(key);
+    }
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -1808,6 +1823,7 @@
     return {
       C,
       root,
+      get near() { return !far; },
       update(t, nightK, sunDir) {
         // (Held still: there's a landing pad to stand on now.)
         const d = camera.position.distanceTo(root.position);

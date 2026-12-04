@@ -483,6 +483,11 @@
   import * as THREE from "three";
   import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
   import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+  import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+  import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+  import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+  import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+  import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
@@ -1659,6 +1664,38 @@
     renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
     renderer.toneMappingExposure = scene.userData.exposure ?? 1;
   }
+  // ---------- Post-processing (graphics pass, 2026-12-03) ----------
+  // Only where a region asks for it (the sky city, via api.post) and no
+  // doorway is in view: soft shading where things meet and in corners
+  // (GTAO, worked out from the depth of the frame itself), a glow round
+  // bright lights (bloom), then tone mapping. Made the first time it's
+  // needed; follows the window's size and the resolution governor.
+  let post = null;
+  function postFor(scene) {
+    const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
+    if (!post) {
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4 });
+      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);
+      const composer = new EffectComposer(renderer, rt);
+      const rp = new RenderPass(scene, camera);
+      const ao = new GTAOPass(scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
+      composer.addPass(rp);
+      composer.addPass(ao);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      post = { composer, rp, ao, bloom, w: 0, h: 0, pr: 0, depth: rt.depthTexture };
+    }
+    if (post.w !== w || post.h !== h || post.pr !== pr) {
+      Object.assign(post, { w, h, pr });
+      post.composer.setPixelRatio(pr);
+      post.composer.setSize(w, h);
+    }
+    post.rp.scene = post.ao.scene = scene;
+    const d = post.composer.readBuffer.depthTexture;
+    if (d !== post.depth) { post.depth = d; post.ao.setGBuffer(d); }
+    return post;
+  }
   function draw(now) {
     renderer.info.reset();
     renderer.setScissorTest(false);
@@ -1670,6 +1707,12 @@
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
+    if (!views.length && here.api?.post?.on()) {
+      const p = postFor(here.scene);
+      here.api.post.tune(p);
+      p.composer.render();
+      return;
+    }
     renderer.render(here.scene, camera);
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;
@@ -2926,6 +2969,7 @@
       const sun = new THREE.DirectionalLight(0xffffff, 3);
       sun.target.position.copy(CENTER);
       scene.add(sun, sun.target);
+      let sunCity = false; // is the sun's shadow following you round the sky city?
       if (Q.shadow) {
         sun.castShadow = true;
         sun.shadow.mapSize.set(Q.shadow * 2, Q.shadow * 2);
@@ -5616,7 +5660,7 @@
         birds.mesh.visible = birds.u.amount.value > 0.01;
         flutter.u.amount.value = smooth(e, 0.03, 0.18) * (1 - N.rain) * (1 - N.storm) * (1 - clamp(N.wind - 0.4, 0, 1));
         flutter.mesh.visible = flutter.u.amount.value > 0.01;
-        garden.update();
+        garden.update(skyCity.near); // (none of the night garden up in the sky city)
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;
         const gust = Math.max(0, Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.3) + Math.sin(t * 0.73 + 2) * 0.35);
@@ -5685,7 +5729,30 @@
           }
           lander.hud(ls.flying && ls.climb <= 0 && here === R.reg);
         }
-        skyCity.update(t, lampK, sun.position.clone().sub(sun.target.position).normalize());
+        const lightDir = sun.position.clone().sub(CENTER).normalize();
+        skyCity.update(t, lampK, lightDir);
+        // In the sky city the sun's shadow follows you (a 900 m square
+        // round you, stepped every 8 m so the edges don't crawl); back
+        // home it covers the building again.
+        if (Q.shadow) {
+          const inCity = skyCity.near;
+          if (inCity !== sunCity) {
+            sunCity = inCity;
+            const s = inCity ? 450 : 70;
+            Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 10, far: inCity ? 4000 : 600 });
+            sun.shadow.camera.updateProjectionMatrix();
+            sun.shadow.normalBias = inCity ? 0.35 : 0.05;
+            sun.shadow.bias = inCity ? -0.0004 : -0.0003;
+            if (!inCity) sun.target.position.copy(CENTER);
+          }
+          if (inCity) {
+            const p = camera.position;
+            // (flying high, it stays on the city below you)
+            const ty = Math.min(p.y, skyCity.C.y + 60);
+            sun.target.position.set(Math.round(p.x / 8) * 8, Math.round(ty / 8) * 8, Math.round(p.z / 8) * 8);
+            sun.position.copy(sun.target.position).addScaledVector(lightDir, 1800);
+          }
+        }
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;
@@ -5793,6 +5860,25 @@
         lander, // (tests)
         pad: PAD,
         city: skyCity.C,
+        // In the sky city: soft shading where things meet, and lights that
+        // glow, more so after dark (10-core.js postFor).
+        post: {
+          // (high quality only: phones and the medium tier keep the plain render)
+          on: () => skyCity.near && Q.shadow >= 2048,
+          tune(p) {
+            const n = skyCity.C.cityU.uNight.value;
+            p.bloom.strength = 0.12 + 0.55 * n;
+            p.bloom.radius = 0.55;
+            p.bloom.threshold = 1.1 - 0.2 * n;
+            if (!p.tuned) {
+              p.tuned = true;
+              // (city scale: tried 5 m, invisible; 25 m reads at street and roof level)
+              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 16 });
+              p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+            }
+            p.ao.blendIntensity = 0.85;
+          },
+        },
         cityStart: PAD.start,
         update,
         // The lander takes the controls while you're in it (10-core.js).
@@ -7626,8 +7712,10 @@
       }
 
       return {
-        update() {
-          const on = U.glow.value > 0.01;
+        update(away) {
+          // (away: you're up in the sky city, where the spores and
+          // fireflies that follow you about don't belong)
+          const on = U.glow.value > 0.01 && !away;
           for (const j of jellies) j.visible = on;
           haloDots.mesh.visible = on;
           flies.mesh.visible = on && U.wet.value < 0.95;
@@ -8144,8 +8232,11 @@
               w = max(w, sp * 0.35);
             }
             float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
-            vec3 glow = (st < 0.5 || st > 3.5) ? vec3(0.8, 0.88, 1.0) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), cHash(vec3(floor(bay), floor(fl), 4.0)));
-            cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * 0.09) + aa * WA * (0.01 + 0.03 * uNight));
+            // (graphics pass: offices mostly warm white with the odd cool floor,
+            // and brighter after dark, so lit windows read as lit, not grey)
+            float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
+            vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), wh);
+            cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
             cGlass = w;
             // below the street (the downhill side on a slope): a stone plinth;
             // darker where the wall meets the ground, a touch lighter up high
@@ -8156,11 +8247,11 @@
             col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
           }
           diffuseColor.rgb = col;`)
-          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, cGlass * (1.0 - uNight));")
-          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.25, cGlass * (1.0 - uNight));")
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
+          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
           .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
       };
-      mat.customProgramCacheKey = () => "cityBlds5";
+      mat.customProgramCacheKey = () => "cityBlds6";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
@@ -9429,8 +9520,9 @@
             float fres = pow(1.0 - abs(dot(normalize(vN), toEye)), 3.0);
             float glint = pow(max(dot(reflect(-toEye, normalize(vN)), uSun), 0.0), 60.0);
             vec3 c = mix(vec3(0.75, 0.82, 0.9), vec3(1.0, 0.92, 0.78), uNight);
-            float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.3) + glint * 0.8;
-            gl_FragColor = vec4(c * (0.6 + g * 0.8 + glint * 3.0), clamp(a, 0.0, 0.9));
+            float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.15) + glint * 0.8;
+            // (the frame lines dimmer after dark since the city got a glow pass: they lit up like neon)
+            gl_FragColor = vec4(c * (0.6 - 0.25 * uNight + g * (0.8 - 0.6 * uNight) + glint * 3.0), clamp(a, 0.0, 0.9));
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`,
@@ -9440,6 +9532,17 @@
       dome.position.y = 0;
     }
     R.add(root);
+    // Sun shadows (graphics pass, 2026-12-03): everything solid casts and
+    // takes them, except what the shader moves about (people and cars,
+    // whose shadows would stay at their start) and the see-through things.
+    // The lobby points its sun's shadow at you while you're in the city.
+    for (const p of parts) {
+      const m = p.material;
+      if (!m || m.isShaderMaterial || m.isMeshBasicMaterial) continue;
+      const key = m.customProgramCacheKey?.() ?? "";
+      p.receiveShadow = true;
+      p.castShadow = !m.transparent && !/People|Cars/.test(key);
+    }
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -9449,6 +9552,7 @@
     return {
       C,
       root,
+      get near() { return !far; },
       update(t, nightK, sunDir) {
         // (Held still: there's a landing pad to stand on now.)
         const d = camera.position.distanceTo(root.position);

@@ -364,6 +364,7 @@
       const sun = new THREE.DirectionalLight(0xffffff, 3);
       sun.target.position.copy(CENTER);
       scene.add(sun, sun.target);
+      let sunCity = false; // is the sun's shadow following you round the sky city?
       if (Q.shadow) {
         sun.castShadow = true;
         sun.shadow.mapSize.set(Q.shadow * 2, Q.shadow * 2);
@@ -3054,7 +3055,7 @@
         birds.mesh.visible = birds.u.amount.value > 0.01;
         flutter.u.amount.value = smooth(e, 0.03, 0.18) * (1 - N.rain) * (1 - N.storm) * (1 - clamp(N.wind - 0.4, 0, 1));
         flutter.mesh.visible = flutter.u.amount.value > 0.01;
-        garden.update();
+        garden.update(skyCity.near); // (none of the night garden up in the sky city)
         // Wind, and the gusts that roll through it.
         WX.U.wind.value = N.wind;
         const gust = Math.max(0, Math.sin(t * 0.31) * Math.sin(t * 0.17 + 1.3) + Math.sin(t * 0.73 + 2) * 0.35);
@@ -3123,7 +3124,30 @@
           }
           lander.hud(ls.flying && ls.climb <= 0 && here === R.reg);
         }
-        skyCity.update(t, lampK, sun.position.clone().sub(sun.target.position).normalize());
+        const lightDir = sun.position.clone().sub(CENTER).normalize();
+        skyCity.update(t, lampK, lightDir);
+        // In the sky city the sun's shadow follows you (a 900 m square
+        // round you, stepped every 8 m so the edges don't crawl); back
+        // home it covers the building again.
+        if (Q.shadow) {
+          const inCity = skyCity.near;
+          if (inCity !== sunCity) {
+            sunCity = inCity;
+            const s = inCity ? 450 : 70;
+            Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 10, far: inCity ? 4000 : 600 });
+            sun.shadow.camera.updateProjectionMatrix();
+            sun.shadow.normalBias = inCity ? 0.35 : 0.05;
+            sun.shadow.bias = inCity ? -0.0004 : -0.0003;
+            if (!inCity) sun.target.position.copy(CENTER);
+          }
+          if (inCity) {
+            const p = camera.position;
+            // (flying high, it stays on the city below you)
+            const ty = Math.min(p.y, skyCity.C.y + 60);
+            sun.target.position.set(Math.round(p.x / 8) * 8, Math.round(ty / 8) * 8, Math.round(p.z / 8) * 8);
+            sun.position.copy(sun.target.position).addScaledVector(lightDir, 1800);
+          }
+        }
         // The rill drifts toward the far end; after dark a light moves in it.
         rillNormal.offset.y -= dt * 0.02;
         rillGlow.offset.y -= dt * 0.035;
@@ -3231,6 +3255,25 @@
         lander, // (tests)
         pad: PAD,
         city: skyCity.C,
+        // In the sky city: soft shading where things meet, and lights that
+        // glow, more so after dark (10-core.js postFor).
+        post: {
+          // (high quality only: phones and the medium tier keep the plain render)
+          on: () => skyCity.near && Q.shadow >= 2048,
+          tune(p) {
+            const n = skyCity.C.cityU.uNight.value;
+            p.bloom.strength = 0.12 + 0.55 * n;
+            p.bloom.radius = 0.55;
+            p.bloom.threshold = 1.1 - 0.2 * n;
+            if (!p.tuned) {
+              p.tuned = true;
+              // (city scale: tried 5 m, invisible; 25 m reads at street and roof level)
+              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 16 });
+              p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+            }
+            p.ao.blendIntensity = 0.85;
+          },
+        },
         cityStart: PAD.start,
         update,
         // The lander takes the controls while you're in it (10-core.js).

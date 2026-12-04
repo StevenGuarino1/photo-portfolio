@@ -3351,7 +3351,7 @@
         const P = new THREE.Vector2(-D.y, D.x);
         const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
         C.D = D; C.P = P;
-        const cityU = { uNight: { value: 0 }, uD: { value: D }, uP: { value: P } };
+        const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P } };
         C.cityU = cityU;
         const DEG = Math.PI / 180;
         const pol = (deg, r) => [Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r];
@@ -3362,28 +3362,12 @@
         const BOWL = { c: pol(232, 760), r0: 130, r1: 400, depth: 16 };
         // The Sky Well (Steven, 2026-12-03: "make this way bigger and more of
         // a central part ... imply that people are living under here ...
-        // people are living in the walls of the side of the thing too"): the
-        // heart of the Canal District. A sunken neighbourhood steps down in
-        // three terraces (homes in each riser, facing in) to a ring plaza
-        // 30 m down, round a glass floor 300 m across over a shaft lined with
-        // homes all the way down through the hull to the open sky. A ramp
-        // down each riser, along it.
-        const WELL = { c: pol(122, 1030), r: 150, ro: 275 };
-        const RISERS = [{ r: 270, a: 0, b: -10 }, { r: 232, a: -10, b: -20 }, { r: 195, a: -20, b: -30 }];
-        const RAMPS = RISERS.map((q, k) => ({ ...q, phi0: [200, 330, 80][k] * DEG, len: 95 / q.r, w: 10 }));
-        const angFrom = (a, a0) => (((a - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-        const wellH = (u, v) => {
-          const du = u - WELL.c[0], dv = v - WELL.c[1], dw = Math.hypot(du, dv);
-          let h = 0;
-          for (const q of RISERS) if (dw < q.r) h = q.b;
-          const a = Math.atan2(dv, du);
-          for (const q of RAMPS) {
-            if (dw >= q.r || dw < q.r - q.w) continue;
-            const t = angFrom(a, q.phi0) / q.len;
-            if (t <= 1) h = Math.max(h, q.a + (q.b - q.a) * t);
-          }
-          return h;
-        };
+        // people are living in the walls of the side of the thing too"; then
+        // "just do a circle without such a massive border"): the heart of the
+        // Canal District, a glass floor 320 m across at street level over a
+        // shaft lined with homes all the way down through the hull to the
+        // open sky.
+        const WELL = { c: pol(122, 1030), r: 160, ro: 163.5 };
         // The rim road: up on a viaduct most of the way round, down to the
         // ground at three junctions, and into a covered tunnel along the
         // Engine Works side. hR(theta) is its height (theta from the Gate).
@@ -3401,7 +3385,7 @@
         const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
         C.hR = hR; C.RIM = RIM; C.inRim = inRim;
         const H = (u, v) => {
-          if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro) return wellH(u, v);
+          if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro) return 0;
           let h = 0;
           const dh = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
           if (dh < HILL.r1) {
@@ -3445,7 +3429,7 @@
         const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(113, 650)];
         {
           const [px, py] = CANAL[CANAL.length - 1], dx = px - WELL.c[0], dy = py - WELL.c[1], l = Math.hypot(dx, dy);
-          CANAL.push([WELL.c[0] + (dx / l) * (WELL.ro - 2), WELL.c[1] + (dy / l) * (WELL.ro - 2)]);
+          CANAL.push([WELL.c[0] + (dx / l) * (WELL.ro + 14), WELL.c[1] + (dy / l) * (WELL.ro + 14)]);
         }
         const CANAL_W = 7; // half the water's width
         C.canalW = CANAL_W;
@@ -3539,17 +3523,19 @@
         // Placeholder buildings: one box per lot (downtown's tall ones as a
         // podium and a slimmer tower), the odd sky bridge downtown, stacks
         // in the Engine Works. Windows and floors are drawn by the shader.
-        const boxes = []; // { u, v, a, sx, sz, y0, y1, tone }
+        const boxes = []; // { u, v, a, sx, sz, y0, y1, tone, style, top }
+        const styleOf = (id, tall) => (id === "down" ? (tall ? 4 : 0) : id === "old" ? 2 : id === "works" || id === "harb" ? 3 : 1);
+        
         const stacks = [];
         {
           const r = rng(907);
           for (const l of lots) {
             if (l.dd.id === "down" && l.h > 110) {
               const pod = 3.6 * (4 + Math.floor(r() * 3));
-              boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2, sz: l.hy * 2, y0: l.b, y1: l.t - l.h + pod, tone: l.tone });
+              boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2, sz: l.hy * 2, y0: l.b, y1: l.t - l.h + pod, tone: l.tone, style: 0 });
               const k = 0.62 + r() * 0.2;
-              boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2 * k, sz: l.hy * 2 * k, y0: l.b, y1: l.t, tone: l.tone });
-            } else boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2, sz: l.hy * 2, y0: l.b, y1: l.t, tone: l.tone });
+              boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2 * k, sz: l.hy * 2 * k, y0: l.b, y1: l.t, tone: l.tone, style: styleOf("down", true), top: l });
+            } else boxes.push({ u: l.u, v: l.v, a: l.a, sx: l.hx * 2, sz: l.hy * 2, y0: l.b, y1: l.t, tone: l.tone, style: styleOf(l.dd.id, false), top: l });
             if (l.dd.id === "works" && r() < 0.35) {
               const [f1, f2] = [e1(l.a), e2(l.a)];
               const ox = l.hx * 0.6 * (r() < 0.5 ? -1 : 1), oy = l.hy * 0.6 * (r() < 0.5 ? -1 : 1);
@@ -3565,7 +3551,7 @@
             if (d < 95 || d > 135 || (Math.abs(du) > 8 && Math.abs(dv) > 8)) continue;
             if (r() < 0.5) continue;
             const y = Math.min(A.t, B.t) * (0.45 + r() * 0.3);
-            boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.75, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0 });
+            boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.75, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
             nb++;
           }
         }
@@ -3577,41 +3563,89 @@
           mat.onBeforeCompile = (sh, rr) => {
             prev(sh, rr);
             Object.assign(sh.uniforms, cityU);
-            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;").replace("#include <begin_vertex>", `#include <begin_vertex>
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;\nattribute float aStyle;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;").replace("#include <begin_vertex>", `#include <begin_vertex>
               vCP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
               vCN = normalize(mat3(instanceMatrix) * objectNormal);
-              vSeed = instanceMatrix[3].xz;`);
+              vSeed = instanceMatrix[3].xz;
+              vStyle = aStyle;
+              vBase = instanceMatrix[3].y;
+              vTop = instanceMatrix[3].y + length(instanceMatrix[1].xyz);`);
             sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
               varying vec3 vCP;
               varying vec3 vCN;
               varying vec2 vSeed;
+              varying float vStyle;
+              varying float vTop;
+              varying float vBase;
               uniform float uNight;
               float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
               .replace("#include <color_fragment>", `#include <color_fragment>
+              // Facades by style: 0 offices, 1 homes, 2 old brick, 3 sheds,
+              // 4 glass towers. Shops along the street, a cornice at the top.
               float cRoof = step(0.5, vCN.y);
-              // along the face, whatever way the building is turned
+              float st = floor(vStyle + 0.5);
               vec2 cT = vec2(-vCN.z, vCN.x) / max(length(vCN.xz), 1e-3);
               float along = dot(vCP.xz, cT);
-              float fl = vCP.y / 3.6, bay = along / 3.0;
-              float fy = fract(fl), fx = fract(bay);
-              float win = step(0.16, fx) * step(fx, 0.84) * step(0.25, fy) * step(fy, 0.85);
-              float slab = 1.0 - step(0.08, fy);
-              float shop = 0.0;
-              float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
-              win = mix(win, 0.45, aa) * (1.0 - cRoof);
-              slab = mix(slab, 0.08, aa) * (1.0 - cRoof);
+              float gy = vCP.y - vBase - 1.5;
+              float topD = vTop - vCP.y;
               vec3 wallC = diffuseColor.rgb;
-              diffuseColor.rgb = mix(wallC, vec3(0.05, 0.065, 0.08), win);
-              diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.6, slab);
-              diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.45 + 0.05, cRoof);
-              float cLit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), 0.22 + 0.18 * uNight);
-              vec3 cGlow = mix(vec3(1.0, 0.78, 0.5), vec3(0.75, 0.85, 1.0), step(0.75, cHash(vec3(floor(bay), floor(fl) + 7.0, vSeed.y))));
-              vec3 cEm = cGlow * (win * cLit * (0.03 + uNight * 0.38)) * (1.0 - cRoof);`)
-              .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, win);")
+              vec3 col = wallC;
+              vec3 cEm = vec3(0.0);
+              float cGlass = 0.0;
+              float h1 = cHash(vec3(vSeed, 1.0));
+              if (cRoof > 0.5) {
+                float n = cHash(vec3(floor(vCP.xz * 1.5), 3.0));
+                col = wallC * 0.4 + 0.07 + n * 0.035;
+              } else {
+                float FH = st < 0.5 ? 3.8 : st < 1.5 ? 3.0 : st < 2.5 ? 3.4 : st < 3.5 ? 6.0 : 3.6;
+                float BW = st < 0.5 ? 3.0 : st < 1.5 ? 3.2 : st < 2.5 ? 2.6 : st < 3.5 ? 12.0 : 1.5;
+                vec4 WB = st < 0.5 ? vec4(0.06, 0.94, 0.2, 0.92) : st < 1.5 ? vec4(0.22, 0.78, 0.3, 0.82) : st < 2.5 ? vec4(0.3, 0.7, 0.14, 0.84) : st < 3.5 ? vec4(0.04, 0.96, 0.6, 0.78) : vec4(0.05, 0.95, 0.14, 0.98);
+                float WA = (WB.y - WB.x) * (WB.w - WB.z);
+                float fl = gy / FH, bay = along / BW;
+                float fy = fract(fl), fx = fract(bay);
+                float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
+                float upper = step(4.4, gy);
+                float win = step(WB.x, fx) * step(fx, WB.y) * step(WB.z, fy) * step(fy, WB.w);
+                float w = mix(win, WA, aa) * upper;
+                float sl = mix(1.0 - step(0.07, fy), 0.07, aa) * upper;
+                if (st > 1.5 && st < 2.5) col *= mix(0.9 + 0.1 * step(0.5, fract(vCP.y * 4.0)), 0.95, clamp(fwidth(vCP.y * 4.0) - 0.3, 0.0, 1.0));
+                if (st > 2.5 && st < 3.5) col *= mix(0.86 + 0.14 * step(0.5, fract(along / 0.6)), 0.93, clamp(fwidth(along / 0.6) - 0.3, 0.0, 1.0));
+                vec3 glassC = (st < 0.5 || st > 3.5) ? vec3(0.1, 0.14, 0.18) : vec3(0.05, 0.06, 0.07);
+                col = mix(col, glassC, w);
+                col = mix(col, col * 0.62, sl * (1.0 - w) * step(st, 3.5));
+                if (st < 1.5 && st > 0.5) {
+                  float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * step(0.02, fy) * step(fy, 0.3) * upper * (1.0 - aa);
+                  col = mix(col, wallC * 0.45, bal * 0.85);
+                }
+                float corn = step(topD, 0.9) * step(st, 3.5);
+                col = mix(col, st > 1.5 && st < 2.5 ? wallC * 1.15 + 0.06 : wallC * 0.55, corn);
+                float ground = 1.0 - upper;
+                if (st > 2.5 && st < 3.5) {
+                  float dr = ground * step(0.3, fract(along / 24.0)) * step(fract(along / 24.0), 0.7) * step(gy, 4.0);
+                  col = mix(col, vec3(0.15, 0.16, 0.17), dr);
+                } else {
+                  float bayS = fract(along / 6.0);
+                  float sp = ground * step(0.4, gy) * step(gy, 3.6) * step(0.06, bayS) * step(bayS, 0.94);
+                  float aw = ground * step(3.75, gy) * step(gy, 4.35);
+                  vec3 awC = mix(mix(vec3(0.55, 0.16, 0.12), vec3(0.12, 0.32, 0.22), step(0.4, h1)), vec3(0.75, 0.6, 0.3), step(0.75, h1));
+                  col = mix(col, vec3(0.035, 0.04, 0.045), sp);
+                  col = mix(col, awC, aw);
+                  cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed)));
+                  w = max(w, sp * 0.35);
+                }
+                float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
+                vec3 glow = (st < 0.5 || st > 3.5) ? vec3(0.8, 0.88, 1.0) : mix(vec3(1.0, 0.76, 0.48), vec3(1.0, 0.88, 0.65), cHash(vec3(floor(bay), floor(fl), 4.0)));
+                cEm += glow * upper * (win * (1.0 - aa) * lit * (0.02 + uNight * 0.09) + aa * WA * (0.01 + 0.03 * uNight));
+                cGlass = w;
+              }
+              diffuseColor.rgb = col;`)
+              .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.3, cGlass * (1.0 - uNight));")
+              .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.25, cGlass * (1.0 - uNight));")
               .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
           };
-          mat.customProgramCacheKey = () => "cityBlds3";
+          mat.customProgramCacheKey = () => "cityBlds4";
           C.bldMat = mat;
+          geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
           const mesh = new THREE.InstancedMesh(geo, mat, boxes.length);
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
           const col = new THREE.Color();
@@ -3753,77 +3787,17 @@
         const wellPt = (rad, a) => toXZ(WELL.c[0] + Math.cos(a) * rad, WELL.c[1] + Math.sin(a) * rad);
         const wellLine = (r0, a0, r1, a1, lo, hi) => C.lines.push([WELL.c[0] + Math.cos(a0) * r0, WELL.c[1] + Math.sin(a0) * r0, WELL.c[0] + Math.cos(a1) * r1, WELL.c[1] + Math.sin(a1) * r1, lo, hi]);
         {
-          const paveM = farLayer(new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.85 }), "cityPave", kU);
-          const ringAt = (r0, r1, y, m, n = 160) => { const o = add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, n, 1).rotateX(-Math.PI / 2).translate(wx, y, wz), m), 0); return o; };
-          // the shelves, and the ground's edge round the top
-          ringAt(RISERS[0].r, WELL.ro + 1, 0.04, paveM);
-          ringAt(RISERS[1].r, RISERS[0].r, RISERS[0].b, paveM);
-          ringAt(RISERS[2].r, RISERS[1].r, RISERS[1].b, paveM);
-          ringAt(WELL.r + 3, RISERS[2].r, RISERS[2].b, paveM);
-          // the risers: rows of homes facing in, three floors each
-          RISERS.forEach((q, k) => {
-            const m = homeWall("cityRiser" + k, { floor: 3.33, bay: 2.8, y0: q.b, doors: true });
-            add(new THREE.Mesh(new THREE.CylinderGeometry(q.r, q.r, q.a - q.b, 256, 1, true).translate(wx, (q.a + q.b) / 2, wz), m), 0);
-            // a low parapet along the top edge
-            add(new THREE.Mesh(new THREE.CylinderGeometry(q.r + 0.4, q.r + 0.4, 1.1, 256, 1, true).translate(wx, q.a + 0.55, wz), metalM), 0);
-            // walls: the riser and its parapet, bar where its ramp comes in
-            const gap0 = RAMPS[k].phi0, gap1 = RAMPS[k].phi0 + 12 / q.r;
-            const n = 180;
-            for (let i = 0; i < n; i++) {
-              const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
-              const mid = (a0 + a1) / 2;
-              if (angFrom(mid, gap0) < gap1 - gap0) continue;
-              wellLine(q.r, a0, q.r, a1, q.b - 1, q.a + 1.2);
-            }
-          });
-          // the ramps: along each riser, inside it, from the level above
-          // down to the shelf below
-          const rampM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8a847a, roughness: 0.85, side: THREE.DoubleSide }), "cityRamp", kU);
-          for (const q of RAMPS) {
-            const pos = [], idx = [];
-            const N = 48;
-            for (let i = 0; i <= N; i++) {
-              const t = i / N, a = q.phi0 + q.len * t, y = q.a + (q.b - q.a) * t;
-              const [ox, oz] = wellPt(q.r - 0.2, a), [ix, iz] = wellPt(q.r - q.w, a);
-              pos.push(ox, y + 0.05, oz, ix, y + 0.05, iz, ix, q.b, iz);
-              if (i < N) {
-                const b = i * 3;
-                idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4, b + 1, b + 4, b + 2, b + 2, b + 4, b + 5);
-              }
-            }
-            const [ex, ez] = wellPt(q.r - 0.2, q.phi0), [fx, fz] = wellPt(q.r - q.w, q.phi0);
-            const e = pos.length / 3;
-            pos.push(ex, q.b, ez, fx, q.b, fz);
-            idx.push(0, 1, e, 1, e + 1, e); // the high end's face
-            const g = new THREE.BufferGeometry();
-            g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-            g.setIndex(idx);
-            g.computeVertexNormals();
-            add(new THREE.Mesh(g, rampM), 0);
-            // walls: its inner edge (with a rail) while it's above the shelf,
-            // and across its high end
-            for (let i = 0; i < 24; i++) {
-              const t0 = i / 24, t1 = (i + 1) / 24, h0 = q.a + (q.b - q.a) * t0;
-              if (h0 - q.b < 0.6) continue;
-              wellLine(q.r - q.w, q.phi0 + q.len * t0, q.r - q.w, q.phi0 + q.len * t1, q.b - 1, h0 + 1.2);
-              const [p1x, p1z] = wellPt(q.r - q.w, q.phi0 + q.len * t0);
-              const rail = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, (q.len * q.r) / 24).translate(0, 0.5, (q.len * (q.r - q.w)) / 48), metalM), 0);
-              rail.position.set(p1x, h0 + (q.b - q.a) / 48, p1z);
-              const [p2x, p2z] = wellPt(q.r - q.w, q.phi0 + q.len * t1);
-              rail.lookAt(p2x, rail.position.y, p2z);
-            }
-            wellLine(q.r, q.phi0 - 0.002, q.r - q.w, q.phi0 - 0.002, q.b - 1, q.a + 1.2);
-          }
-          // the glass floor over the shaft, its frame and struts
-          const glass = add(new THREE.Mesh(new THREE.CircleGeometry(WELL.r + 3, 96).rotateX(-Math.PI / 2).translate(wx, RISERS[2].b + 0.03, wz), seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.1 }), "cityWellGlass", kU))), 1);
-          void glass;
-          ringAt(WELL.r - 1, WELL.r + 3.2, RISERS[2].b + 0.06, metalM, 128);
+          // the glass floor, its frame (a thin lit edge) and struts
+          const ringAt = (r0, r1, y, m, n = 160) => add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, n, 1).rotateX(-Math.PI / 2).translate(wx, y, wz), m), 0);
+          add(new THREE.Mesh(new THREE.CircleGeometry(WELL.r + 1, 128).rotateX(-Math.PI / 2).translate(wx, 0.03, wz), seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.1 }), "cityWellGlass", kU))), 1);
+          ringAt(WELL.r - 0.5, WELL.ro + 0.5, 0.06, metalM, 192);
+          ringAt(WELL.ro - 0.9, WELL.ro - 0.5, 0.09, C.glowM, 192);
           for (let k = 0; k < 8; k++) {
-            const s = add(new THREE.Mesh(new THREE.BoxGeometry(WELL.r * 2, 0.4, 0.8), metalM), 0);
-            s.position.set(wx, RISERS[2].b + 0.08, wz);
-            s.rotation.y = (k * Math.PI) / 8;
+            const st2 = add(new THREE.Mesh(new THREE.BoxGeometry(WELL.r * 2, 0.4, 0.8).translate(0, 0.08, 0), metalM), 0);
+            st2.position.set(wx, 0, wz);
+            st2.rotation.y = (k * Math.PI) / 8;
           }
-          for (const rr of [50, 100]) ringAt(rr - 0.4, rr + 0.4, RISERS[2].b + 0.08, metalM, 96);
+          for (const rr of [55, 110]) ringAt(rr - 0.4, rr + 0.4, 0.08, metalM, 128);
         }
         // The shaft: homes all the way down its wall (clipped where it
         // leaves the hull), walkway ledges every four floors with lit edges,
@@ -3831,7 +3805,7 @@
         // down, greenery hanging down, and the canal's falls bursting out of
         // the wall.
         {
-          const top = RISERS[2].b, bot = -440;
+          const top = 0, bot = -440;
           add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r, WELL.r, top - bot, 160, 1, true).translate(wx, (top + bot) / 2, wz), homeWall("cityShaftHomes", { floor: 3.6, bay: 3, y0: top, clip: true })), 0);
           const ledgeG = [], edgeG = [];
           for (let y = top - 14.4; y > bot; y -= 14.4) {
@@ -3852,7 +3826,9 @@
             pods.push({ a, y, w: 5 + r() * 7, h: 3.6 * (1 + Math.floor(r() * 2)), d: 2.5 + r() * 4 });
           }
           if (pods.length) {
-            const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), C.bldMat, pods.length);
+            const pg = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+            pg.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(pods.length).fill(1), 1));
+            const pm = new THREE.InstancedMesh(pg, C.bldMat, pods.length);
             const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
             const col = new THREE.Color();
             const tones = [0xd9cdb8, 0xb98a68, 0xa6b2b8, 0xe6dfd0, 0x9c6b52];
@@ -4266,7 +4242,7 @@
           for (let a = 0; a < Math.PI * 2; a += 30 / (C.R - 60)) lamps.push(pol(a / DEG, C.R - 57));
           for (const q of C.extraLamps) lamps.push(q);
           // round the Sky Well's rim and on its shelves
-          for (const [rr, step] of [[WELL.ro + 3, 0.06], [266, 0.1], [228, 0.11], [191, 0.12]]) for (let a = 0.03; a < Math.PI * 2; a += step) lamps.push([WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr]);
+          for (let a = 0.03; a < Math.PI * 2; a += 0.09) lamps.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4)]);
           const poleG = mergeGeometries([
             new THREE.CylinderGeometry(0.09, 0.13, 7.5, 6).translate(0, 3.75, 0),
             new THREE.BoxGeometry(0.1, 0.1, 1.4).translate(0, 7.45, 0.6),
@@ -4286,6 +4262,7 @@
           add(poles, 0);
           add(heads, 0);
           C.lampM = headM;
+          C.lampPts = lamps;
         }
         // Trees: the avenue's median, round the plaza and the Sky Well, along
         // the canal's quays, the promenade, the parks, the hilltop.
@@ -4294,7 +4271,7 @@
           const r = rng(905);
           for (let u = PLAZA + 15; u < C.R - 320; u += 14) pts.push([u, 0]);
           for (let a = 0; a < Math.PI * 2; a += 0.08) pts.push([Math.cos(a) * (PLAZA - 8), Math.sin(a) * (PLAZA - 8)]);
-          for (const [rr, step] of [[WELL.ro + 12, 0.05], [251, 0.07], [213, 0.08], [178, 0.09]]) for (let a = 0; a < Math.PI * 2; a += step) if (!RAMPS.some((q) => Math.abs(rr - (q.r - q.w / 2)) < 9 && angFrom(a, q.phi0) < q.len)) pts.push([WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr]);
+          for (let a = 0; a < Math.PI * 2; a += 0.045) pts.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 14), WELL.c[1] + Math.sin(a) * (WELL.ro + 14)]);
           for (let a = 0; a < Math.PI * 2; a += 0.2) pts.push([HILL.c[0] + Math.cos(a) * 55, HILL.c[1] + Math.sin(a) * 55]);
           for (let i = 0; i + 1 < CANAL.length - 1; i++) {
             const [ax, ay] = CANAL[i], [bx, by] = CANAL[i + 1], L = Math.hypot(bx - ax, by - ay);
@@ -4319,8 +4296,238 @@
           const tm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), "cityTree", kU);
           const trees = new THREE.InstancedMesh(treeG, tm, pts.length);
           const m4 = new THREE.Matrix4();
-          pts.forEach(([u, v], k) => { const [x, z] = toXZ(u, v); const s2 = 0.9 + r() * 0.6; m4.makeScale(s2, s2, s2).setPosition(x, H(u, v), z); trees.setMatrixAt(k, m4); });
+          const tc = new THREE.Color();
+          pts.forEach(([u, v], k) => {
+            const [x, z] = toXZ(u, v);
+            const s2 = 0.8 + r() * 0.8;
+            m4.makeRotationY(r() * 6.28).scale(new THREE.Vector3(s2, s2 * (0.85 + r() * 0.4), s2)).setPosition(x, H(u, v), z);
+            trees.setMatrixAt(k, m4);
+            const g2 = 0.75 + r() * 0.45;
+            trees.setColorAt(k, tc.setRGB(g2 * (0.85 + r() * 0.3), g2, g2 * (0.75 + r() * 0.3)));
+          });
           add(trees, 0);
+        }
+        // ---------- Rooftops, people, traffic ----------
+        // Roofs get plant boxes and stair huts, water towers in the Old
+        // Quarter, masts with blinking beacons on the tallest towers. People
+        // walk the sidewalks, the promenade and round the Sky Well; cars
+        // drive round the blocks, up and down the avenue, and round the rim
+        // road (up on the viaduct and through the tunnel). All moved in the
+        // vertex shader from uTime, so they cost nothing on the CPU.
+        {
+          const r = rng(951);
+          const huts = [], tanks = [], masts = [];
+          for (const o of boxes) {
+            const l = o.top;
+            if (!l || l.h < 8) continue;
+            const [f1, f2] = [e1(o.a), e2(o.a)];
+            const at = (x, y) => [o.u + f1[0] * x + f2[0] * y, o.v + f1[1] * x + f2[1] * y];
+            const n = 1 + Math.floor(r() * (o.sx * o.sz > 900 ? 4 : 2));
+            for (let k = 0; k < n; k++) {
+              const w = 2 + r() * 4, d = 2 + r() * 4;
+              huts.push({ p: at((r() - 0.5) * (o.sx - w - 2), (r() - 0.5) * (o.sz - d - 2)), a: o.a, w, d, h: 1.4 + r() * 2.6, y: o.y1 });
+            }
+            if (l.dd.id === "old" && r() < 0.3) tanks.push({ p: at((r() - 0.5) * o.sx * 0.5, (r() - 0.5) * o.sz * 0.5), y: o.y1 });
+            if (l.dd.id === "down" && l.h > 150 && r() < 0.45) masts.push({ p: at(0, 0), y: o.y1, h: 20 + r() * 50 });
+          }
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
+          const hutM = farLayer(new THREE.MeshStandardMaterial({ color: 0x7a7c80, roughness: 0.8 }), "cityHut", kU);
+          const hm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), hutM, Math.max(1, huts.length));
+          huts.forEach((o, k) => {
+            const [x, z] = toXZ(...o.p);
+            q.setFromAxisAngle(Y1, rotFor(o.a));
+            hm.setMatrixAt(k, m4.compose(v3.set(x, o.y, z), q, s3.set(o.w, o.h, o.d)));
+          });
+          add(hm, 0);
+          const tankG = mergeGeometries([
+            new THREE.CylinderGeometry(2, 2, 3.6, 12).translate(0, 4.6, 0),
+            new THREE.ConeGeometry(2.3, 1.4, 12).translate(0, 7.1, 0),
+            ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.BoxGeometry(0.2, 2.8, 0.2).translate(a * 1.3, 1.4, b * 1.3)),
+          ]);
+          const tm2 = new THREE.InstancedMesh(tankG, farLayer(new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9 }), "cityTank", kU), Math.max(1, tanks.length));
+          tanks.forEach((o, k) => { const [x, z] = toXZ(...o.p); tm2.setMatrixAt(k, m4.makeTranslation(x, o.y, z)); });
+          add(tm2, 0);
+          const mm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.6, 1, 6).translate(0, 0.5, 0), metalM, Math.max(1, masts.length));
+          const beaconM = farLayer(new THREE.MeshBasicMaterial({ color: 0xff2a1a }), "cityBeacon", kU);
+          C.beaconM = beaconM;
+          const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(1.1, 8, 6), beaconM, Math.max(1, masts.length));
+          masts.forEach((o, k) => {
+            const [x, z] = toXZ(...o.p);
+            mm.setMatrixAt(k, m4.makeScale(1, o.h, 1).setPosition(x, o.y, z));
+            bm.setMatrixAt(k, m4.makeTranslation(x, o.y + o.h, z));
+          });
+          add(mm, 0);
+          add(bm, 0);
+        }
+        // Things that walk or drive along straight paths: each instance sits
+        // at the path's start, turned so local +z runs along it; aMove is
+        // (length, speed, phase) and the shader slides it along, wrapping.
+        const mover = (m, key, bob) => {
+          const p = m.onBeforeCompile;
+          m.onBeforeCompile = (sh, rr) => {
+            p(sh, rr);
+            sh.uniforms.uTime = cityU.uTime;
+            sh.uniforms.uNight = cityU.uNight;
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+              vML = position;
+              float mT = uTime * aMove.y + aMove.z;
+              transformed.z += mod(mT, aMove.x);
+              ${bob ? "transformed.y += abs(sin(mT * 5.5)) * 0.05;" : ""}`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+              ${bob ? "" : `
+              float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
+              float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
+              totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`}`);
+          };
+          m.customProgramCacheKey = () => key;
+          return m;
+        };
+        const flat = (pts) => { const h0 = H(...pts[0]); return pts.every((p) => Math.abs(H(...p) - h0) < 0.25 && Math.hypot(p[0] - WELL.c[0], p[1] - WELL.c[1]) > WELL.ro + 2) ? h0 : null; };
+        const place = (list, mesh, colors) => {
+          const mv = new Float32Array(list.length * 3);
+          const col = new THREE.Color();
+          const m4 = new THREE.Matrix4();
+          list.forEach((o, k) => {
+            const [x, z] = toXZ(o.u, o.v);
+            const [ex, ez] = toXZ(o.u + o.du, o.v + o.dv);
+            m4.makeRotationY(Math.atan2(ex - x, ez - z)).setPosition(x, o.y, z);
+            mesh.setMatrixAt(k, m4);
+            mesh.setColorAt(k, col.setHex(colors[Math.floor(o.c * colors.length)]));
+            mv.set([o.len, o.sp, o.ph], k * 3);
+          });
+          mesh.geometry.setAttribute("aMove", new THREE.InstancedBufferAttribute(mv, 3));
+          add(mesh, 0);
+        };
+        {
+          const r = rng(961);
+          const walkers = [], cars = [];
+          const busy = { down: 3, gate: 2, old: 3, canal: 2, terr: 1.5, works: 0.5, harb: 0.6 };
+          for (const b of blocks) {
+            const [f1, f2] = [e1(b.a), e2(b.a)];
+            const W2 = (x, y) => [b.u + f1[0] * x + f2[0] * y, b.v + f1[1] * x + f2[1] * y];
+            // sidewalk (1.5 m out from the block) and lane (on the block's side of the street)
+            for (const [off, isCar] of [[1.5, false], [3 + b.dd.st / 4, true]]) {
+              const ex = b.hx + off, ey = b.hy + off;
+              const corners = [[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]];
+              for (let k = 0; k < 4; k++) {
+                const A = W2(...corners[k]), B = W2(...corners[(k + 1) % 4]);
+                const y = flat([A, B, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]]);
+                if (y === null) continue;
+                const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+                const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
+                if (isCar) {
+                  if (r() < 0.45) cars.push({ u: A[0], v: A[1], du, dv, y, len, sp: 7 + r() * 7, ph: r() * 500, c: r() });
+                } else {
+                  const n = Math.floor(r() * busy[b.dd.id] * (b.park ? 0.5 : 1) * 1.5);
+                  for (let i = 0; i < n; i++) {
+                    const sgn = r() < 0.5 ? 1 : -1, side = (r() - 0.5) * 1.6;
+                    const [su, sv] = sgn > 0 ? A : B;
+                    walkers.push({ u: su - dv * side, v: sv + du * side, du: du * sgn, dv: dv * sgn, y, len, sp: 1.1 + r() * 0.5, ph: r() * 300, c: r() });
+                  }
+                }
+              }
+            }
+          }
+          // the promenade by the glass, round the Sky Well, the avenue's sidewalks
+          const chords = (cu, cv, rad, segLen, per, y) => {
+            const n = Math.round((2 * Math.PI * rad) / segLen);
+            for (let k = 0; k < n; k++) {
+              const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
+              const A = [cu + Math.cos(a0) * rad, cv + Math.sin(a0) * rad], B = [cu + Math.cos(a1) * rad, cv + Math.sin(a1) * rad];
+              const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+              for (let i = 0; i < per; i++) {
+                const sgn = r() < 0.5 ? 1 : -1, [su, sv] = sgn > 0 ? A : B, side = (r() - 0.5) * 3;
+                const du = ((B[0] - A[0]) / len) * sgn, dv = ((B[1] - A[1]) / len) * sgn;
+                walkers.push({ u: su * (1 + side / rad), v: sv * (1 + side / rad), du, dv, y, len, sp: 1 + r() * 0.6, ph: r() * 300, c: r() });
+              }
+            }
+          };
+          for (const rr of [C.R - 45, C.R - 30, C.R - 15]) chords(0, 0, rr, 40, 1, 0);
+          {
+            const n = 260;
+            for (let k = 0; k < n; k++) {
+              const a0 = (k / n) * Math.PI * 2, rad = WELL.ro + 3 + r() * 16, a1 = a0 + 24 / rad;
+              const A = [WELL.c[0] + Math.cos(a0) * rad, WELL.c[1] + Math.sin(a0) * rad], B = [WELL.c[0] + Math.cos(a1) * rad, WELL.c[1] + Math.sin(a1) * rad];
+              const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+              walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, y: 0, len, sp: 0.9 + r() * 0.6, ph: r() * 300, c: r() });
+            }
+            // and some out on the glass, looking down
+            for (let k = 0; k < 90; k++) {
+              const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (WELL.r - 5), b2 = r() * Math.PI * 2;
+              walkers.push({ u: WELL.c[0] + Math.cos(a) * rad, v: WELL.c[1] + Math.sin(a) * rad, du: Math.cos(b2), dv: Math.sin(b2), y: 0, len: 0.01, sp: 0, ph: 0, c: r() });
+            }
+          }
+          for (const sgn of [-1, 1]) for (let i = 0; i < 160; i++) {
+            const dir = r() < 0.5 ? 1 : -1, L0 = PLAZA + 10, L1 = C.R - 330;
+            walkers.push({ u: dir > 0 ? L0 : L1, v: sgn * (AV - 2 + (r() - 0.5) * 2.5), du: dir, dv: 0, y: 0, len: L1 - L0, sp: 1.1 + r() * 0.5, ph: r() * 2000, c: r() });
+          }
+          // cars on the avenue, two lanes each way
+          for (const [lane, dir] of [[-17, 1], [-10, 1], [10, -1], [17, -1]]) for (let i = 0; i < 26; i++) {
+            const L0 = PLAZA + 5, L1 = C.R - 330;
+            cars.push({ u: dir > 0 ? L0 : L1, v: lane, du: dir, dv: 0, y: 0, len: L1 - L0, sp: 10 + r() * 6, ph: r() * 4000, c: r() });
+          }
+          // people: legs, a body, a head
+          const colored = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
+          const personG = mergeGeometries([
+            colored(new THREE.BoxGeometry(0.32, 0.82, 0.2).translate(0, 0.41, 0), 0x3a3d44),
+            colored(new THREE.CylinderGeometry(0.17, 0.2, 0.68, 6).translate(0, 1.16, 0), 0xffffff),
+            colored(new THREE.SphereGeometry(0.115, 6, 4).translate(0, 1.62, 0), 0xe8c4a8),
+          ]);
+          const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople2", true), walkers.length);
+          place(walkers, pm, [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x34495e, 0x8e44ad, 0xd35400, 0x7f8c8d, 0x16a085, 0xe8d6b5]);
+          const carG = mergeGeometries([
+            new THREE.BoxGeometry(1.9, 0.75, 4.4).translate(0, 0.65, 0),
+            new THREE.BoxGeometry(1.7, 0.62, 2.3).translate(0, 1.33, -0.2),
+          ]);
+          const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), "cityCars", kU), "cityCars2", false);
+          const cm = new THREE.InstancedMesh(carG, carM, cars.length);
+          const carCols = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x23415f, 0xb5b5b5, 0x3b5d3a, 0xc9a227, 0x5a5f66, 0xe8e8e8, 0x6b2e1f];
+          place(cars, cm, carCols);
+          C.walkers = walkers.length;
+          C.cars = cars.length;
+          // the rim road's traffic: round the ring, its height from hR (a
+          // small table), two lanes each way
+          const HN = 1024, hd = new Float32Array(HN * 4);
+          for (let i = 0; i < HN; i++) hd[i * 4] = hR((i / HN) * Math.PI * 2);
+          const hTex = new THREE.DataTexture(hd, HN, 1, THREE.RGBAFormat, THREE.FloatType);
+          hTex.wrapS = THREE.RepeatWrapping;
+          hTex.needsUpdate = true;
+          const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), "cityRimCars", kU);
+          const rp = ringM.onBeforeCompile;
+          ringM.onBeforeCompile = (sh, rr) => {
+            rp(sh, rr);
+            sh.uniforms.uTime = cityU.uTime;
+            sh.uniforms.uNight = cityU.uNight;
+            sh.uniforms.uHR = { value: hTex };
+            sh.uniforms.uD = cityU.uD;
+            sh.uniforms.uP = cityU.uP;
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+              vML = position;
+              float th = aRim.x + aRim.y * uTime;
+              float hh = texture2D(uHR, vec2(fract(th / 6.2831853), 0.5)).r;
+              vec2 pu = vec2(cos(th), sin(th)) * aRim.z;
+              vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
+              vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
+              transformed = vec3(pxz.x + nxz.x * position.x + txz.x * position.z, hh + position.y, pxz.y + nxz.y * position.x + txz.y * position.z);`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+              float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
+              float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
+              totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
+          };
+          ringM.customProgramCacheKey = () => "cityRimCars2";
+          const NR = 160;
+          const rg = carG.clone();
+          const ra = new Float32Array(NR * 3);
+          const lanes = [[RIM.r0 + 2.2, 1], [RIM.r0 + 5.8, 1], [RIM.r1 - 5.8, -1], [RIM.r1 - 2.2, -1]];
+          for (let k = 0; k < NR; k++) {
+            const [rad, dir] = lanes[k % 4];
+            ra.set([r() * Math.PI * 2, (dir * (14 + r() * 8)) / rad, rad], k * 3);
+          }
+          rg.setAttribute("aRim", new THREE.InstancedBufferAttribute(ra, 3));
+          const rm = new THREE.InstancedMesh(rg, ringM, NR);
+          const col = new THREE.Color();
+          for (let k = 0; k < NR; k++) rm.setColorAt(k, col.setHex(carCols[k % carCols.length]));
+          add(rm, 0);
         }
         // The ground: one big sheet following the lie of the land, painted
         // with the plan (roads, sidewalks, parks, canal, plaza) from a canvas.
@@ -4358,8 +4565,30 @@
             g.fillRect(-b.hx - 3, -b.hy - 3, b.hx * 2 + 6, b.hy * 2 + 6);
             g.fillStyle = b.park ? "#2a3d20" : tint[b.dd.id];
             g.fillRect(-b.hx, -b.hy, b.hx * 2, b.hy * 2);
+            // the street's centre line all round (two-lane streets)
+            if (b.dd.st >= 9) {
+              const e = b.hx + 3 + b.dd.st / 2, f = b.hy + 3 + b.dd.st / 2;
+              g.strokeStyle = "rgba(205,190,140,0.75)";
+              g.lineWidth = 0.9;
+              g.setLineDash([3, 3]);
+              g.strokeRect(-e, -f, e * 2, f * 2);
+              g.setLineDash([]);
+            }
             g.restore();
           }
+          // soft shadows where the buildings meet the ground
+          g.shadowColor = "rgba(0,0,0,0.55)";
+          g.shadowBlur = 5;
+          for (const l of lots) {
+            g.save();
+            g.translate(l.u, l.v);
+            g.rotate(l.a);
+            g.fillStyle = tint[l.dd.id];
+            g.fillRect(-l.hx, -l.hy, l.hx * 2, l.hy * 2);
+            g.restore();
+          }
+          g.shadowBlur = 0;
+          g.shadowColor = "rgba(0,0,0,0)";
           // the park district: lawns between paths
           for (let k = 0; k < 2600; k++) {
             const r = Math.sqrt((k * 0.6180339) % 1) * (C.R - 90), a = k * 2.39996;
@@ -4376,9 +4605,7 @@
           g.strokeStyle = "#6c6962"; g.lineWidth = 1;
           for (let rr = 12; rr < PLAZA; rr += 12) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
           // the Sky Well in its park
-          disc(...WELL.c, WELL.ro + 25, "#8f8a80");
-          disc(...WELL.c, WELL.ro + 18, "#2a3d20");
-          disc(...WELL.c, WELL.ro + 6, "#8f8a80");
+          disc(...WELL.c, WELL.ro + 24, "#8f8a80");
           // the hilltop green, the core's pit, the museum's lawn, the pads
           disc(...HILL.c, 75, "#2a3d20");
           disc(...BOWL.c, 150, "#2a2826");
@@ -4392,7 +4619,25 @@
           tex.flipY = false;
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 8;
-          return { cv, tex, K, N };
+          // Pools of lamplight on the ground, for night (the ground's
+          // emissive map, turned up with the dark).
+          const lc = document.createElement("canvas");
+          lc.width = lc.height = 1024;
+          const lg = lc.getContext("2d");
+          lg.fillStyle = "#000";
+          lg.fillRect(0, 0, 1024, 1024);
+          const LK = 1024 / (2 * C.R);
+          lg.setTransform(D.x * LK, D.y * LK, P.x * LK, P.y * LK, 512, 512);
+          lg.globalCompositeOperation = "lighter";
+          const pool = lg.createRadialGradient(0, 0, 0, 0, 0, 13);
+          pool.addColorStop(0, "rgba(255,200,130,0.55)");
+          pool.addColorStop(1, "rgba(255,200,130,0)");
+          lg.fillStyle = pool;
+          for (const [u, v] of C.lampPts) { lg.save(); lg.translate(u, v); lg.fillRect(-13, -13, 26, 26); lg.restore(); }
+          const lightTex = new THREE.CanvasTexture(lc);
+          lightTex.flipY = false;
+          lightTex.colorSpace = THREE.SRGBColorSpace;
+          return { cv, tex, K, N, lightTex };
         })();
         C.plan = plan;
         C.landmarks = landmarks;
@@ -4408,7 +4653,12 @@
             ua.setXY(i, x / (2 * C.R) + 0.5, z / (2 * C.R) + 0.5);
           }
           gg.computeVertexNormals();
-          const gM = farLayer(new THREE.MeshStandardMaterial({ map: plan.tex, roughness: 0.92 }), "cityGround", kU);
+          const gM = farLayer(new THREE.MeshStandardMaterial({ map: plan.tex, roughness: 0.92, emissive: 0xffffff, emissiveMap: plan.lightTex, emissiveIntensity: 0 }), "cityGround", kU);
+          C.groundM = gM;
+          const grain = canvasTex(128, 128, (g, w, h) => {
+            const r = rng(941);
+            for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = 110 + r() * 110; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 1, 1); }
+          }, { srgb: false });
           const gPrev = gM.onBeforeCompile;
           gM.onBeforeCompile = (sh, rr) => {
             gPrev(sh, rr);
@@ -4433,10 +4683,18 @@
                 }
                 return false;
               }`;
-            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;\n" + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
+            sh.uniforms.uGrain = { value: grain };
+            sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+              {
+                // grain up close: two scales of noise, fading out with distance
+                float gk = clamp(1.6 - fwidth(vG.x) * 3.0, 0.0, 1.0);
+                float n = texture2D(uGrain, vG / 2.3).r * 0.6 + texture2D(uGrain, vG / 0.55).r * 0.4;
+                diffuseColor.rgb *= mix(1.0, 0.82 + n * 0.36, gk);
+              }`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;\nuniform sampler2D uGrain;\n" + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
               #include <clipping_planes_fragment>`);
           };
-          gM.customProgramCacheKey = () => "cityGround3";
+          gM.customProgramCacheKey = () => "cityGround4";
           add(new THREE.Mesh(gg, gM), 0);
         }
         // The deck under the ground (lowered below the bowl, with a hole for
@@ -4555,6 +4813,9 @@
             const want = d > C.R + 2500; // close enough to fly in: drawn normally
             if (want !== far) { far = want; setMode(far); }
             C.cityU.uNight.value = nightK;
+            C.cityU.uTime.value = t;
+            C.groundM.emissiveIntensity = nightK * 0.25;
+            C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
             C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
             C.bandM.color.setScalar(0.6 + nightK * 2.4);
             C.fallTex.offset.y = (t * 0.35) % 1;

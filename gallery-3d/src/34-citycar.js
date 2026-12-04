@@ -31,6 +31,8 @@
     const st = { ready: false, loading: false, failed: false, driving: false, near: false, view: 0, speed: 0, steer: 0, pos: new THREE.Vector3(), q: new THREE.Quaternion(), upsideT: 0 };
     const CAR = { M: 1300, F: 4800, VMAX: 58, LOCK: 0.55, HX: 0.95, HY: 0.38, HZ: 2.15, WX: 0.84, WZF: 1.38, WZR: -1.32, WR: 0.36, REST: 0.32 };
 
+    const dials = { cv: document.createElement("canvas"), at: -1, tex: null };
+    const wheelRig = new THREE.Group(), wheelSpin = new THREE.Group();
     // ---- The look: a low two-door, red, its lights on at night.
     const root = new THREE.Group();
     root.userData.keep = true;
@@ -99,6 +101,48 @@
         h.rotation.y = s2 * 0.12;
       }
       part(new THREE.BoxGeometry(1.5, 0.07, 0.04), tailM, 0, 0.47, -2.24);
+      // The inside (look-and-feel pass 10, 2026-12-04: from the seat you
+      // saw the top of a red block and the roof's underside): a dark tub
+      // over the body's top, two seats, a dashboard with live dials, a
+      // steering wheel that turns, the windscreen's pillars, a mirror.
+      const trim = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.85 });
+      const seatM = new THREE.MeshStandardMaterial({ color: 0x2a2523, roughness: 0.9 });
+      part(new THREE.BoxGeometry(1.74, 0.03, 2.3), trim, 0, 0.69, -0.35).castShadow = false; // (over the body's top, which its rounded edge lifts to 0.67)
+      for (const x of [0.38, -0.38]) {
+        part(new THREE.BoxGeometry(0.5, 0.12, 0.5), seatM, x, 0.68, -0.25).castShadow = false;
+        const back = part(new THREE.BoxGeometry(0.5, 0.6, 0.12), seatM, x, 0.95, -0.55);
+        back.rotation.x = -0.2;
+        back.castShadow = false;
+      }
+      const dash = part(new THREE.BoxGeometry(1.62, 0.16, 0.42), trim, 0, 0.7, 0.62);
+      dash.castShadow = false;
+      // the pillars either side of the windscreen, and along the roof's edges
+      for (const x of [0.76, -0.76]) {
+        const pl = part(new THREE.BoxGeometry(0.06, 0.48, 0.07), trim, x, 0.79, 0.52);
+        pl.rotation.x = -0.92;
+        pl.castShadow = false;
+        part(new THREE.BoxGeometry(0.05, 0.05, 1.0), trim, x, 0.95, -0.35).castShadow = false;
+      }
+      part(new THREE.BoxGeometry(0.22, 0.06, 0.03), trim, 0, 0.92, 0.2).castShadow = false; // mirror
+      // the dials: drawn into a little canvas a few times a second while you drive
+      dials.cv.width = 256; dials.cv.height = 96;
+      dials.tex = new THREE.CanvasTexture(dials.cv);
+      dials.tex.colorSpace = THREE.SRGBColorSpace;
+      const face = part(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshBasicMaterial({ map: dials.tex, toneMapped: false }), 0.38, 0.79, 0.46);
+      face.rotation.set(-0.35, Math.PI, 0);
+      face.rotation.order = "YXZ";
+      face.castShadow = false;
+      const hood = part(new THREE.BoxGeometry(0.5, 0.05, 0.16), trim, 0.38, 0.88, 0.48);
+      hood.castShadow = false;
+      // the wheel: a rim and a hub, on its column
+      wheelRig.position.set(0.38, 0.64, 0.34);
+      wheelRig.rotation.x = -0.35;
+      root.add(wheelRig);
+      const rimG = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 8, 28), trim);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12).rotateX(Math.PI / 2), trim);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.025, 0.02), trim);
+      wheelSpin.add(rimG, hub, spoke);
+      wheelRig.add(wheelSpin);
     }
     const wheels = [];
     for (const [x, z] of [[CAR.WX, CAR.WZF], [-CAR.WX, CAR.WZF], [CAR.WX, CAR.WZR], [-CAR.WX, CAR.WZR]]) {
@@ -338,7 +382,7 @@
       up.set(0, 1, 0).applyQuaternion(st.q);
       const world = tmp.copy(st.pos).add(O);
       if (st.view === 1) {
-        const seat = new THREE.Vector3(0.38, 1.02, -0.1).applyQuaternion(st.q).add(world);
+        const seat = new THREE.Vector3(0.38, 0.86, -0.12).applyQuaternion(st.q).add(world); // (below the roof now: it was in it)
         return { x: seat.x, y: seat.y, z: seat.z, yaw: Math.atan2(-fwd.x, -fwd.z), pitch: Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)) - 0.05, roll: 0, fov: 1 + Math.min(0.15, Math.abs(st.speed) * 3.6 / 1100) };
       }
       const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
@@ -375,6 +419,27 @@
           w.position.y = 0.35 - len;
           w.quaternion.setFromAxisAngle(wv.set(0, 1, 0), i < 2 ? st.steer : 0).multiply(wq.setFromAxisAngle(wv.set(1, 0, 0), vc.wheelRotation(i) ?? 0));
         } else w.position.y = 0.35 - CAR.REST;
+      }
+      // the steering wheel turns with the front wheels (about 6 times more)
+      wheelSpin.rotation.z = -st.steer * 6;
+      if (st.driving && st.view === 1 && performance.now() / 1000 - dials.at > 0.1) {
+        dials.at = performance.now() / 1000;
+        const g = dials.cv.getContext("2d"), kmh = Math.abs(st.speed) * 3.6;
+        g.fillStyle = "#08090b"; g.fillRect(0, 0, 256, 96);
+        const dial = (cx, val, max, label, red) => {
+          g.strokeStyle = "#3a3d44"; g.lineWidth = 6; g.beginPath(); g.arc(cx, 54, 34, Math.PI * 0.8, Math.PI * 2.2); g.stroke();
+          if (red) { g.strokeStyle = "#a83224"; g.beginPath(); g.arc(cx, 54, 34, Math.PI * (0.8 + 1.4 * red), Math.PI * 2.2); g.stroke(); }
+          const a = Math.PI * (0.8 + 1.4 * Math.min(1, val / max));
+          g.strokeStyle = "#ff8a3a"; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, 54); g.lineTo(cx + Math.cos(a) * 30, 54 + Math.sin(a) * 30); g.stroke();
+          g.fillStyle = "#cfd3d8"; g.font = "bold 10px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(label, cx, 88);
+        };
+        dial(52, kmh, 220, "km/h");
+        dial(204, rpm, 7000, "rpm x1000", 6200 / 7000);
+        g.fillStyle = "#f0f2f4"; g.font = "bold 22px system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText(`${Math.round(kmh)}`, 128, 46);
+        g.fillStyle = "#ffb070"; g.font = "bold 16px system-ui, sans-serif";
+        g.fillText(st.speed < -0.5 ? "R" : `${gear + 1}`, 128, 70);
+        dials.tex.needsUpdate = true;
       }
       const night = C.cityU.uNight.value;
       headM.color.setRGB(1, 0.95, 0.85).multiplyScalar(0.6 + night * 2.2);

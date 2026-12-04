@@ -9369,7 +9369,12 @@
       for (let u = PLAZA + 20; u < C.R - 90; u += 30) for (const s of [-1, 1]) lamps.push([u, s * (AV - 2)]);
       for (let a = 0; a < Math.PI * 2; a += 30 / (C.R - 60)) lamps.push(pol(a / DEG, C.R - 57));
       for (const q of C.extraLamps) lamps.push(q);
-      for (let a = 0; a < Math.PI * 2; a += 30 / 1100) for (const s2 of [-11.5, 11.5]) { const rr = rO(a) + s2; lamps.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+      // (not where the ring crosses the avenue or the canal: they stood in the lanes)
+      for (let a = 0; a < Math.PI * 2; a += 30 / 1100) for (const s2 of [-11.5, 11.5]) {
+        const rr = rO(a) + s2, u = Math.cos(a) * rr, v = Math.sin(a) * rr;
+        if ((u > 0 && Math.abs(v) < AV + 3) || segDist(u, v, CANAL) < CANAL_W + 4) continue;
+        lamps.push([u, v]);
+      }
       // round the Sky Well's rim and on its shelves
       for (let a = 0.03; a < Math.PI * 2; a += 0.09) lamps.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4)]);
       const poleG = mergeGeometries([
@@ -9433,6 +9438,7 @@
         colored(new THREE.IcosahedronGeometry(1.9, 0).translate(0.9, 6.9, 0.4), 0x4b7a35),
       ]);
       const tm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), "cityTree", kU);
+      C.treePts = pts; // (solid for the car: 34-citycar.js)
       const trees = new THREE.InstancedMesh(treeG, tm, pts.length);
       const m4 = new THREE.Matrix4();
       const tc = new THREE.Color();
@@ -10427,15 +10433,62 @@
     const headM = new THREE.MeshBasicMaterial({ color: 0xfff3d8 });
     const tailM = new THREE.MeshBasicMaterial({ color: 0xff2a14 });
     const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
-    part(new THREE.BoxGeometry(1.86, 0.5, 4.3), paint, 0, 0.42, 0);
-    part(new THREE.BoxGeometry(1.7, 0.18, 1.5), paint, 0, 0.74, 1.25); // bonnet
-    part(new THREE.BoxGeometry(1.56, 0.5, 1.9), glass, 0, 0.92, -0.25); // the cabin's glass
-    part(new THREE.BoxGeometry(1.5, 0.06, 1.7), paint, 0, 1.19, -0.3); // roof
-    part(new THREE.BoxGeometry(1.9, 0.14, 0.2), black, 0, 0.26, 2.12); // bumpers
-    part(new THREE.BoxGeometry(1.9, 0.14, 0.2), black, 0, 0.26, -2.12);
-    for (const s of [-1, 1]) {
-      part(new THREE.BoxGeometry(0.42, 0.12, 0.04), headM, s * 0.62, 0.55, 2.16);
-      part(new THREE.BoxGeometry(0.42, 0.1, 0.04), tailM, s * 0.62, 0.56, -2.16);
+    // (Look-and-feel pass 2, 2026-12-04: it was a stack of boxes.) The body
+    // from a side profile, extruded across the car with rounded edges: a
+    // low nose, a long bonnet, a fastback cabin, wheel arches cut in; the
+    // glasshouse above the waist as its own narrower piece, a painted roof
+    // over it; lights as a bar at the back and two lamps at the front.
+    const extrudeX = (shape, width, bevel) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 10 });
+      g.translate(0, 0, -width / 2);
+      g.rotateY(-Math.PI / 2); // the profile's x becomes the car's +z (forward)
+      g.computeVertexNormals();
+      return g;
+    };
+    {
+      const sh = new THREE.Shape();
+      sh.moveTo(-2.18, 0.02);
+      sh.lineTo(-1.76, 0.02);
+      sh.absarc(-1.32, 0.03, 0.44, Math.PI, 0, true);
+      sh.lineTo(0.94, 0.03);
+      sh.absarc(1.38, 0.03, 0.44, Math.PI, 0, true);
+      sh.lineTo(2.2, 0.03);
+      sh.lineTo(2.27, 0.24);
+      sh.quadraticCurveTo(2.26, 0.42, 2.04, 0.47);
+      sh.lineTo(0.86, 0.6);
+      sh.lineTo(-1.52, 0.6);
+      sh.lineTo(-2.14, 0.56);
+      sh.quadraticCurveTo(-2.26, 0.52, -2.25, 0.3);
+      sh.lineTo(-2.18, 0.02);
+      part(extrudeX(sh, 1.74, 0.07), paint, 0, 0, 0);
+      const gl = new THREE.Shape();
+      gl.moveTo(0.88, 0.58);
+      gl.lineTo(0.16, 0.96);
+      gl.quadraticCurveTo(-0.35, 1.02, -0.86, 0.95);
+      gl.lineTo(-1.55, 0.58);
+      gl.lineTo(0.88, 0.58);
+      part(extrudeX(gl, 1.56, 0.05), glass, 0, 0, 0);
+      const rf = new THREE.Shape();
+      rf.moveTo(0.1, 0.975);
+      rf.quadraticCurveTo(-0.35, 1.05, -0.8, 0.975);
+      rf.lineTo(-0.78, 0.94);
+      rf.quadraticCurveTo(-0.35, 1.0, 0.08, 0.94);
+      rf.lineTo(0.1, 0.975);
+      part(extrudeX(rf, 1.6, 0.03), paint, 0, 0.01, 0);
+      // the dark insides of the arches, between the wheels
+      for (const z of [CAR.WZF, CAR.WZR]) part(new THREE.BoxGeometry(1.2, 0.5, 0.95), black, 0, 0.22, z);
+      // bumpers' lower lips, mirrors, plates
+      part(new THREE.BoxGeometry(1.8, 0.1, 0.16), black, 0, 0.06, 2.2);
+      part(new THREE.BoxGeometry(1.8, 0.1, 0.16), black, 0, 0.06, -2.2);
+      for (const s2 of [-1, 1]) part(new THREE.BoxGeometry(0.1, 0.09, 0.2), paint, s2 * 0.98, 0.68, 0.72);
+      const plate = new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.6 });
+      part(new THREE.BoxGeometry(0.5, 0.12, 0.02), plate, 0, 0.2, -2.29);
+      part(new THREE.BoxGeometry(0.5, 0.12, 0.02), plate, 0, 0.17, 2.3);
+      for (const s2 of [-1, 1]) {
+        const h = part(new THREE.BoxGeometry(0.44, 0.12, 0.08), headM, s2 * 0.6, 0.37, 2.22);
+        h.rotation.y = s2 * 0.12;
+      }
+      part(new THREE.BoxGeometry(1.5, 0.07, 0.04), tailM, 0, 0.47, -2.24);
     }
     const wheels = [];
     for (const [x, z] of [[CAR.WX, CAR.WZF], [-CAR.WX, CAR.WZF], [CAR.WX, CAR.WZR], [-CAR.WX, CAR.WZR]]) {
@@ -10536,6 +10589,9 @@
         // the raised rim road, from its road surface
         // and the tunnel's lid (the promenade over it)
         for (const g of [C.rimRoadGeo, C.rimLidGeo]) if (g) put(RAPIER.ColliderDesc.trimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array)));
+        // street lamps and tree trunks (look-and-feel pass 2: you drove through them)
+        for (const [u, v] of C.lampPts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(4, 0.16).setTranslation(x, groundAt(x, z) + 4, z)); }
+        for (const [u, v] of C.treePts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(2.5, 0.3).setTranslation(x, groundAt(x, z) + 2.5, z)); }
         // the canal's bridges (decks 0.35 up)
         for (const b of C.bridges) {
           const [x, z] = toXZ(b.u, b.v), [ex, ez] = toXZ(Math.cos(b.a), Math.sin(b.a));
@@ -10606,6 +10662,15 @@
       for (let i = 0; i < 4; i++) vc.setWheelBrake(i, braking ? 28 : hand && i >= 2 ? 60 : pedal === 0 ? 1.2 : 0);
       vc.updateVehicle(dt);
       world.step();
+      // for the sound: the throttle, how much it's sliding sideways, knocks
+      const lv = body.linvel();
+      tmp.set(1, 0, 0).applyQuaternion(body.rotation());
+      st.slide = Math.abs(lv.x * tmp.x + lv.y * tmp.y + lv.z * tmp.z);
+      st.throttle = Math.abs(pedal) * (braking ? 0 : 1);
+      st.skid = braking && Math.abs(v) > 6 ? 1 : hand && Math.abs(v) > 4 ? 0.8 : 0;
+      const sp = Math.hypot(lv.x, lv.y, lv.z);
+      if (st.lastSp - sp > 4) st.knock = Math.max(st.knock || 0, Math.min(1, (st.lastSp - sp) / 14));
+      st.lastSp = sp;
     }
 
     function readPose() {
@@ -10664,7 +10729,7 @@
       const world = tmp.copy(st.pos).add(O);
       if (st.view === 1) {
         const seat = new THREE.Vector3(0.38, 1.02, -0.1).applyQuaternion(st.q).add(world);
-        return { x: seat.x, y: seat.y, z: seat.z, yaw: Math.atan2(-fwd.x, -fwd.z), pitch: Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)) - 0.05, roll: 0 };
+        return { x: seat.x, y: seat.y, z: seat.z, yaw: Math.atan2(-fwd.x, -fwd.z), pitch: Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)) - 0.05, roll: 0, fov: 1 + Math.min(0.15, Math.abs(st.speed) * 3.6 / 1100) };
       }
       const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
       const want = world.clone().addScaledVector(flat, -7.5).add(new THREE.Vector3(0, 2.7, 0));
@@ -10673,7 +10738,9 @@
       if (!camInit) { camPos.copy(want); camInit = true; }
       camPos.lerp(want, 0.14);
       const look = world.clone().addScaledVector(flat, 3).add(new THREE.Vector3(0, 1.1, 0)).sub(camPos);
-      return { x: camPos.x, y: camPos.y, z: camPos.z, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0 };
+      // the faster, the wider the view and the more it trembles
+      const kmh = Math.abs(st.speed) * 3.6, sh = Math.max(0, kmh - 90) / 3000 + (st.knock || 0) * 0.05;
+      return { x: camPos.x + (Math.random() - 0.5) * sh, y: camPos.y + (Math.random() - 0.5) * sh, z: camPos.z, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, fov: 1 + Math.min(0.2, kmh / 900) };
     }
 
     // ---- Speed, on screen while you drive.
@@ -10683,7 +10750,7 @@
     let hudOn = false;
     function hud(on) {
       if (on !== hudOn) { hudOn = on; hudEl.style.display = on ? "block" : "none"; }
-      if (on) hudEl.textContent = `${Math.round(Math.abs(st.speed) * 3.6)} km/h`;
+      if (on) hudEl.textContent = `${Math.round(Math.abs(st.speed) * 3.6)} km/h  ·  ${st.speed < -0.5 ? "R" : gear + 1}`;
     }
 
     // ---- The car on screen: body and wheels where physics has them.
@@ -10701,7 +10768,66 @@
       }
       const night = C.cityU.uNight.value;
       headM.color.setRGB(1, 0.95, 0.85).multiplyScalar(0.6 + night * 2.2);
-      tailM.color.setRGB(1, 0.16, 0.08).multiplyScalar(0.5 + night * 1.5);
+      tailM.color.setRGB(1, 0.16, 0.08).multiplyScalar((0.5 + night * 1.5) * (st.skid > 0 || (st.throttle === 0 && st.driving && Math.abs(st.speed) > 1) ? 2.2 : 1));
+      // the headlights' pool on the road ahead after dark
+      fwd.set(0, 0, 1).applyQuaternion(st.q);
+      const ax = st.pos.x + fwd.x * 9, az = st.pos.z + fwd.z * 9;
+      beam.position.set(ax + O.x, groundAt(ax, az) + O.y + 0.06, az + O.z);
+      beam.rotation.y = Math.atan2(fwd.x, fwd.z);
+      beamM.opacity = night * 0.4;
+      beam.visible = night > 0.02;
+    }
+    const beamM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff1d6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 15).rotateX(-Math.PI / 2), beamM);
+    beam.frustumCulled = false;
+    R.add(beam);
+
+    // ---- Its sound: an engine that climbs through five gears (two
+    // oscillators at the firing rate, filtered, louder on the throttle),
+    // tyres squealing when it slides or locks up, wind with speed, a thud
+    // when it hits something. Only while you're driving.
+    const GEARS = [13, 23, 34, 46, 60]; // m/s at the top of each
+    let snd = null, gear = 0, rpm = 900;
+    function sound(dt) {
+      if (!audio || audio.ctx.state !== "running") return;
+      const ctx = audio.ctx, now = ctx.currentTime;
+      if (!snd) {
+        const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(audio.master);
+        const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.Q.value = 2;
+        const o1 = ctx.createOscillator(); o1.type = "sawtooth";
+        const o2 = ctx.createOscillator(); o2.type = "square";
+        const g1 = ctx.createGain(); g1.gain.value = 0.5;
+        const g2 = ctx.createGain(); g2.gain.value = 0.18;
+        o1.connect(g1).connect(lp); o2.connect(g2).connect(lp);
+        const eng = ctx.createGain(); eng.gain.value = 0;
+        lp.connect(eng).connect(bus);
+        const noise = (type, f, q) => { const n = ctx.createBufferSource(); n.buffer = audio.noise; n.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; n.connect(fl).connect(g).connect(bus); n.start(); return g; };
+        const tyres = noise("bandpass", 1100, 6), wind = noise("lowpass", 450, 0.7), thud = noise("lowpass", 180, 0.8);
+        o1.start(); o2.start();
+        snd = { bus, lp, o1, o2, eng, tyres, wind, thud };
+      }
+      const on = st.driving ? 1 : 0, v = Math.abs(st.speed);
+      // the gearbox: up near the top of a gear, down when it falls well below
+      if (gear < GEARS.length - 1 && v > GEARS[gear] * 0.95) gear++;
+      if (gear > 0 && v < GEARS[gear - 1] * 0.6) gear--;
+      const lo = gear ? GEARS[gear - 1] * 0.55 : 0;
+      const target = 900 + Math.max(0, Math.min(1, (v - lo) / (GEARS[gear] - lo))) * 5600 + (st.throttle || 0) * (v < 2 ? 1800 : 300);
+      rpm += (target - rpm) * Math.min(1, dt * 7);
+      const f = rpm / 30; // a four-cylinder's firing rate
+      snd.bus.gain.setTargetAtTime(on * 0.55, now, 0.2);
+      snd.o1.frequency.setTargetAtTime(f, now, 0.03);
+      snd.o2.frequency.setTargetAtTime(f * 0.5, now, 0.03);
+      snd.lp.frequency.setTargetAtTime(500 + (st.throttle || 0) * 1700 + rpm * 0.12, now, 0.05);
+      snd.eng.gain.setTargetAtTime(0.1 + (st.throttle || 0) * 0.16, now, 0.05);
+      const slide = Math.max(Math.min(1, Math.max(0, (st.slide || 0) - 3) / 6), st.skid || 0) * Math.min(1, v / 5);
+      snd.tyres.gain.setTargetAtTime(slide * 0.22, now, 0.04);
+      snd.wind.gain.setTargetAtTime(Math.min(0.35, (v / 55) ** 2 * 0.35), now, 0.2);
+      if (st.knock > 0.05) {
+        snd.thud.gain.cancelScheduledValues(now);
+        snd.thud.gain.setValueAtTime(st.knock * 1.2, now);
+        snd.thud.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        st.knock = 0;
+      }
     }
 
     // Put it somewhere (city u, v; heading along +u turned by `a`), at rest.
@@ -10748,6 +10874,7 @@
           else if (up.y > 0.8 && t - lastGood.t > 1) { lastGood.pos.copy(st.pos); lastGood.q.copy(st.q); lastGood.t = t; }
         }
         pose();
+        sound(dt);
         hud(st.driving && here);
       },
     };

@@ -60,7 +60,7 @@ time.sleep(1)
 page.shot("shots/car-seat.png")
 key("KeyV"); key("KeyV", False)
 # up into the Old Quarter's hills: put it on a slope and drive
-page.eval(f"{CAR}.teleport(820, 560, 0)")
+page.eval(f"(() => {{ const C = {CITY}; const a = 0.75, rr = C.layout.rO(a) - 2.5; {CAR}.teleport(Math.cos(a) * rr, Math.sin(a) * rr, a + Math.PI / 2); }})()")
 time.sleep(1.5)
 print("on the hill:", state())
 key("KeyW")

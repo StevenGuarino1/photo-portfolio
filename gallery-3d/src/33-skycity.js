@@ -1265,7 +1265,12 @@
       for (let u = PLAZA + 20; u < C.R - 90; u += 30) for (const s of [-1, 1]) lamps.push([u, s * (AV - 2)]);
       for (let a = 0; a < Math.PI * 2; a += 30 / (C.R - 60)) lamps.push(pol(a / DEG, C.R - 57));
       for (const q of C.extraLamps) lamps.push(q);
-      for (let a = 0; a < Math.PI * 2; a += 30 / 1100) for (const s2 of [-11.5, 11.5]) { const rr = rO(a) + s2; lamps.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+      // (not where the ring crosses the avenue or the canal: they stood in the lanes)
+      for (let a = 0; a < Math.PI * 2; a += 30 / 1100) for (const s2 of [-11.5, 11.5]) {
+        const rr = rO(a) + s2, u = Math.cos(a) * rr, v = Math.sin(a) * rr;
+        if ((u > 0 && Math.abs(v) < AV + 3) || segDist(u, v, CANAL) < CANAL_W + 4) continue;
+        lamps.push([u, v]);
+      }
       // round the Sky Well's rim and on its shelves
       for (let a = 0.03; a < Math.PI * 2; a += 0.09) lamps.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4)]);
       const poleG = mergeGeometries([
@@ -1329,6 +1334,7 @@
         colored(new THREE.IcosahedronGeometry(1.9, 0).translate(0.9, 6.9, 0.4), 0x4b7a35),
       ]);
       const tm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), "cityTree", kU);
+      C.treePts = pts; // (solid for the car: 34-citycar.js)
       const trees = new THREE.InstancedMesh(treeG, tm, pts.length);
       const m4 = new THREE.Matrix4();
       const tc = new THREE.Color();

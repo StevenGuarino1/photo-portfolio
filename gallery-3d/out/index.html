@@ -3360,8 +3360,48 @@
         // The lie of the land.
         const HILL = { c: pol(172, 900), r0: 110, r1: 520, top: 30, steps: 4 };
         const BOWL = { c: pol(232, 760), r0: 130, r1: 400, depth: 16 };
-        const WELL = { c: pol(128, 830), r: 55 };
+        // The Sky Well (Steven, 2026-12-03: "make this way bigger and more of
+        // a central part ... imply that people are living under here ...
+        // people are living in the walls of the side of the thing too"): the
+        // heart of the Canal District. A sunken neighbourhood steps down in
+        // three terraces (homes in each riser, facing in) to a ring plaza
+        // 30 m down, round a glass floor 300 m across over a shaft lined with
+        // homes all the way down through the hull to the open sky. A ramp
+        // down each riser, along it.
+        const WELL = { c: pol(122, 1030), r: 150, ro: 275 };
+        const RISERS = [{ r: 270, a: 0, b: -10 }, { r: 232, a: -10, b: -20 }, { r: 195, a: -20, b: -30 }];
+        const RAMPS = RISERS.map((q, k) => ({ ...q, phi0: [200, 330, 80][k] * DEG, len: 95 / q.r, w: 10 }));
+        const angFrom = (a, a0) => (((a - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        const wellH = (u, v) => {
+          const du = u - WELL.c[0], dv = v - WELL.c[1], dw = Math.hypot(du, dv);
+          let h = 0;
+          for (const q of RISERS) if (dw < q.r) h = q.b;
+          const a = Math.atan2(dv, du);
+          for (const q of RAMPS) {
+            if (dw >= q.r || dw < q.r - q.w) continue;
+            const t = angFrom(a, q.phi0) / q.len;
+            if (t <= 1) h = Math.max(h, q.a + (q.b - q.a) * t);
+          }
+          return h;
+        };
+        // The rim road: up on a viaduct most of the way round, down to the
+        // ground at three junctions, and into a covered tunnel along the
+        // Engine Works side. hR(theta) is its height (theta from the Gate).
+        const RIM = { r0: C.R - 78, r1: C.R - 62 };
+        const RIMK = [[0, 12], [25, 12], [40, 0], [52, 0], [67, 12], [148, 12], [163, 0], [175, 0], [190, -12], [250, -12], [262, 0], [274, 0], [289, 12], [360, 12]];
+        const hR = (th) => {
+          let d = (th / DEG) % 360;
+          if (d < 0) d += 360;
+          for (let i = 0; i + 1 < RIMK.length; i++) {
+            const [a0, h0] = RIMK[i], [a1, h1] = RIMK[i + 1];
+            if (d <= a1) return h0 + (h1 - h0) * sm((d - a0) / (a1 - a0));
+          }
+          return 12;
+        };
+        const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
+        C.hR = hR; C.RIM = RIM; C.inRim = inRim;
         const H = (u, v) => {
+          if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro) return wellH(u, v);
           let h = 0;
           const dh = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
           if (dh < HILL.r1) {
@@ -3402,7 +3442,13 @@
         // Places kept clear of blocks: the plaza, the rim (a road, then a
         // promenade against the glass), the avenue, the ring boulevard, the
         // canal and its quays, and the landmarks' sites.
-        const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(114, 660), pol(124, 760), WELL.c];
+        const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(113, 650)];
+        {
+          const [px, py] = CANAL[CANAL.length - 1], dx = px - WELL.c[0], dy = py - WELL.c[1], l = Math.hypot(dx, dy);
+          CANAL.push([WELL.c[0] + (dx / l) * (WELL.ro - 2), WELL.c[1] + (dy / l) * (WELL.ro - 2)]);
+        }
+        const CANAL_W = 7; // half the water's width
+        C.canalW = CANAL_W;
         const segDist = (u, v, pts) => {
           let best = Infinity;
           for (let i = 0; i + 1 < pts.length; i++) {
@@ -3413,11 +3459,12 @@
           }
           return best;
         };
+        C.canalD = (u, v) => segDist(u, v, CANAL);
         const MUSEUM = { c: pol(320, 1080) };
         const GTOWER = { c: pol(163, 1200) };
         const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
         const SITES = [
-          { c: WELL.c, r: 100 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
+          { c: WELL.c, r: WELL.ro + 25 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
           ...PADS.map((c) => ({ c, r: 60 })),
         ];
         const reserved = (u, v) => {
@@ -3564,6 +3611,7 @@
               .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
           };
           mat.customProgramCacheKey = () => "cityBlds3";
+          C.bldMat = mat;
           const mesh = new THREE.InstancedMesh(geo, mat, boxes.length);
           const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
           const col = new THREE.Color();
@@ -3630,52 +3678,257 @@
           }
           landmarks.push({ name: "Seven Spires", u: 0, v: 0 });
         }
-        // The Sky Well: a glass floor over a shaft down through the deck and
-        // the hull, so you look 5 km straight down. The canal pours into it
-        // and falls out of the city's underside as a long plume of mist.
+        // The Sky Well: see WELL above. Everything here is in the root's own
+        // coordinates (geometry translated into place), so the shaders can
+        // use the position directly.
         const [wx, wz] = toXZ(...WELL.c);
-        C.well = { x: wx, z: wz, r: WELL.r };
+        C.well = { x: wx, z: wz, r: WELL.r, ro: WELL.ro, c: WELL.c };
+        C.lines = C.lines ?? []; // open walls: [u0, v0, u1, v1, yLo, yHi] (heights from the city floor)
+        // The hull's underside, as a height at a given distance from the
+        // city's centre (things in the shaft stop there).
+        const coneY = (rho) => -6 * S - ((C.R - rho) / (C.R * 0.68)) * 130 * S;
+        const coneGLSL = `float coneY(float rho) { return ${(-6 * S).toFixed(2)} - ((${C.R.toFixed(1)} - rho) / ${(C.R * 0.68).toFixed(1)}) * ${(130 * S).toFixed(2)}; }`;
+        // Cut a material off below the hull (for the shaft and what's in it).
+        const hullClip = (m, key) => {
+          const p = m.onBeforeCompile;
+          m.onBeforeCompile = (sh, rr) => {
+            p(sh, rr);
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHC;").replace("#include <begin_vertex>", `#include <begin_vertex>
+              #ifdef USE_INSTANCING
+                vHC = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+              #else
+                vHC = transformed;
+              #endif`);
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vHC;\n${coneGLSL}`).replace("#include <clipping_planes_fragment>", "if (vHC.y < coneY(length(vHC.xz))) discard;\n#include <clipping_planes_fragment>");
+          };
+          m.customProgramCacheKey = () => key;
+          return m;
+        };
+        // Homes on a curved wall, seen from inside the circle: little houses
+        // side by side and stacked, each its own colour, with windows (most
+        // lit at night: people live here), doors on the bottom floor of the
+        // terraces, balcony slabs.
+        const homeWall = (key, { floor = 3.4, bay = 2.8, y0 = 0, doors = false, clip = false } = {}) => {
+          const m = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.05, side: THREE.BackSide }), key, kU);
+          const p = m.onBeforeCompile;
+          m.onBeforeCompile = (sh, rr) => {
+            p(sh, rr);
+            Object.assign(sh.uniforms, cityU);
+            sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHW = transformed;");
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+              varying vec3 vHW;
+              uniform float uNight;
+              ${coneGLSL}
+              float hH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
+              .replace("#include <clipping_planes_fragment>", `${clip ? "if (vHW.y < coneY(length(vHW.xz))) discard;" : ""}\n#include <clipping_planes_fragment>`)
+              .replace("#include <color_fragment>", `#include <color_fragment>
+              vec2 hd = vHW.xz - vec2(${wx.toFixed(2)}, ${wz.toFixed(2)});
+              float along = atan(hd.y, hd.x) * length(hd);
+              float fl = (vHW.y - (${y0.toFixed(2)})) / ${floor.toFixed(2)}, bay = along / ${bay.toFixed(2)};
+              float fy = fract(fl), fx = fract(bay);
+              // a house is 2-4 bays wide and 2-3 floors tall, by hash
+              float hw = 2.0 + floor(hH(vec3(floor(bay / 3.0), floor(fl / 3.0), 1.0)) * 3.0);
+              float hid = floor(bay / hw);
+              float tone = hH(vec3(hid, floor(fl / 3.0), 2.0));
+              vec3 wallC = mix(mix(vec3(0.86, 0.80, 0.70), vec3(0.72, 0.52, 0.40), step(0.55, tone)), vec3(0.62, 0.68, 0.72), step(0.82, tone));
+              float seam = 1.0 - step(0.04, fract(bay / hw)) ;
+              float win = step(0.22, fx) * step(fx, 0.78) * step(0.28, fy) * step(fy, 0.82);
+              ${doors ? "float door = step(fl, 1.0) * step(0.35, fx) * step(fx, 0.65) * step(fy, 0.78) * step(0.5, hH(vec3(floor(bay), 3.0, 3.0))); win = max(win * (1.0 - step(fl, 1.0)), 0.0);" : "float door = 0.0;"}
+              float slab = 1.0 - step(0.07, fy);
+              float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
+              win = mix(win, 0.4, aa); slab = mix(slab, 0.07, aa); door *= 1.0 - aa;
+              diffuseColor.rgb = wallC;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.07, 0.08), win);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.12, 0.08), door);
+              diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.5, max(slab, seam * (1.0 - aa)));
+              float lit = step(hH(vec3(floor(bay), floor(fl), 5.0)), 0.3 + 0.5 * uNight);
+              vec3 glow = mix(vec3(1.0, 0.74, 0.45), vec3(1.0, 0.86, 0.62), hH(vec3(floor(bay), floor(fl), 6.0)));
+              vec3 hEm = glow * (win * lit * (0.05 + uNight * 0.6) + door * uNight * 0.25);`)
+              .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, win);")
+              .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += hEm;");
+          };
+          m.customProgramCacheKey = () => key;
+          return m;
+        };
+        const wellPt = (rad, a) => toXZ(WELL.c[0] + Math.cos(a) * rad, WELL.c[1] + Math.sin(a) * rad);
+        const wellLine = (r0, a0, r1, a1, lo, hi) => C.lines.push([WELL.c[0] + Math.cos(a0) * r0, WELL.c[1] + Math.sin(a0) * r0, WELL.c[0] + Math.cos(a1) * r1, WELL.c[1] + Math.sin(a1) * r1, lo, hi]);
         {
-          const shaftM = farLayer(new THREE.MeshStandardMaterial({ color: 0x24282e, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide }), "cityShaft", kU);
-          const sh = add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r + 1, WELL.r + 1, 425, 64, 1, true), shaftM), 0);
-          sh.position.set(wx, -212, wz);
+          const paveM = farLayer(new THREE.MeshStandardMaterial({ color: 0x9a948a, roughness: 0.85 }), "cityPave", kU);
+          const ringAt = (r0, r1, y, m, n = 160) => { const o = add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, n, 1).rotateX(-Math.PI / 2).translate(wx, y, wz), m), 0); return o; };
+          // the shelves, and the ground's edge round the top
+          ringAt(RISERS[0].r, WELL.ro + 1, 0.04, paveM);
+          ringAt(RISERS[1].r, RISERS[0].r, RISERS[0].b, paveM);
+          ringAt(RISERS[2].r, RISERS[1].r, RISERS[1].b, paveM);
+          ringAt(WELL.r + 3, RISERS[2].r, RISERS[2].b, paveM);
+          // the risers: rows of homes facing in, three floors each
+          RISERS.forEach((q, k) => {
+            const m = homeWall("cityRiser" + k, { floor: 3.33, bay: 2.8, y0: q.b, doors: true });
+            add(new THREE.Mesh(new THREE.CylinderGeometry(q.r, q.r, q.a - q.b, 256, 1, true).translate(wx, (q.a + q.b) / 2, wz), m), 0);
+            // a low parapet along the top edge
+            add(new THREE.Mesh(new THREE.CylinderGeometry(q.r + 0.4, q.r + 0.4, 1.1, 256, 1, true).translate(wx, q.a + 0.55, wz), metalM), 0);
+            // walls: the riser and its parapet, bar where its ramp comes in
+            const gap0 = RAMPS[k].phi0, gap1 = RAMPS[k].phi0 + 12 / q.r;
+            const n = 180;
+            for (let i = 0; i < n; i++) {
+              const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+              const mid = (a0 + a1) / 2;
+              if (angFrom(mid, gap0) < gap1 - gap0) continue;
+              wellLine(q.r, a0, q.r, a1, q.b - 1, q.a + 1.2);
+            }
+          });
+          // the ramps: along each riser, inside it, from the level above
+          // down to the shelf below
+          const rampM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8a847a, roughness: 0.85, side: THREE.DoubleSide }), "cityRamp", kU);
+          for (const q of RAMPS) {
+            const pos = [], idx = [];
+            const N = 48;
+            for (let i = 0; i <= N; i++) {
+              const t = i / N, a = q.phi0 + q.len * t, y = q.a + (q.b - q.a) * t;
+              const [ox, oz] = wellPt(q.r - 0.2, a), [ix, iz] = wellPt(q.r - q.w, a);
+              pos.push(ox, y + 0.05, oz, ix, y + 0.05, iz, ix, q.b, iz);
+              if (i < N) {
+                const b = i * 3;
+                idx.push(b, b + 3, b + 1, b + 1, b + 3, b + 4, b + 1, b + 4, b + 2, b + 2, b + 4, b + 5);
+              }
+            }
+            const [ex, ez] = wellPt(q.r - 0.2, q.phi0), [fx, fz] = wellPt(q.r - q.w, q.phi0);
+            const e = pos.length / 3;
+            pos.push(ex, q.b, ez, fx, q.b, fz);
+            idx.push(0, 1, e, 1, e + 1, e); // the high end's face
+            const g = new THREE.BufferGeometry();
+            g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+            g.setIndex(idx);
+            g.computeVertexNormals();
+            add(new THREE.Mesh(g, rampM), 0);
+            // walls: its inner edge (with a rail) while it's above the shelf,
+            // and across its high end
+            for (let i = 0; i < 24; i++) {
+              const t0 = i / 24, t1 = (i + 1) / 24, h0 = q.a + (q.b - q.a) * t0;
+              if (h0 - q.b < 0.6) continue;
+              wellLine(q.r - q.w, q.phi0 + q.len * t0, q.r - q.w, q.phi0 + q.len * t1, q.b - 1, h0 + 1.2);
+              const [p1x, p1z] = wellPt(q.r - q.w, q.phi0 + q.len * t0);
+              const rail = add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, (q.len * q.r) / 24).translate(0, 0.5, (q.len * (q.r - q.w)) / 48), metalM), 0);
+              rail.position.set(p1x, h0 + (q.b - q.a) / 48, p1z);
+              const [p2x, p2z] = wellPt(q.r - q.w, q.phi0 + q.len * t1);
+              rail.lookAt(p2x, rail.position.y, p2z);
+            }
+            wellLine(q.r, q.phi0 - 0.002, q.r - q.w, q.phi0 - 0.002, q.b - 1, q.a + 1.2);
+          }
+          // the glass floor over the shaft, its frame and struts
+          const glass = add(new THREE.Mesh(new THREE.CircleGeometry(WELL.r + 3, 96).rotateX(-Math.PI / 2).translate(wx, RISERS[2].b + 0.03, wz), seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.1 }), "cityWellGlass", kU))), 1);
+          void glass;
+          ringAt(WELL.r - 1, WELL.r + 3.2, RISERS[2].b + 0.06, metalM, 128);
           for (let k = 0; k < 8; k++) {
-            const band = add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r + 0.4, WELL.r + 0.4, 1.2, 64, 1, true), farLayer(new THREE.MeshBasicMaterial({ color: 0x9fd8ff, side: THREE.DoubleSide }), "cityWellBand", kU)), 0);
-            band.position.set(wx, -30 - k * 50, wz);
+            const s = add(new THREE.Mesh(new THREE.BoxGeometry(WELL.r * 2, 0.4, 0.8), metalM), 0);
+            s.position.set(wx, RISERS[2].b + 0.08, wz);
+            s.rotation.y = (k * Math.PI) / 8;
           }
-          const glass = add(new THREE.Mesh(new THREE.CircleGeometry(WELL.r, 64).rotateX(-Math.PI / 2), seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.12 }), "cityWellGlass", kU))), 1);
-          glass.position.set(wx, 0.06, wz);
-          const rim = add(new THREE.Mesh(new THREE.RingGeometry(WELL.r - 0.5, WELL.r + 3, 64).rotateX(-Math.PI / 2), metalM), 0);
-          rim.position.set(wx, 0.08, wz);
-          for (let k = 0; k < 4; k++) {
-            const s = add(new THREE.Mesh(new THREE.BoxGeometry(WELL.r * 2, 0.3, 0.6), metalM), 0);
-            s.position.set(wx, 0.1, wz);
-            s.rotation.y = (k * Math.PI) / 4;
+          for (const rr of [50, 100]) ringAt(rr - 0.4, rr + 0.4, RISERS[2].b + 0.08, metalM, 96);
+        }
+        // The shaft: homes all the way down its wall (clipped where it
+        // leaves the hull), walkway ledges every four floors with lit edges,
+        // homes built out from the wall, lift tubes with cabins going up and
+        // down, greenery hanging down, and the canal's falls bursting out of
+        // the wall.
+        {
+          const top = RISERS[2].b, bot = -440;
+          add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r, WELL.r, top - bot, 160, 1, true).translate(wx, (top + bot) / 2, wz), homeWall("cityShaftHomes", { floor: 3.6, bay: 3, y0: top, clip: true })), 0);
+          const ledgeG = [], edgeG = [];
+          for (let y = top - 14.4; y > bot; y -= 14.4) {
+            ledgeG.push(new THREE.RingGeometry(WELL.r - 3.5, WELL.r, 128, 1).rotateX(-Math.PI / 2).translate(wx, y, wz));
+            edgeG.push(new THREE.CylinderGeometry(WELL.r - 3.5, WELL.r - 3.5, 0.35, 128, 1, true).translate(wx, y + 0.9, wz));
           }
-          // The falls: a sheet down the shaft's wall on the canal's side,
-          // then a widening plume below the hull.
+          add(new THREE.Mesh(mergeGeometries(ledgeG), hullClip(farLayer(new THREE.MeshStandardMaterial({ color: 0x5c5850, roughness: 0.8, side: THREE.DoubleSide }), "cityLedge", kU), "cityLedge2")), 0);
+          add(new THREE.Mesh(mergeGeometries(edgeG), hullClip(farLayer(new THREE.MeshBasicMaterial({ color: 0xffd9a0, side: THREE.DoubleSide }), "cityLedgeLit", kU), "cityLedgeLit2")), 0);
+          // homes built out from the wall
+          const r = rng(921);
+          const pods = [];
+          for (let k = 0; k < 420; k++) {
+            const a = r() * Math.PI * 2;
+            const [px, pz] = [WELL.c[0] + Math.cos(a) * WELL.r, WELL.c[1] + Math.sin(a) * WELL.r];
+            const floorY = coneY(Math.hypot(...toXZ(px, pz))) + 6;
+            const y = top - 6 - r() * (top - 6 - floorY);
+            if (y < floorY) continue;
+            pods.push({ a, y, w: 5 + r() * 7, h: 3.6 * (1 + Math.floor(r() * 2)), d: 2.5 + r() * 4 });
+          }
+          if (pods.length) {
+            const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), C.bldMat, pods.length);
+            const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
+            const col = new THREE.Color();
+            const tones = [0xd9cdb8, 0xb98a68, 0xa6b2b8, 0xe6dfd0, 0x9c6b52];
+            pods.forEach((o, k) => {
+              const [x, z] = wellPt(WELL.r - o.d / 2, o.a);
+              q.setFromAxisAngle(Y1, Math.atan2(x - wx, z - wz)); // local z points out of the wall
+              m4.compose(ps.set(x, o.y, z), q, sc.set(o.w, o.h, o.d));
+              pm.setMatrixAt(k, m4);
+              pm.setColorAt(k, col.setHex(tones[k % tones.length]));
+            });
+            add(pm, 0);
+          }
+          // lift tubes, each with a cabin
+          const tubeM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xcfe8ff, opacity: 0.25, side: THREE.DoubleSide }), "cityLiftTube", kU));
+          const cabM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff0d0 }), "cityLiftCab", kU);
+          C.lifts = [];
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + 0.3;
+            const [x, z] = wellPt(WELL.r - 4, a);
+            const low = coneY(Math.hypot(x, z)) + 4;
+            add(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, top + 12 - low, 16, 1, true).translate(x, (top + 12 + low) / 2, z), tubeM), 1);
+            const cab = add(new THREE.Mesh(new THREE.BoxGeometry(3, 3.2, 3), cabM), 0);
+            cab.position.set(x, top, z);
+            C.lifts.push({ cab, top: top + 1, low: low + 2, ph: k * 1.7, sp: 0.012 + (k % 3) * 0.004 });
+          }
+          // greenery hanging down the wall
+          const vines = [];
+          for (let k = 0; k < 260; k++) {
+            const a = r() * Math.PI * 2;
+            const [x, z] = wellPt(WELL.r - 0.6, a);
+            const y = top - r() * 200;
+            if (y - 10 < coneY(Math.hypot(x, z))) continue;
+            vines.push({ x, z, a, y, l: 6 + r() * 26 });
+          }
+          const vm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), farLayer(new THREE.MeshLambertMaterial({ color: 0x3b6a2c }), "cityVine", kU), vines.length);
+          const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0);
+          vines.forEach((o, k) => {
+            q.setFromAxisAngle(Y1, Math.atan2(o.x - wx, o.z - wz));
+            vm.setMatrixAt(k, m4.compose(new THREE.Vector3(o.x, o.y, o.z), q, new THREE.Vector3(2 + r() * 3, o.l, 0.8)));
+          });
+          add(vm, 0);
+          // The falls: the canal comes in under the streets and bursts out
+          // of the wall below the glass, falls the length of the shaft and
+          // out under the city as a long plume of mist.
           const fallTex = canvasTex(64, 256, (g, w, h) => {
             g.clearRect(0, 0, w, h);
-            const r = rng(911);
-            for (let i = 0; i < 90; i++) {
-              const x = r() * w, y = r() * h, l = 20 + r() * 90;
-              g.fillStyle = `rgba(235,245,255,${0.25 + r() * 0.5})`;
-              g.fillRect(x, y, 1 + r() * 2, l);
-              g.fillRect(x, y - h, 1 + r() * 2, l);
+            const rr = rng(911);
+            for (let i = 0; i < 110; i++) {
+              const x = rr() * w, y = rr() * h, l = 20 + rr() * 90;
+              g.fillStyle = `rgba(235,245,255,${0.25 + rr() * 0.5})`;
+              g.fillRect(x, y, 1 + rr() * 2, l);
+              g.fillRect(x, y - h, 1 + rr() * 2, l);
             }
           });
           fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping;
-          fallTex.repeat.set(4, 3);
+          fallTex.repeat.set(5, 3);
           C.fallTex = fallTex;
-          const [lu, lv] = CANAL[CANAL.length - 2];
-          const [lx, lz] = toXZ(lu, lv);
-          const th = Math.atan2(lx - wx, lz - wz);
-          const fallM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xdcefff, map: fallTex, transparent: true, side: THREE.DoubleSide }), "cityFall", kU));
-          const sheet = add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r - 1, WELL.r - 1, 425, 16, 1, true, th - 0.25, 0.5), fallM), 1);
-          sheet.position.set(wx, -212, wz);
-          const ox = wx + Math.sin(th) * (WELL.r - 12), oz = wz + Math.cos(th) * (WELL.r - 12);
-          const plume = add(new THREE.Mesh(new THREE.CylinderGeometry(14, 150, 1800, 24, 1, true), fallM), 1);
-          plume.position.set(ox, -425 - 900, oz);
+          const [lu, lv] = CANAL[CANAL.length - 1];
+          const fa = Math.atan2(lv - WELL.c[1], lu - WELL.c[0]); // the canal's side
+          const [fxw, fzw] = wellPt(WELL.r, fa);
+          const th = Math.atan2(fxw - wx, fzw - wz);
+          const fallMat = (key) => seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xdcefff, map: fallTex, transparent: true, side: THREE.DoubleSide }), key, kU));
+          const fTop = top - 18;
+          const sheet = add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r - 9, WELL.r - 9, fTop - bot, 16, 1, true, th - 0.11, 0.22).translate(wx, (fTop + bot) / 2, wz), hullClip(fallMat("cityFall"), "cityFall2")), 1);
+          void sheet;
+          // the outfall: a dark arch in the wall with a lit lintel
+          const [ax, az] = wellPt(WELL.r - 1.5, fa);
+          const arch = add(new THREE.Mesh(new THREE.BoxGeometry(26, 14, 3), farLayer(new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.6 }), "cityArch", kU)), 0);
+          arch.position.set(ax, fTop - 4, az);
+          arch.rotation.y = th;
+          const lint = add(new THREE.Mesh(new THREE.BoxGeometry(28, 0.8, 3.4), C.glowM), 0);
+          lint.position.set(ax, fTop + 3.4, az);
+          lint.rotation.y = th;
+          const ox = wx + Math.sin(th) * (WELL.r - 9), oz = wz + Math.cos(th) * (WELL.r - 9);
+          const plume = add(new THREE.Mesh(new THREE.CylinderGeometry(16, 170, 1800, 24, 1, true), fallMat("cityPlume")), 1);
+          plume.position.set(ox, coneY(Math.hypot(ox, oz)) - 900, oz);
           landmarks.push({ name: "Sky Well", u: WELL.c[0], v: WELL.c[1] });
         }
         // The Engine Core: what keeps the city up, a great glowing ball in a
@@ -3763,6 +4016,237 @@
           }
           landmarks.push({ name: "Market Street", u: su, v: sv });
         }
+        // ---------- The rim road (raised, then a tunnel) ----------
+        // (Steven, 2026-12-03: "add 1 and 2 along the rim": a tunnel and a
+        // raised road.) A 16 m road just inside the promenade: up on a
+        // viaduct 12 m high most of the way round, down to street level at
+        // three junctions (Old Quarter, Garden Terraces, Harbour) and into a
+        // covered tunnel 12 m down along the Engine Works side, its lid part
+        // of the promenade.
+        const stripGeo = (rows) => {
+          // rows: [[x, y, z, u, v] x k] per step; quads between steps
+          const pos = [], uv = [], idx = [];
+          const k = rows[0].length;
+          rows.forEach((row, i) => {
+            for (const [x, y, z, a, b] of row) { pos.push(x, y, z); uv.push(a, b); }
+            if (i) for (let j = 0; j + 1 < k; j++) {
+              const p0 = (i - 1) * k + j, p1 = i * k + j;
+              idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1);
+            }
+          });
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+          g.setIndex(idx);
+          g.computeVertexNormals();
+          return g;
+        };
+        C.extraLamps = [];
+        {
+          const N = 1440, RM = (RIM.r0 + RIM.r1) / 2;
+          const th = (i) => (i / N) * Math.PI * 2;
+          let i0 = null, i1 = null;
+          for (let i = 0; i <= N; i++) if (hR(th(i)) < -0.3) { if (i0 === null) i0 = i; i1 = i; }
+          C.trench = [((i0 - 1) / N) * 360, ((i1 + 1) / N) * 360];
+          const LID = -5.5;
+          const P3 = (rad, a, y) => { const [x, z] = toXZ(Math.cos(a) * rad, Math.sin(a) * rad); return [x, y, z]; };
+          const par = (h) => sm((Math.abs(h) - 0.5) / 2.5); // parapets grow as it leaves street level
+          const topOf = (h) => (h >= 0 ? h + par(h) * 1.05 : h < LID ? 0 : par(h) * 1.05);
+          const botOf = (h) => (h > 0 ? Math.max(0, h - 1.4) : h);
+          const roadTex = canvasTex(128, 256, (g, w, h) => {
+            g.fillStyle = "#2b2d31";
+            g.fillRect(0, 0, w, h);
+            const r = rng(931);
+            for (let i = 0; i < 2500; i++) { const v = 34 + r() * 26; g.fillStyle = `rgb(${v},${v},${v + 3})`; g.fillRect(r() * w, r() * h, 1, 1); }
+            g.fillStyle = "#d8d2bf";
+            g.fillRect(5, 0, 3, h);
+            g.fillRect(w - 8, 0, 3, h);
+            g.fillStyle = "#d9b24a";
+            g.fillRect(w / 2 - 4, 0, 2, h);
+            g.fillRect(w / 2 + 2, 0, 2, h);
+            g.fillStyle = "#cfcabb";
+            for (let y = 0; y < h; y += 64) { g.fillRect(w / 4 - 1, y, 2, 32); g.fillRect((3 * w) / 4 - 1, y, 2, 32); }
+          });
+          C.roadTex = roadTex;
+          const roadM = farLayer(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85 }), "cityRoad", kU);
+          const concM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.9, side: THREE.DoubleSide }), "cityConc", kU);
+          const darkM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.9, side: THREE.DoubleSide }), "cityConcDark", kU);
+          const road = [], under = [], sideIn = [], sideOut = [];
+          for (let i = 0; i <= N; i++) {
+            const a = th(i), h = hR(a), s2 = (a * RM) / 32;
+            road.push([[...P3(RIM.r0, a, h + 0.03), 0, s2], [...P3(RIM.r1, a, h + 0.03), 1, s2]]);
+            const ub = h > 0 ? Math.max(0.02, h - 1.4) : h - 0.3;
+            under.push([[...P3(RIM.r0, a, ub), 0, s2], [...P3(RIM.r1, a, ub), 1, s2]]);
+            const t = topOf(h), b = botOf(h);
+            sideIn.push([[...P3(RIM.r0, a, b), 0, s2], [...P3(RIM.r0, a, t), 1, s2]]);
+            sideOut.push([[...P3(RIM.r1, a, b), 0, s2], [...P3(RIM.r1, a, t), 1, s2]]);
+          }
+          add(new THREE.Mesh(stripGeo(road), roadM), 0);
+          add(new THREE.Mesh(stripGeo(under), darkM), 0);
+          add(new THREE.Mesh(stripGeo(sideIn), concM), 0);
+          add(new THREE.Mesh(stripGeo(sideOut), concM), 0);
+          // the tunnel's lid (part of the promenade) and its ceiling, with a
+          // face over each portal
+          const lid = [], ceil = [];
+          for (let i = 0; i <= N; i++) {
+            const a = th(i);
+            if (hR(a) >= LID) continue;
+            lid.push([[...P3(RIM.r0 - 0.6, a, 0.05), 0, 0], [...P3(RIM.r1 + 0.6, a, 0.05), 1, 0]]);
+            ceil.push([[...P3(RIM.r0, a, -1.2), 0, 0], [...P3(RIM.r1, a, -1.2), 1, 0]]);
+          }
+          if (lid.length > 1) {
+            add(new THREE.Mesh(stripGeo(lid), farLayer(new THREE.MeshStandardMaterial({ color: 0xa29e95, roughness: 0.9 }), "cityLid", kU)), 0);
+            add(new THREE.Mesh(stripGeo(ceil), darkM), 0);
+            for (const row of [lid[0], lid[lid.length - 1]]) {
+              const [[x0, , z0], [x1, , z1]] = row;
+              add(new THREE.Mesh(stripGeo([[[x0, -1.2, z0, 0, 0], [x1, -1.2, z1, 1, 0]], [[x0, 0.05, z0, 0, 1], [x1, 0.05, z1, 1, 1]]]), concM), 0);
+            }
+          }
+          // piers under the viaduct, lights in the tunnel, studs on the parapets
+          const piers = [], tl = [], studs = [];
+          for (let a = 0; a < Math.PI * 2; a += 34 / RM) {
+            const h = hR(a);
+            const [u, v] = [Math.cos(a) * RM, Math.sin(a) * RM];
+            if (h > 3) {
+              piers.push({ u, v, a, h: h - 1.4 });
+              rect(u, v, a, 1.5, 2.6, -1, h - 1.4);
+            }
+          }
+          for (let a = 0; a < Math.PI * 2; a += 12 / RM) {
+            const h = hR(a);
+            if (h < LID) for (const rr of [RIM.r0 + 0.3, RIM.r1 - 0.3]) tl.push([...P3(rr, a, h + 4.4)]);
+            if (h > 2 && Math.round((a * RM) / 12) % 2 === 0) for (const rr of [RIM.r0, RIM.r1]) studs.push([...P3(rr, a, h + par(h) * 1.05 + 0.1)]);
+          }
+          if (piers.length) {
+            const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), concM, piers.length);
+            const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0);
+            piers.forEach((o, k) => {
+              const [x, z] = toXZ(o.u, o.v);
+              q.setFromAxisAngle(Y1, rotFor(o.a));
+              pm.setMatrixAt(k, m4.compose(new THREE.Vector3(x, -1, z), q, new THREE.Vector3(3, o.h + 1, 5.2)));
+            });
+            add(pm, 0);
+          }
+          const dots = (list, size, m) => {
+            if (!list.length) return;
+            const im = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size * 0.5, size), m, list.length);
+            const m4 = new THREE.Matrix4();
+            list.forEach(([x, y, z], k) => im.setMatrixAt(k, m4.makeTranslation(x, y, z)));
+            add(im, 0);
+          };
+          const tunM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffd7a0 }), "cityTunLight", kU);
+          C.tunM = tunM;
+          dots(tl, 1.1, tunM);
+          dots(studs, 0.35, C.glowM);
+          // Walls: parapets for the deck, the trench's sides at the portals,
+          // the tunnel's walls under the lid.
+          const n2 = 720;
+          for (let i = 0; i < n2; i++) {
+            const a0 = (i / n2) * Math.PI * 2, a1 = ((i + 1) / n2) * Math.PI * 2, h = hR((a0 + a1) / 2), p = par(h);
+            let lo, hi;
+            if (h >= 0) { if (p < 0.3) continue; lo = h - 0.5; hi = h + 1.2; }
+            else if (h < LID) { lo = h - 0.5; hi = h + 5; }
+            else { if (p < 0.3) continue; lo = h - 0.5; hi = 1.2; }
+            for (const rr of [RIM.r0, RIM.r1]) C.lines.push([Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, lo, hi]);
+          }
+          landmarks.push({ name: "Rim Tunnel", u: Math.cos(220 * DEG) * RM, v: Math.sin(220 * DEG) * RM });
+          landmarks.push({ name: "Rim Viaduct", u: Math.cos(110 * DEG) * RM, v: Math.sin(110 * DEG) * RM });
+        }
+        // ---------- The canal (a real channel) and its bridges ----------
+        // Water 2.2 m down between stone quay walls, a railing along each
+        // quay, and bridges where streets cross (plus a wide one carrying
+        // the ring boulevard).
+        C.bridges = [];
+        {
+          const WY = -2.2, W = CANAL_W;
+          // offsets with mitred joins
+          const offs = (side) => CANAL.map((p, i) => {
+            const prev = CANAL[Math.max(0, i - 1)], next = CANAL[Math.min(CANAL.length - 1, i + 1)];
+            const d1 = i ? [p[0] - prev[0], p[1] - prev[1]] : [next[0] - p[0], next[1] - p[1]];
+            const d2 = i < CANAL.length - 1 ? [next[0] - p[0], next[1] - p[1]] : d1;
+            const l1 = Math.hypot(...d1), l2 = Math.hypot(...d2);
+            const n1 = [-d1[1] / l1, d1[0] / l1], n2 = [-d2[1] / l2, d2[0] / l2];
+            let n = [n1[0] + n2[0], n1[1] + n2[1]];
+            const ln = Math.hypot(...n);
+            n = [n[0] / ln, n[1] / ln];
+            const k = W / Math.max(0.5, n[0] * n1[0] + n[1] * n1[1]);
+            return [p[0] + n[0] * k * side, p[1] + n[1] * k * side];
+          });
+          const L = offs(1), Rt = offs(-1);
+          const len = [0];
+          for (let i = 1; i < CANAL.length; i++) len.push(len[i - 1] + Math.hypot(CANAL[i][0] - CANAL[i - 1][0], CANAL[i][1] - CANAL[i - 1][1]));
+          const water = CANAL.map((_, i) => [[...toXZ(...L[i]).flatMap((c, j) => (j ? [WY, c] : [c])), 0, len[i] / 20], [...toXZ(...Rt[i]).flatMap((c, j) => (j ? [WY, c] : [c])), 1, len[i] / 20]]);
+          const waterM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1f4f62, roughness: 0.07, metalness: 0.35, envMapIntensity: 1.2 }), "cityWater", kU);
+          C.waterM = waterM;
+          add(new THREE.Mesh(stripGeo(water), waterM), 0);
+          const quayM = farLayer(new THREE.MeshStandardMaterial({ color: 0x7a746a, roughness: 0.9, side: THREE.DoubleSide }), "cityQuay", kU);
+          for (const side of [L, Rt]) {
+            add(new THREE.Mesh(stripGeo(side.map((p, i) => { const [x, z] = toXZ(...p); return [[x, WY - 0.6, z, len[i] / 4, 0], [x, 0.04, z, len[i] / 4, 1]]; })), quayM), 0);
+          }
+          // end walls (the plaza end, and the culvert at the Sky Well)
+          for (const i of [0, CANAL.length - 1]) {
+            const [x0, z0] = toXZ(...L[i]), [x1, z1] = toXZ(...Rt[i]);
+            add(new THREE.Mesh(stripGeo([[[x0, WY - 0.6, z0, 0, 0], [x0, 0.04, z0, 0, 1]], [[x1, WY - 0.6, z1, 1, 0], [x1, 0.04, z1, 1, 1]]]), i ? darkM2() : quayM), 0);
+            C.lines.push([...L[i], ...Rt[i], -3, 1.2]);
+          }
+          function darkM2() { return farLayer(new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.6, side: THREE.DoubleSide }), "cityCulvert", kU); }
+          // where along the canal (arc length) a bridge goes
+          const at = (s2) => {
+            for (let i = 1; i < CANAL.length; i++) if (s2 <= len[i] || i === CANAL.length - 1) {
+              const t = (s2 - len[i - 1]) / (len[i] - len[i - 1]);
+              const [ax, ay] = CANAL[i - 1], [bx, by] = CANAL[i];
+              const l = Math.hypot(bx - ax, by - ay);
+              return { u: ax + (bx - ax) * t, v: ay + (by - ay) * t, tu: (bx - ax) / l, tv: (by - ay) / l };
+            }
+          };
+          const spots = [];
+          // the boulevard's crossing
+          let best = null;
+          for (let s2 = 0; s2 < len[len.length - 1]; s2 += 2) {
+            const p = at(s2), d = Math.abs(Math.hypot(p.u, p.v) - rD(Math.atan2(p.v, p.u)));
+            if (!best || d < best.d) best = { s: s2, d };
+          }
+          spots.push({ s: best.s, w: 30 });
+          for (let s2 = 60; s2 < len[len.length - 1] - 30; s2 += 115) if (Math.abs(s2 - best.s) > 45) spots.push({ s: s2, w: 9 });
+          const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8c8578, roughness: 0.85 }), "cityBridge", kU);
+          for (const sp of spots) {
+            const p = at(sp.s), a = Math.atan2(p.tv, p.tu) + Math.PI / 2; // local x across the water
+            const span = W * 2 + 6;
+            put(new THREE.BoxGeometry(span, 1.0, sp.w).translate(0, -0.65, 0), deckM, p.u, p.v, 0, a);
+            put(new THREE.BoxGeometry(span - 6, 1.4, sp.w * 0.9).translate(0, -1.8, 0), deckM, p.u, p.v, 0, a); // the arch's belly
+            for (const s3 of [-1, 1]) put(new THREE.BoxGeometry(span, 1.0, 0.3).translate(0, 0.85, s3 * (sp.w / 2 - 0.15)), metalM, p.u, p.v, 0, a);
+            const [f1, f2] = [e1(a), e2(a)];
+            for (const s3 of [-1, 1]) {
+              // railings as walls, across the water only
+              const cu = p.u + f2[0] * s3 * (sp.w / 2), cv = p.v + f2[1] * s3 * (sp.w / 2);
+              C.lines.push([cu - f1[0] * (W + 1), cv - f1[1] * (W + 1), cu + f1[0] * (W + 1), cv + f1[1] * (W + 1), -3, 1.4]);
+              for (const s4 of [-1, 1]) C.extraLamps.push([p.u + f1[0] * s4 * (W + 2) + f2[0] * s3 * (sp.w / 2 + 0.6), p.v + f1[1] * s4 * (W + 2) + f2[1] * s3 * (sp.w / 2 + 0.6)]);
+            }
+            C.bridges.push({ u: p.u, v: p.v, a, hx: span / 2, hy: sp.w / 2, s: sp.s });
+          }
+          // quay railings (and walls), broken at the bridges
+          const railM = metalM, railG = [];
+          for (const [side, sgn] of [[L, 1], [Rt, -1]]) {
+            for (let s2 = 0; s2 < len[len.length - 1]; s2 += 4) {
+              const mid = s2 + 2;
+              if (C.bridges.some((b) => Math.abs(mid - b.s) < b.hy + 1)) continue;
+              const pa = at(s2), pb = at(Math.min(len[len.length - 1], s2 + 4));
+              const oa = [pa.u - pa.tv * W * sgn, pa.v + pa.tu * W * sgn], ob = [pb.u - pb.tv * W * sgn, pb.v + pb.tu * W * sgn];
+              C.lines.push([...oa, ...ob, -3, 1.1]);
+              const [xa, za] = toXZ(...oa), [xb, zb] = toXZ(...ob);
+              const o = new THREE.Object3D();
+              o.position.set((xa + xb) / 2, 1.0, (za + zb) / 2);
+              o.lookAt(xb, 1.0, zb);
+              o.updateMatrix();
+              railG.push(new THREE.BoxGeometry(0.08, 0.08, Math.hypot(xb - xa, zb - za)).applyMatrix4(o.matrix));
+              if (Math.round(s2) % 8 === 0) railG.push(new THREE.BoxGeometry(0.06, 1.0, 0.06).translate(0, 0.5, 0).applyMatrix4(new THREE.Matrix4().makeTranslation(xa, 0, za)));
+            }
+            void side;
+          }
+          if (railG.length) add(new THREE.Mesh(mergeGeometries(railG), railM), 0);
+          C.canalAt = at;
+          landmarks.push({ name: "Canal bridges", u: at(best.s).u, v: at(best.s).v });
+        }
         // Lamp posts along every block's sidewalk, every ~30 m; and the
         // avenue's and the rim road's.
         {
@@ -3780,6 +4264,9 @@
           }
           for (let u = PLAZA + 20; u < C.R - 90; u += 30) for (const s of [-1, 1]) lamps.push([u, s * (AV - 2)]);
           for (let a = 0; a < Math.PI * 2; a += 30 / (C.R - 60)) lamps.push(pol(a / DEG, C.R - 57));
+          for (const q of C.extraLamps) lamps.push(q);
+          // round the Sky Well's rim and on its shelves
+          for (const [rr, step] of [[WELL.ro + 3, 0.06], [266, 0.1], [228, 0.11], [191, 0.12]]) for (let a = 0.03; a < Math.PI * 2; a += step) lamps.push([WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr]);
           const poleG = mergeGeometries([
             new THREE.CylinderGeometry(0.09, 0.13, 7.5, 6).translate(0, 3.75, 0),
             new THREE.BoxGeometry(0.1, 0.1, 1.4).translate(0, 7.45, 0.6),
@@ -3807,7 +4294,7 @@
           const r = rng(905);
           for (let u = PLAZA + 15; u < C.R - 320; u += 14) pts.push([u, 0]);
           for (let a = 0; a < Math.PI * 2; a += 0.08) pts.push([Math.cos(a) * (PLAZA - 8), Math.sin(a) * (PLAZA - 8)]);
-          for (let a = 0; a < Math.PI * 2; a += 0.12) pts.push([WELL.c[0] + Math.cos(a) * 85, WELL.c[1] + Math.sin(a) * 85]);
+          for (const [rr, step] of [[WELL.ro + 12, 0.05], [251, 0.07], [213, 0.08], [178, 0.09]]) for (let a = 0; a < Math.PI * 2; a += step) if (!RAMPS.some((q) => Math.abs(rr - (q.r - q.w / 2)) < 9 && angFrom(a, q.phi0) < q.len)) pts.push([WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr]);
           for (let a = 0; a < Math.PI * 2; a += 0.2) pts.push([HILL.c[0] + Math.cos(a) * 55, HILL.c[1] + Math.sin(a) * 55]);
           for (let i = 0; i + 1 < CANAL.length - 1; i++) {
             const [ax, ay] = CANAL[i], [bx, by] = CANAL[i + 1], L = Math.hypot(bx - ax, by - ay);
@@ -3889,9 +4376,9 @@
           g.strokeStyle = "#6c6962"; g.lineWidth = 1;
           for (let rr = 12; rr < PLAZA; rr += 12) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
           // the Sky Well in its park
-          disc(...WELL.c, 100, "#2a3d20");
-          disc(...WELL.c, 64, "#7d7a72");
-          disc(...WELL.c, WELL.r, "#0b1c27");
+          disc(...WELL.c, WELL.ro + 25, "#8f8a80");
+          disc(...WELL.c, WELL.ro + 18, "#2a3d20");
+          disc(...WELL.c, WELL.ro + 6, "#8f8a80");
           // the hilltop green, the core's pit, the museum's lawn, the pads
           disc(...HILL.c, 75, "#2a3d20");
           disc(...BOWL.c, 150, "#2a2826");
@@ -3926,7 +4413,27 @@
           gM.onBeforeCompile = (sh, rr) => {
             gPrev(sh, rr);
             sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvG = position.xz;");
-            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;").replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.r.toFixed(1)}) discard;
+            // Holes in the ground: the canal's water, and the rim road's
+            // trench where it goes below ground (the tunnel's lid and the
+            // water are drawn separately).
+            const cxz = CANAL.map(([u, v]) => toXZ(u, v));
+            const holeGLSL = `
+              float canalD(vec2 p) {
+                float best = 1e9;
+                ${cxz.slice(0, -1).map(([ax, az], i) => { const [bx, bz] = cxz[i + 1]; return `{ vec2 a = vec2(${ax.toFixed(2)}, ${az.toFixed(2)}), d = vec2(${(bx - ax).toFixed(2)}, ${(bz - az).toFixed(2)}); float k = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0); best = min(best, length(p - a - d * k)); }`; }).join("\n")}
+                return best;
+              }
+              bool cityHole(vec2 p) {
+                if (canalD(p) < ${CANAL_W.toFixed(1)}) return true;
+                float r = length(p);
+                if (r > ${(RIM.r0 - 0.5).toFixed(1)} && r < ${(RIM.r1 + 0.5).toFixed(1)}) {
+                  float th = degrees(atan(dot(p, vec2(${P.x.toFixed(5)}, ${P.y.toFixed(5)})), dot(p, vec2(${D.x.toFixed(5)}, ${D.y.toFixed(5)}))));
+                  if (th < 0.0) th += 360.0;
+                  if (th > ${C.trench[0].toFixed(2)} && th < ${C.trench[1].toFixed(2)}) return true;
+                }
+                return false;
+              }`;
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vG;\n" + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
               #include <clipping_planes_fragment>`);
           };
           gM.customProgramCacheKey = () => "cityGround3";
@@ -3939,7 +4446,7 @@
           const shp = new THREE.Shape();
           shp.absarc(0, 0, C.R, 0, Math.PI * 2);
           const hole = new THREE.Path();
-          hole.absarc(wx, -wz, WELL.r + 1, 0, Math.PI * 2, true);
+          hole.absarc(wx, -wz, WELL.ro + 1, 0, Math.PI * 2, true);
           shp.holes.push(hole);
           add(new THREE.Mesh(new THREE.ShapeGeometry(shp, 96).rotateX(-Math.PI / 2).translate(0, -22, 0), deckM), 0);
           add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160, 1, true).translate(0, -3 * S, 0), deckM), 0);
@@ -3948,7 +4455,7 @@
           hullM.onBeforeCompile = (sh, rr) => {
             hPrev(sh, rr);
             sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHL = position.xz;");
-            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <clipping_planes_fragment>", `if (distance(vHL, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${(WELL.r + 1).toFixed(1)}) discard;
+            sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <clipping_planes_fragment>", `if (distance(vHL, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${(WELL.r + 0.5).toFixed(1)}) discard;
               #include <clipping_planes_fragment>`);
           };
           hullM.customProgramCacheKey = () => "cityHull2";
@@ -4051,6 +4558,8 @@
             C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
             C.bandM.color.setScalar(0.6 + nightK * 2.4);
             C.fallTex.offset.y = (t * 0.35) % 1;
+            for (const l of C.lifts) l.cab.position.y = l.low + (l.top - l.low) * (0.5 - 0.5 * Math.cos(t * l.sp * Math.PI * 2 + l.ph));
+            C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
             C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
             C.domeM.uniforms.uNight.value = nightK;
             if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
@@ -5986,7 +6495,25 @@
           if (Math.abs(u - padU) < half && Math.abs(v) < half) return Y;
           if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
           if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
-          if (u * u + v * v < (C.R - 4) * (C.R - 4)) return C.y + C.H(u, v);
+          if (u * u + v * v < (C.R - 4) * (C.R - 4)) {
+            if (C.canalD(u, v) < C.canalW) return null; // the canal: its own floor below
+            if (C.inRim(u, v)) { const h = C.hR(Math.atan2(v, u)); if (h < -0.3 && h > -5.5) return null; } // the open trench at the tunnel's mouths
+            return C.y + C.H(u, v);
+          }
+          return null;
+        });
+        SURF.push((px, pz) => {
+          const [u, v] = UV(px, pz);
+          if (C.inRim(u, v)) return C.y + C.hR(Math.atan2(v, u)); // the rim road
+          if (C.canalD(u, v) < C.canalW) return C.y - 2.2; // in the canal
+          return null;
+        });
+        SURF.push((px, pz) => {
+          const [u, v] = UV(px, pz);
+          for (const b of C.bridges) {
+            const du = u - b.u, dv = v - b.v, x = du * Math.cos(b.a) + dv * Math.sin(b.a), y = -du * Math.sin(b.a) + dv * Math.cos(b.a);
+            if (Math.abs(x) < b.hx && Math.abs(y) < b.hy) return C.y + 0.35;
+          }
           return null;
         });
         // Walls: the pad's and bridge's edges, the ramp's sides, the dome's
@@ -6009,6 +6536,7 @@
           W(Math.cos(a1) * rr, Math.sin(a1) * rr, rr, BW + 0.5, C.y - 2, C.y + 40);
           W(Math.cos(-a1) * rr, Math.sin(-a1) * rr, rr, -BW - 0.5, C.y - 2, C.y + 40);
         }
+        for (const [a0, b0, a1, b1, lo, hi] of C.lines) W(a0, b0, a1, b1, C.y + lo, C.y + hi);
         for (const o of C.solid) for (let k = 0; k < o.c.length; k++) {
           const [a, b] = [o.c[k], o.c[(k + 1) % o.c.length]];
           W(a[0], a[1], b[0], b[1], C.y + o.b - 2, C.y + o.t);

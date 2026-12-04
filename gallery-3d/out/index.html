@@ -8294,7 +8294,7 @@
     const P = new THREE.Vector2(-D.y, D.x);
     const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
     C.D = D; C.P = P;
-    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P } };
+    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uYou: you (x, z in the city's frame; w 1 when you're in it), for the traffic to swerve round
     C.cityU = cityU;
     const DEG = Math.PI / 180;
     const pol = (deg, r) => [Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r];
@@ -8435,7 +8435,7 @@
     // (for drawings of the plan: city_plan.py)
     C.layout = { rD, rO, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL };
     const SITES = [
-      { c: WELL.c, r: WELL.ro + 25 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
+      { c: WELL.c, r: WELL.ro + 48 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
       ...PADS.map((c) => ({ c, r: 60 })),
     ];
     const reserved = (u, v) => {
@@ -8644,6 +8644,34 @@
         const y = Math.min(A.t, B.t) * (0.45 + r() * 0.3);
         boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.75, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
         nb++;
+      }
+      // The Sky Well's edge (2026-12-04, Steven: "do 3 and 4"; the idea
+      // from earlier: carry the homes in the shaft's wall up to street
+      // level): a ring of small buildings round the lip, two to four
+      // floors, shops and cafés at street level, gaps where the canal
+      // comes in and for four paths through. (C.wellRing: the café
+      // terraces and lift houses are placed against it further down.)
+      {
+        const R0 = WELL.ro + 21, DEPTH = 11, N = 44;
+        const [ex, ey] = [CANAL[CANAL.length - 2][0] - WELL.c[0], CANAL[CANAL.length - 2][1] - WELL.c[1]];
+        const canalA = Math.atan2(ey, ex);
+        const angGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+        C.wellRing = { R0, DEPTH, canalA, gaps: [] };
+        const tones = [0xe7dcc6, 0xd9c7a8, 0xc9b49a, 0xe9e2d4, 0xb99a7c, 0xd3c3ad];
+        for (let i = 0; i < N; i++) {
+          const a = ((i + 0.5) / N) * Math.PI * 2;
+          if (angGap(a, canalA) < 0.16) continue; // the canal's way in
+          if ([0.785, 2.356, 3.927, 5.498].some((g) => angGap(a, canalA + g) < 0.06)) continue; // four paths through
+          const rm = R0 + DEPTH / 2, u = WELL.c[0] + Math.cos(a) * rm, v = WELL.c[1] + Math.sin(a) * rm;
+          const sx = ((Math.PI * 2 * R0) / N) * (0.86 + r() * 0.1), floors = 2 + Math.floor(r() * 3);
+          const g0 = H(u, v), h = 3.4 * floors;
+          const lot = { dd: { id: "canal" }, h, t: g0 + h, b: g0 - 1.5, u, v, a: a + Math.PI / 2, hx: sx / 2, hy: DEPTH / 2 };
+          const box = { u, v, a: a + Math.PI / 2, sx, sz: DEPTH, y0: g0 - 1.5, y1: g0 + h, tone: tones[Math.floor(r() * tones.length)], style: r() < 0.5 ? 2 : 1, top: lot, gy: g0 };
+          if (r() < 0.55) box.roof = ROOFS.old;
+          boxes.push(box);
+          const [f1, f2] = [e1(box.a), e2(box.a)];
+          C.solid.push({ c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx2, sy2]) => [u + f1[0] * sx / 2 * sx2 + f2[0] * DEPTH / 2 * sy2, v + f1[1] * sx / 2 * sx2 + f2[1] * DEPTH / 2 * sy2]), b: g0 - 1.5, t: g0 + h });
+        }
       }
     }
     const rotFor = (a) => { const [eu, ev] = e1(a); const dx = D.x * eu + P.x * ev, dz = D.y * eu + P.y * ev; return Math.atan2(-dz, dx); };
@@ -9172,6 +9200,43 @@
         cab.position.set(x, top, z);
         C.lifts.push({ cab, top: top + 1, low: low + 2, ph: k * 1.7, sp: 0.012 + (k % 3) * 0.004 });
       }
+      // At the lip: a café terrace strip between the glass and the ring of
+      // buildings (tables under umbrellas), and a glass lift house at the
+      // top of each lift (look: 2026-12-04).
+      {
+        const R1 = C.wellRing.R0 - 4;
+        const tables = [], rT = rng(977);
+        for (let k = 0; k < 150; k++) {
+          const a = rT() * Math.PI * 2;
+          if (Math.abs(Math.atan2(Math.sin(a - C.wellRing.canalA), Math.cos(a - C.wellRing.canalA))) < 0.2) continue;
+          const rr = R1 - rT() * 2.5;
+          tables.push(toXZ(WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr));
+        }
+        const tableG = mergeGeometries([new THREE.CylinderGeometry(0.45, 0.45, 0.05, 12).translate(0, 0.74, 0), new THREE.CylinderGeometry(0.04, 0.04, 0.74, 6).translate(0, 0.37, 0), new THREE.CylinderGeometry(0.025, 0.025, 2.3, 6).translate(0, 1.15, 0)]);
+        const tm3 = new THREE.InstancedMesh(tableG, farLayer(new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.5, metalness: 0.4 }), "cityTable", kU), tables.length);
+        const um = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 0.55, 8, 1, true).translate(0, 2.35, 0), farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), "cityUmbrella", kU), tables.length);
+        const m4 = new THREE.Matrix4(), col = new THREE.Color(), ucols = [0xb8322a, 0xf2efe6, 0x2f6b4f, 0xe0a83a, 0x2c4e78];
+        tables.forEach(([x, z], k) => {
+          m4.makeTranslation(x, 0, z);
+          tm3.setMatrixAt(k, m4);
+          um.setMatrixAt(k, m4);
+          um.setColorAt(k, col.setHex(ucols[k % ucols.length]));
+        });
+        add(tm3, 0);
+        add(um, 0);
+        // the lift houses
+        const glassM2 = seeThrough(farLayer(new THREE.MeshStandardMaterial({ color: 0xbfdcea, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35 }), "cityLiftHouse", kU));
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + 0.3;
+          const [x, z] = wellPt(WELL.ro + 6, a);
+          add(new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 3.6, 16, 1, true).translate(x, 1.8, z), glassM2), 1);
+          const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.35, 16).translate(x, 3.8, z), metalM), 0);
+          cap.castShadow = true;
+          add(new THREE.Mesh(new THREE.TorusGeometry(3.9, 0.12, 6, 24).rotateX(Math.PI / 2).translate(x, 3.6, z), glowM), 0);
+          const [ux, uz] = [x * D.x + z * D.y, x * P.x + z * P.y];
+          ring(ux, uz, 3.4, -1, 4, 12);
+        }
+      }
       // greenery hanging down the wall
       const vines = [];
       for (let k = 0; k < 260; k++) {
@@ -9593,6 +9658,143 @@
       C.lampM = headM;
       C.lampPts = lamps;
     }
+    // Real streets (2026-12-04, Steven: "do 3": roads you can drive
+    // properly). Until now the streets were only painted on the ground's
+    // big texture, soft up close. Now every block's street is a road
+    // surface (asphalt photo texture) from the kerb to the street's
+    // middle, with a dashed centre line on two-lane streets and an edge
+    // line; the pavement round each block is raised 12 cm with a kerb
+    // face; the outer ring road, the avenue and the ring boulevard are
+    // roads too, with their lanes marked. All follow the ground, a vertex
+    // every ~4 m, and skip the canal, the rim road and the Sky Well.
+    // Built as ribbons along polylines into a few merged meshes.
+    {
+      const buf = { road: [], walk: [], kerb: [], white: [], yellow: [] };
+      const skip = (u, v) => segDist(u, v, CANAL) < CANAL_W + 1.5 || inRim(u, v) || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2 || Math.hypot(u, v) > C.R - 60;
+      // a ribbon along pts ([u, v] ...), between lateral offsets o0..o1 (to the left of travel), y over the ground
+      const ribbon = (pts, o0, o1, y, out, opt = {}) => {
+        let along = opt.start || 0;
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [au, av] = pts[i], [bu, bv] = pts[i + 1];
+          const len = Math.hypot(bu - au, bv - av);
+          if (len < 1e-3) continue;
+          const nu = -(bv - av) / len, nv = (bu - au) / len;
+          const n = Math.max(1, Math.ceil(len / (opt.step || 8))); // (8 m on straight streets: 4 m doubled the memory for little)
+          for (let k = 0; k < n; k++) {
+            const t0 = k / n, t1 = (k + 1) / n;
+            const pu0 = au + (bu - au) * t0, pv0 = av + (bv - av) * t0, pu1 = au + (bu - au) * t1, pv1 = av + (bv - av) * t1;
+            const mo = (o0 + o1) / 2;
+            if (skip((pu0 + pu1) / 2 + nu * mo, (pv0 + pv1) / 2 + nv * mo) || (opt.keep && !opt.keep((pu0 + pu1) / 2 + nu * mo, (pv0 + pv1) / 2 + nv * mo))) { along += len / n; continue; }
+            const P = (pu, pv, o) => { const u = pu + nu * o, v = pv + nv * o, [x, z] = toXZ(u, v); return [x, H(u, v) + y, z]; };
+            const a = P(pu0, pv0, o0), b = P(pu0, pv0, o1), c = P(pu1, pv1, o0), d = P(pu1, pv1, o1);
+            const s0 = along / 4, s1 = (along + len / n) / 4;
+            if (opt.wall) {
+              // a vertical face along the line o0, from y to y + opt.wall
+              const a2 = [a[0], a[1] + opt.wall, a[2]], c2 = [c[0], c[1] + opt.wall, c[2]];
+              out.push([a, c, a2, s0, s1], [c, c2, a2, s1, s1]);
+            } else out.push([a, b, c, s0, o0, o1, s1], [b, d, c]);
+            along += len / n;
+          }
+        }
+        return along;
+      };
+      // dashes: short ribbons every `gap`
+      const dashes = (pts, o, w, y, out, on, gap) => {
+        let acc = 0;
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [au, av] = pts[i], [bu, bv] = pts[i + 1], len = Math.hypot(bu - au, bv - av);
+          for (let t = (on + gap - (acc % (on + gap))) % (on + gap); t < len; t += on + gap) {
+            const t1 = Math.min(len, t + on);
+            ribbon([[au + (bu - au) * (t / len), av + (bv - av) * (t / len)], [au + (bu - au) * (t1 / len), av + (bv - av) * (t1 / len)]], o - w / 2, o + w / 2, y, out);
+          }
+          acc += len;
+        }
+      };
+      // every block: pavement frame, kerb, the street to its middle, lines
+      for (const b of blocks) {
+        const f1 = e1(b.a), f2 = e2(b.a), half = b.dd.st / 2;
+        // each side: n outward, the edge `dist` from the middle, `along` its half length
+        for (const [n, dist, along, isX] of [[f1, b.hx, b.hy, true], [[-f1[0], -f1[1]], b.hx, b.hy, true], [f2, b.hy, b.hx, false], [[-f2[0], -f2[1]], b.hy, b.hx, false]]) {
+          const d = [n[1], -n[0]]; // so the ribbon's "left" is outward
+          const line = (t0, t1) => [[b.u + n[0] * dist + d[0] * t0, b.v + n[1] * dist + d[1] * t0], [b.u + n[0] * dist + d[0] * t1, b.v + n[1] * dist + d[1] * t1]];
+          const pw = isX ? along + 3 : along, rw = isX ? along + 3 + half : along + 3;
+          ribbon(line(-pw, pw), 0, 3, 0.18, buf.walk);
+          ribbon(line(-pw, pw), 3, 3, 0.06, buf.kerb, { wall: 0.12 });
+          ribbon(line(-rw, rw), 3, 3 + half, 0.06, buf.road);
+          ribbon(line(-(along + 3), along + 3), 3.33, 3.45, 0.075, buf.white);
+          if (b.dd.st >= 9) dashes(line(-rw, rw), 3 + half, 0.12, 0.076, buf.white, 3, 3);
+        }
+      }
+      // the outer ring road: four lanes, a double yellow line, pavements
+      const ringPts = [];
+      for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 3.5 / 1100) ringPts.push([Math.cos(a) * rO(a), Math.sin(a) * rO(a)]);
+      const offAvenue = (u, v) => !(u > 0 && Math.abs(v) < AV + 1);
+      ribbon(ringPts, -10, 10, 0.07, buf.road);
+      for (const s2 of [-1, 1]) {
+        ribbon(ringPts, s2 > 0 ? 10 : -13.5, s2 > 0 ? 13.5 : -10, 0.19, buf.walk, { keep: offAvenue });
+        ribbon(ringPts, s2 * 10, s2 * 10, 0.07, buf.kerb, { wall: 0.12, keep: offAvenue });
+        ribbon(ringPts, s2 * 0.55 - 0.06, s2 * 0.55 + 0.06, 0.085, buf.yellow, { keep: offAvenue });
+        dashes(ringPts, s2 * 5, 0.12, 0.085, buf.white, 3, 4);
+        ribbon(ringPts, s2 * 9.4 - 0.06, s2 * 9.4 + 0.06, 0.085, buf.white, { keep: offAvenue });
+      }
+      // the avenue: two carriageways either side of the median, pavements
+      const avPts = [[PLAZA + 4, 0], [C.R - 62, 0]];
+      for (const s2 of [-1, 1]) {
+        const o0 = s2 * 2.5, o1 = s2 * (AV - 4);
+        ribbon(avPts, Math.min(o0, o1), Math.max(o0, o1), 0.08, buf.road);
+        ribbon(avPts, Math.min(s2 * (AV - 4), s2 * AV), Math.max(s2 * (AV - 4), s2 * AV), 0.2, buf.walk);
+        ribbon(avPts, s2 * (AV - 4), s2 * (AV - 4), 0.08, buf.kerb, { wall: 0.12 });
+        dashes(avPts, s2 * 8.3, 0.14, 0.095, buf.white, 4, 5);
+        dashes(avPts, s2 * 14.1, 0.14, 0.095, buf.white, 4, 5);
+        ribbon(avPts, s2 * 3.0 - 0.07, s2 * 3.0 + 0.07, 0.095, buf.white);
+      }
+      // the ring boulevard round downtown
+      const bvPts = [];
+      for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 3.5 / 650) bvPts.push([Math.cos(a) * rD(a), Math.sin(a) * rD(a)]);
+      for (const s2 of [-1, 1]) {
+        ribbon(bvPts, Math.min(s2 * 2, s2 * 15), Math.max(s2 * 2, s2 * 15), 0.065, buf.road, { keep: offAvenue });
+        ribbon(bvPts, Math.min(s2 * 15, s2 * 18), Math.max(s2 * 15, s2 * 18), 0.185, buf.walk, { keep: offAvenue });
+        ribbon(bvPts, s2 * 15, s2 * 15, 0.065, buf.kerb, { wall: 0.12, keep: offAvenue });
+        dashes(bvPts, s2 * 8.5, 0.12, 0.08, buf.white, 3, 4);
+      }
+      // into geometries
+      const geoOf = (tris, uvMode) => {
+        const pos = new Float32Array(tris.length * 9), uv = new Float32Array(tris.length * 6);
+        tris.forEach((t, i) => {
+          pos.set(t[0], i * 9); pos.set(t[1], i * 9 + 3); pos.set(t[2], i * 9 + 6);
+        });
+        // uvs from world x, z (and y for the kerb faces): textures tile by metres
+        for (let i = 0; i < tris.length * 3; i++) {
+          const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+          uv[i * 2] = uvMode === "wall" ? (x + z) / 2 : x / 3.5;
+          uv[i * 2 + 1] = uvMode === "wall" ? y * 4 : z / 3.5;
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        g.computeVertexNormals();
+        // face every triangle up (or outward for walls): fix any that came out reversed
+        const nA = g.attributes.normal;
+        if (uvMode !== "wall") for (let i = 0; i < nA.count; i += 3) if (nA.getY(i) < 0) {
+          for (let k = 0; k < 3; k++) { const j = (i + 1) * 3 + k, j2 = (i + 2) * 3 + k; const tmp = pos[j]; pos[j] = pos[j2]; pos[j2] = tmp; }
+        }
+        g.attributes.position.needsUpdate = true;
+        g.computeVertexNormals();
+        return g;
+      };
+      const srgb = (t) => { const c = t.clone(); c.colorSpace = THREE.SRGBColorSpace; c.needsUpdate = true; return c; };
+      const roadM = farLayer(new THREE.MeshStandardMaterial({ map: srgb(TX.asphalt_col), color: 0x6e7076, roughness: 0.92 }), "cityStreet", kU);
+      const walkM = farLayer(new THREE.MeshStandardMaterial({ map: srgb(TX.concrete_col), color: 0xb0aca4, roughness: 0.9 }), "cityPavement", kU);
+      const kerbM = farLayer(new THREE.MeshStandardMaterial({ color: 0xc8c4bb, roughness: 0.8, side: THREE.DoubleSide }), "cityKerb", kU);
+      const whiteM = farLayer(new THREE.MeshStandardMaterial({ color: 0xe8e6df, roughness: 0.7 }), "cityLine", kU);
+      const yellowM = farLayer(new THREE.MeshStandardMaterial({ color: 0xd9a92e, roughness: 0.7 }), "cityLineY", kU);
+      for (const [tris, m, mode] of [[buf.road, roadM], [buf.walk, walkM], [buf.kerb, kerbM, "wall"], [buf.white, whiteM], [buf.yellow, yellowM]]) {
+        if (!tris.length) continue;
+        const mesh = add(new THREE.Mesh(geoOf(tris, mode), m), 0);
+        mesh.receiveShadow = true;
+      }
+      C.streetTris = buf.road.length + buf.walk.length + buf.kerb.length + buf.white.length + buf.yellow.length;
+    }
     // Trees: the avenue's median, round the plaza and the Sky Well, along
     // the canal's quays, the promenade, the parks, the hilltop.
     {
@@ -9600,7 +9802,7 @@
       const r = rng(905);
       for (let u = PLAZA + 15; u < C.R - 320; u += 14) pts.push([u, 0]);
       for (let a = 0; a < Math.PI * 2; a += 0.08) pts.push([Math.cos(a) * (PLAZA - 8), Math.sin(a) * (PLAZA - 8)]);
-      for (let a = 0; a < Math.PI * 2; a += 0.045) pts.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 14), WELL.c[1] + Math.sin(a) * (WELL.ro + 14)]);
+      for (let a = 0; a < Math.PI * 2; a += 0.045) pts.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 11), WELL.c[1] + Math.sin(a) * (WELL.ro + 11)]);
       for (let a = 0; a < Math.PI * 2; a += 0.2) pts.push([HILL.c[0] + Math.cos(a) * 55, HILL.c[1] + Math.sin(a) * 55]);
       for (let i = 0; i + 1 < CANAL.length - 1; i++) {
         const [ax, ay] = CANAL[i], [bx, by] = CANAL[i + 1], L = Math.hypot(bx - ax, by - ay);
@@ -9704,7 +9906,8 @@
     // (length, speed, phase) and the shader slides it along, wrapping.
     const moverVS = (sh, bob) => {
       sh.uniforms.uTime = cityU.uTime;
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;${bob ? "\nattribute float aLimb;" : ""}`).replace("#include <begin_vertex>", `#include <begin_vertex>
+      sh.uniforms.uYou = cityU.uYou;
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nuniform vec4 uYou;\nvarying vec3 vML;${bob ? "\nattribute float aLimb;" : ""}`).replace("#include <begin_vertex>", `#include <begin_vertex>
           vML = position;
           float mT = uTime * aMove.y + aMove.z;
           float mS = mod(mT, aMove.x);
@@ -9717,6 +9920,17 @@
             transformed.z = dy * sin(sw) + dz * cos(sw);
           }` : ""}
           ${bob ? "" : "transformed.y += position.z * aMove.w; // pitched with the slope"}
+          // (2026-12-04) swerve round you: if you're just ahead in their
+          // way, they move aside, and back once they're past
+          {
+            vec4 wo = instanceMatrix * vec4(0.0, 0.0, mS, 1.0);
+            vec2 fw = normalize((instanceMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xz), rt = normalize((instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xz);
+            vec2 rel = uYou.xy - wo.xz;
+            float al = dot(rel, fw), la = dot(rel, rt);
+            float RAD = ${bob ? "1.3" : "2.8"}, AHEAD = ${bob ? "5.0" : "16.0"};
+            float k = smoothstep(AHEAD, AHEAD * 0.4, al) * smoothstep(-4.0, 0.0, al) * uYou.w;
+            transformed.x -= sign(la + 1e-4) * max(0.0, RAD - abs(la)) * k;
+          }
           transformed.z += mS;
           transformed.y += mS * aMove.w; // up or down the slope
           ${bob ? "transformed.y += abs(sin(mT * 4.2)) * 0.035;" : ""}`);
@@ -9771,7 +9985,7 @@
       list.forEach((o, k) => {
         const [x, z] = toXZ(o.u, o.v);
         const [ex, ez] = toXZ(o.u + o.du, o.v + o.dv);
-        const ya = o.y ?? H(o.u, o.v), yb = o.y ?? H(o.u + o.du * o.len, o.v + o.dv * o.len);
+        const ya = (o.y ?? H(o.u, o.v)) + (o.yo || 0), yb = (o.y ?? H(o.u + o.du * o.len, o.v + o.dv * o.len)) + (o.yo || 0); // (yo: up on a raised pavement)
         m4.makeRotationY(Math.atan2(ex - x, ez - z)).setPosition(x, ya, z);
         mesh.setMatrixAt(k, m4);
         mesh.setColorAt(k, col.setHex(colors[Math.floor(o.c * colors.length)]));
@@ -9805,7 +10019,7 @@
               for (let i = 0; i < n; i++) {
                 const sgn = r() < 0.5 ? 1 : -1, side = (r() - 0.5) * 1.6;
                 const [su, sv] = sgn > 0 ? A : B;
-                walkers.push({ u: su - dv * side, v: sv + du * side, du: du * sgn, dv: dv * sgn, y, len, sp: 1.1 + r() * 0.5, ph: r() * 300, c: r() });
+                walkers.push({ u: su - dv * side, v: sv + du * side, du: du * sgn, dv: dv * sgn, y, yo: 0.18, len, sp: 1.1 + r() * 0.5, ph: r() * 300, c: r() });
               }
             }
           }
@@ -9833,7 +10047,7 @@
           const A = [Math.cos(a0) * (rO(a0) + s2), Math.sin(a0) * (rO(a0) + s2)], B = [Math.cos(a1) * (rO(a1) + s2), Math.sin(a1) * (rO(a1) + s2)];
           if (!okPath(A, B) || r() < 0.3) continue;
           const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-          walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, len, sp: 1 + r() * 0.5, ph: r() * 300, c: r() });
+          walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, yo: 0.19, len, sp: 1 + r() * 0.5, ph: r() * 300, c: r() });
         }
       }
       {
@@ -9852,7 +10066,7 @@
       }
       for (const sgn of [-1, 1]) for (let i = 0; i < 160; i++) {
         const dir = r() < 0.5 ? 1 : -1, L0 = PLAZA + 10, L1 = C.R - 330;
-        walkers.push({ u: dir > 0 ? L0 : L1, v: sgn * (AV - 2 + (r() - 0.5) * 2.5), du: dir, dv: 0, y: 0, len: L1 - L0, sp: 1.1 + r() * 0.5, ph: r() * 2000, c: r() });
+        walkers.push({ u: dir > 0 ? L0 : L1, v: sgn * (AV - 2 + (r() - 0.5) * 2.5), du: dir, dv: 0, y: 0.2, len: L1 - L0, sp: 1.1 + r() * 0.5, ph: r() * 2000, c: r() });
       }
       // cars on the avenue, two lanes each way
       for (const [lane, dir] of [[-17, 1], [-10, 1], [10, -1], [17, -1]]) for (let i = 0; i < 26; i++) {
@@ -9885,7 +10099,7 @@
         bodyPart(new THREE.SphereGeometry(0.108, 10, 8).scale(0.95, 1.08, 1).translate(0, 1.64, 0), 3, 0),
         bodyPart(new THREE.SphereGeometry(0.114, 10, 6, 0, Math.PI * 2, 0, 1.75).translate(0, 1.66, -0.01), 4, 0),
       ]);
-      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople3", true), walkers.length);
+      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople4", true), walkers.length);
       place(walkers, pm, [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x34495e, 0x8e44ad, 0xd35400, 0x7f8c8d, 0x16a085, 0xe8d6b5]);
       // (Look-and-feel pass 3, 2026-12-04: they were two boxes.) The same
       // coupe as the car you can drive (34-citycar.js), in one piece: the
@@ -9914,7 +10128,7 @@
         for (const g of parts) for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv", "color"].includes(k)) g.deleteAttribute(k);
         return mergeGeometries(parts);
       })();
-      const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), "cityCars", kU), "cityCars3", false);
+      const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), "cityCars", kU), "cityCars4", false);
       const cm = new THREE.InstancedMesh(carG, carM, cars.length);
       const carCols = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x23415f, 0xb5b5b5, 0x3b5d3a, 0xc9a227, 0x5a5f66, 0xe8e8e8, 0x6b2e1f];
       place(cars, cm, carCols);
@@ -9933,9 +10147,10 @@
         const ringVS = (sh) => {
           sh.uniforms.uTime = cityU.uTime;
           sh.uniforms.uHR = { value: hTex };
+          sh.uniforms.uYou = cityU.uYou;
           sh.uniforms.uD = cityU.uD;
           sh.uniforms.uP = cityU.uP;
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nuniform vec4 uYou;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
             vML = position;
             float th = aRim.x + aRim.y * uTime;
             vec4 tb = texture2D(uHR, vec2(fract(th / 6.2831853), 0.5));
@@ -9945,6 +10160,8 @@
             vec2 pu = vec2(cos(th), sin(th)) * rad;
             vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
             vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
+            { vec2 rel = uYou.xy - pxz; float al = dot(rel, txz), la = dot(rel, nxz);
+              pxz -= nxz * sign(la + 1e-4) * max(0.0, 2.8 - abs(la)) * smoothstep(16.0, 6.4, al) * smoothstep(-4.0, 0.0, al) * uYou.w; }
             transformed = vec3(pxz.x + nxz.x * position.x + txz.x * position.z, tb.r + position.y + position.z * slope, pxz.y + nxz.y * position.x + txz.y * position.z);`);
         };
         ringM.onBeforeCompile = (sh, rr) => {
@@ -9956,7 +10173,7 @@
             float tail = step(vML.z, -2.2) * step(0.72, vML.y) * step(vML.y, 0.9);
             totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
         };
-        ringM.customProgramCacheKey = () => key + "3";
+        ringM.customProgramCacheKey = () => key + "4";
         const rg = carG.clone();
         const ra = new Float32Array(count * 3);
         for (let k = 0; k < count; k++) {
@@ -10086,7 +10303,7 @@
       g.strokeStyle = "#6c6962"; g.lineWidth = 1;
       for (let rr = 12; rr < PLAZA; rr += 12) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
       // the Sky Well in its park
-      disc(...WELL.c, WELL.ro + 24, "#8f8a80");
+      disc(...WELL.c, WELL.ro + 46, "#8f8a80");
       // the hilltop green, the core's pit, the museum's lawn, the pads
       disc(...HILL.c, 75, "#2a3d20");
       disc(...BOWL.c, 150, "#2a2826");
@@ -10470,6 +10687,7 @@
         if (want !== far) { far = want; setMode(far); }
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
+        C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);
         C.groundM.emissiveIntensity = nightK * 0.25;
         C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
         C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);

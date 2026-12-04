@@ -32,6 +32,30 @@ url = page.eval(r"""(() => {
   g.fillStyle = 'rgba(10,12,16,0.35)'; g.fillRect(0, 0, W, Hh);
   g.restore();
   g.strokeStyle = '#cfd6e0'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, C.R * K, 0, 7); g.stroke();
+  // heights: a colour wash (blue low, green street level, brown and white high) and contours every 10 m
+  {
+    const S = 4, n = Math.ceil(MAP / S);
+    const hs = new Float32Array((n + 1) * (n + 1));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = M + i * S, y = M + j * S, v = (cx - x) / K, u = (y - cy) / K;
+      hs[j * (n + 1) + i] = Math.hypot(u, v) < C.R ? C.H(u, v) : NaN;
+    }
+    const ramp = (h) => h < 0 ? [70, 120 + h * 1.2, 220 + h] : h < 40 ? [90 + h * 3, 170 - h * 0.5, 90 - h] : [200 + Math.min(55, (h - 40)), 150 + Math.min(100, (h - 40) * 1.4), 70 + Math.min(180, (h - 40) * 2.6)];
+    g.save(); g.globalAlpha = 0.42;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const h = hs[j * (n + 1) + i]; if (Number.isNaN(h)) continue;
+      if (Math.abs(h) < 1.5) continue;
+      const [r, gg, b] = ramp(h); g.fillStyle = `rgb(${r | 0},${gg | 0},${b | 0})`; g.fillRect(M + i * S, M + j * S, S, S);
+    }
+    g.restore();
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.2;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = hs[j * (n + 1) + i], b = hs[j * (n + 1) + i + 1], c = hs[(j + 1) * (n + 1) + i];
+      if ([a, b, c].some(Number.isNaN)) continue;
+      if (Math.floor(a / 10) !== Math.floor(b / 10) || Math.floor(a / 10) !== Math.floor(c / 10)) g.fillRect(M + i * S + 1, M + j * S + 1, 2, 2);
+    }
+    C._hs = hs;
+  }
   // grid, 500 m
   g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = 1;
   g.font = 'bold 30px sans-serif'; g.fillStyle = '#9aa4b2'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -54,6 +78,7 @@ url = page.eval(r"""(() => {
   const ring = []; for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.01) { const r = Lt.rD(a); ring.push([Math.cos(a) * r, Math.sin(a) * r]); }
   line(ring, 11, 'rgba(255,214,120,0.9)');
   line([[Lt.PLAZA, 0], [C.R - 62, 0]], 22, 'rgba(255,214,120,0.9)');
+  { const pts = []; for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.01) { const r = Lt.rO(a); pts.push([Math.cos(a) * r, Math.sin(a) * r]); } line(pts, 14, '#ffd24a'); }
   // rim road by height: viaduct, street level, tunnel
   const RM = (C.RIM.r0 + C.RIM.r1) / 2;
   let seg = [], kind = null;
@@ -104,6 +129,7 @@ url = page.eval(r"""(() => {
   label('3 km across. Gate (toward the gallery) at the bottom.', lx, ly, 20, '#9aa4b2', 'left'); ly += 50;
   head('Roads');
   key('rgba(255,214,120,0.9)', 'Avenue and ring boulevard');
+  key('#ffd24a', 'Outer ring road');
   key('#ff8f3a', 'Rim road, raised (viaduct)');
   key('#ffffff', 'Rim road, street level (J1-J3)');
   key('#b48cff', 'Rim road, tunnel', [14, 10]);
@@ -118,9 +144,13 @@ url = page.eval(r"""(() => {
     label(l.name, lx + 46, ly, 24, '#dfe5ee', 'left'); ly += 40;
   });
   ly += 20;
-  head('Ground');
-  label('Garden Terraces: hill, 30 m up', lx, ly, 22, '#c9d1dc', 'left'); ly += 34;
-  label('Engine Works: bowl, 16 m down', lx, ly, 22, '#c9d1dc', 'left'); ly += 50;
+  head('Heights (dots: every 10 m)');
+  for (const [h, t] of [[105, 'Clock Tower hill: ~105 m up'], [85, 'Old Quarter crown: ~85 m'], [40, 'Old Quarter / Terraces: 35-40 m'], [12, 'Museum Park: rolling, ~12 m'], [0, 'Downtown, Gate, Canal, Sky Well: 0'], [-15, 'Harbour: -15 m'], [-70, 'Engine Core pit: -70 m']]) {
+    const ramp = (h) => h < 0 ? [70, 120 + h * 1.2, 220 + h] : h < 40 ? [90 + h * 3, 170 - h * 0.5, 90 - h] : [200 + Math.min(55, (h - 40)), 150 + Math.min(100, (h - 40) * 1.4), 70 + Math.min(180, (h - 40) * 2.6)];
+    const [r, gg, b] = ramp(h); g.fillStyle = h === 0 ? '#3a3d42' : `rgb(${r | 0},${gg | 0},${b | 0})`; g.fillRect(lx, ly - 12, 40, 24);
+    label(t, lx + 56, ly, 22, '#c9d1dc', 'left'); ly += 34;
+  }
+  ly += 16;
   label('Say e.g. "move 7 to D5"', lx, ly, 24, '#ffd27a', 'left');
   return cv.toDataURL('image/png');
 })()""")

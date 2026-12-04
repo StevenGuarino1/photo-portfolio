@@ -7702,8 +7702,21 @@
     const sm = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
     const PLAZA = 190, AV = 28; // AV: the avenue's half width, sidewalks included
     // The lie of the land.
-    const HILL = { c: pol(172, 900), r0: 110, r1: 520, top: 30, steps: 4 };
-    const BOWL = { c: pol(232, 760), r0: 130, r1: 400, depth: 16 };
+    // (Steven, 2026-12-03: "everything needs different levels too, it's
+    // wayyy too flat ... immensely high and low, not crazy but like way more
+    // than this".) Each district sits at its own height (LEVEL), blended
+    // across ~9 degrees either side of a border and across ~220 m round the
+    // ring boulevard (Downtown, the Gate Quarter, the canal and the Sky Well
+    // stay at street level, 0). On top: a big hill under the Garden
+    // Terraces (+70, clock tower ~105 m up), a hill-town crown in the Old
+    // Quarter (+45 on its +40), a pit round the Engine Core (50 m into the
+    // Works' -20), rolling ground in Museum Park. Everything comes back to 0
+    // at the rim, where the rim road and promenade are.
+    const HILL = { c: pol(172, 900), r0: 110, r1: 520, top: 70 };
+    const OLDHILL = { c: pol(61, 1000), r: 330, top: 45 };
+    const BOWL = { c: pol(232, 760), r0: 120, r1: 420, depth: 50 };
+    const LEVEL = { gate: 0, old: 40, canal: 0, terr: 35, works: -20, harb: -15, park: 12 };
+    const SEAM = 9;
     // The Sky Well (Steven, 2026-12-03: "make this way bigger and more of
     // a central part ... imply that people are living under here ...
     // people are living in the walls of the side of the thing too"; then
@@ -7728,21 +7741,6 @@
     };
     const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
     C.hR = hR; C.RIM = RIM; C.inRim = inRim;
-    const H = (u, v) => {
-      if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro) return 0;
-      let h = 0;
-      const dh = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
-      if (dh < HILL.r1) {
-        // terraces: flat shelves joined by smooth ramps (~12%)
-        const k = Math.min(HILL.steps, Math.max(0, (HILL.steps * (HILL.r1 - dh)) / (HILL.r1 - HILL.r0)));
-        const f = k - Math.floor(k);
-        h += (HILL.top / HILL.steps) * Math.min(HILL.steps, Math.floor(k) + (f < 0.4 ? 0 : sm((f - 0.4) / 0.6)));
-      }
-      const db = Math.hypot(u - BOWL.c[0], v - BOWL.c[1]);
-      if (db < BOWL.r1) h -= BOWL.depth * sm((BOWL.r1 - db) / (BOWL.r1 - BOWL.r0));
-      return h;
-    };
-    C.H = H;
     // Districts: downtown inside a wavy ring, the rest round it by angle
     // (from the Gate, going round), with wavy borders.
     const rD = (th) => 650 + 35 * Math.sin(3 * th + 0.7) + 15 * Math.sin(5 * th);
@@ -7767,6 +7765,50 @@
       return "gate";
     };
     C.district = district;
+    // the angle used to pick a district (with the same wavy borders)
+    const angOf = (u, v) => {
+      const r = Math.hypot(u, v);
+      let a = Math.atan2(v, u) / DEG + 10 * Math.sin(r / 110) + 6 * Math.sin(r / 47 + 1);
+      while (a < -30) a += 360;
+      while (a >= 330) a -= 360;
+      return a;
+    };
+    const outerLevel = (a) => {
+      let sw = 0, sl = 0, park = 0;
+      for (const d of DIST) for (const off of [-360, 0, 360]) {
+        const a0 = d.a0 + off, a1 = d.a1 + off;
+        const w = sm((a - (a0 - SEAM)) / (2 * SEAM)) * (1 - sm((a - (a1 - SEAM)) / (2 * SEAM)));
+        if (w > 0) { sw += w; sl += w * LEVEL[d.id]; if (d.id === "park") park += w; }
+      }
+      return sw ? [sl / sw, park / sw] : [0, 0];
+    };
+    const H = (u, v) => {
+      const r = Math.hypot(u, v), th = Math.atan2(v, u);
+      const [lv, parkW] = outerLevel(angOf(u, v));
+      const out = sm((r - (rD(th) - 110)) / 220); // 0 in Downtown, 1 outside it
+      let h = lv * out;
+      h += 10 * Math.sin(u / 130 + 1) * Math.cos(v / 170) * parkW * out;
+      const dh = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
+      if (dh < HILL.r1) h += HILL.top * sm((HILL.r1 - dh) / (HILL.r1 - HILL.r0));
+      const doh = Math.hypot(u - OLDHILL.c[0], v - OLDHILL.c[1]);
+      if (doh < OLDHILL.r) h += OLDHILL.top * sm((OLDHILL.r - doh) / (OLDHILL.r * 0.85));
+      const db = Math.hypot(u - BOWL.c[0], v - BOWL.c[1]);
+      if (db < BOWL.r1) h -= BOWL.depth * sm((BOWL.r1 - db) / (BOWL.r1 - BOWL.r0));
+      // level round the Sky Well, and down to street level at the rim
+      h *= sm((Math.hypot(u - WELL.c[0], v - WELL.c[1]) - WELL.ro - 10) / 60);
+      h *= 1 - sm((r - 1250) / 170);
+      return h;
+    };
+    C.H = H;
+    // The outer ring road (Steven: "a bigger outer ring road would be good
+    // too"): 20 m wide, four lanes, ~1.1 km out, wavy, swinging out round
+    // the Sky Well; it rides the land, so it climbs and dips through every
+    // district.
+    const rO = (th) => {
+      const d = Math.atan2(Math.sin(th - 122 * DEG), Math.cos(th - 122 * DEG));
+      return 1080 + 35 * Math.sin(2 * th + 1) + 15 * Math.sin(5 * th + 2) + 190 * Math.exp(-((d / 0.26) ** 2));
+    };
+    C.rO = rO;
     // Places kept clear of blocks: the plaza, the rim (a road, then a
     // promenade against the glass), the avenue, the ring boulevard, the
     // canal and its quays, and the landmarks' sites.
@@ -7788,11 +7830,11 @@
       return best;
     };
     C.canalD = (u, v) => segDist(u, v, CANAL);
-    const MUSEUM = { c: pol(320, 1080) };
+    const MUSEUM = { c: pol(322, 1280) };
     const GTOWER = { c: pol(163, 1200) };
     const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
     // (for drawings of the plan: city_plan.py)
-    C.layout = { rD, CANAL, PLAZA, AV, HILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK };
+    C.layout = { rD, rO, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL };
     const SITES = [
       { c: WELL.c, r: WELL.ro + 25 }, { c: HILL.c, r: 75 }, { c: BOWL.c, r: 150 }, { c: MUSEUM.c, r: 90 }, { c: GTOWER.c, r: 32 },
       ...PADS.map((c) => ({ c, r: 60 })),
@@ -7802,6 +7844,7 @@
       if (r < PLAZA + 18 || r > C.R - 85) return true;
       if (u > 0 && Math.abs(v) < AV + 4) return true;
       if (Math.abs(r - rD(th)) < 17) return true;
+      if (Math.abs(r - rO(th)) < 18) return true;
       if (segDist(u, v, CANAL) < 24) return true;
       for (const s of SITES) if (Math.hypot(u - s.c[0], v - s.c[1]) < s.r) return true;
       return false;
@@ -8329,12 +8372,15 @@
       const ba = blk.a, [f1, f2] = [e1(ba), e2(ba)];
       const su = blk.u + f1[0] * (blk.hx + 3 + dd.st / 2), sv = blk.v + f1[1] * (blk.hx + 3 + dd.st / 2);
       const roofM = farLayer(new THREE.MeshStandardMaterial({ color: 0xb8743c, roughness: 0.7 }), "cityMarketRoof", kU);
-      const L = 230, y0 = H(su, sv);
-      put(new THREE.BoxGeometry(dd.st + 4, 0.5, L).translate(0, 7.5, 0), roofM, su, sv, y0, ba);
-      for (let k = -L / 2; k <= L / 2; k += 11.5) for (const s of [-1, 1]) {
-        const pu = su + f2[0] * k + f1[0] * s * (dd.st / 2 + 1.5), pv = sv + f2[1] * k + f1[1] * s * (dd.st / 2 + 1.5);
-        put(new THREE.BoxGeometry(0.35, 7.5, 0.35).translate(0, 3.75, 0), metalM, pu, pv, y0);
-        put(new THREE.SphereGeometry(0.3, 6, 4), glowM, su + f2[0] * k, sv + f2[1] * k, y0 + 6.8);
+      const L = 230;
+      for (let k = -L / 2; k <= L / 2; k += 11.5) {
+        const cu = su + f2[0] * k, cv = sv + f2[1] * k, y0 = H(cu, cv);
+        if (k + 11.5 <= L / 2) put(new THREE.BoxGeometry(dd.st + 4, 0.5, 11.6).translate(0, 7.5, 5.75), roofM, cu, cv, y0, ba);
+        for (const s of [-1, 1]) {
+          const pu = cu + f1[0] * s * (dd.st / 2 + 1.5), pv = cv + f1[1] * s * (dd.st / 2 + 1.5);
+          put(new THREE.BoxGeometry(0.35, 7.5, 0.35).translate(0, 3.75, 0), metalM, pu, pv, H(pu, pv));
+        }
+        put(new THREE.SphereGeometry(0.3, 6, 4), glowM, cu, cv, y0 + 6.8);
       }
       landmarks.push({ name: "Market Street", u: su, v: sv });
     }
@@ -8587,6 +8633,7 @@
       for (let u = PLAZA + 20; u < C.R - 90; u += 30) for (const s of [-1, 1]) lamps.push([u, s * (AV - 2)]);
       for (let a = 0; a < Math.PI * 2; a += 30 / (C.R - 60)) lamps.push(pol(a / DEG, C.R - 57));
       for (const q of C.extraLamps) lamps.push(q);
+      for (let a = 0; a < Math.PI * 2; a += 30 / 1100) for (const s2 of [-11.5, 11.5]) { const rr = rO(a) + s2; lamps.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
       // round the Sky Well's rim and on its shelves
       for (let a = 0.03; a < Math.PI * 2; a += 0.09) lamps.push([WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4)]);
       const poleG = mergeGeometries([
@@ -8714,10 +8761,13 @@
         p(sh, rr);
         sh.uniforms.uTime = cityU.uTime;
         sh.uniforms.uNight = cityU.uNight;
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
           vML = position;
           float mT = uTime * aMove.y + aMove.z;
-          transformed.z += mod(mT, aMove.x);
+          float mS = mod(mT, aMove.x);
+          ${bob ? "" : "transformed.y += position.z * aMove.w; // pitched with the slope"}
+          transformed.z += mS;
+          transformed.y += mS * aMove.w; // up or down the slope
           ${bob ? "transformed.y += abs(sin(mT * 5.5)) * 0.05;" : ""}`);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           ${bob ? "" : `
@@ -8728,20 +8778,27 @@
       m.customProgramCacheKey = () => key;
       return m;
     };
-    const flat = (pts) => { const h0 = H(...pts[0]); return pts.every((p) => Math.abs(H(...p) - h0) < 0.25 && Math.hypot(p[0] - WELL.c[0], p[1] - WELL.c[1]) > WELL.ro + 2) ? h0 : null; };
+    // a path is usable if it's a fairly straight slope (not over a crest
+    // or a dip) and not across the Sky Well
+    const okPath = (A, B) => {
+      const ya = H(...A), yb = H(...B), ym = H((A[0] + B[0]) / 2, (A[1] + B[1]) / 2), len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      if (Math.hypot((A[0] + B[0]) / 2 - WELL.c[0], (A[1] + B[1]) / 2 - WELL.c[1]) < WELL.ro + 2) return false;
+      return Math.abs(ym - (ya + yb) / 2) < 0.8 && Math.abs(yb - ya) / len < 0.3;
+    };
     const place = (list, mesh, colors) => {
-      const mv = new Float32Array(list.length * 3);
+      const mv = new Float32Array(list.length * 4);
       const col = new THREE.Color();
       const m4 = new THREE.Matrix4();
       list.forEach((o, k) => {
         const [x, z] = toXZ(o.u, o.v);
         const [ex, ez] = toXZ(o.u + o.du, o.v + o.dv);
-        m4.makeRotationY(Math.atan2(ex - x, ez - z)).setPosition(x, o.y, z);
+        const ya = o.y ?? H(o.u, o.v), yb = o.y ?? H(o.u + o.du * o.len, o.v + o.dv * o.len);
+        m4.makeRotationY(Math.atan2(ex - x, ez - z)).setPosition(x, ya, z);
         mesh.setMatrixAt(k, m4);
         mesh.setColorAt(k, col.setHex(colors[Math.floor(o.c * colors.length)]));
-        mv.set([o.len, o.sp, o.ph], k * 3);
+        mv.set([o.len, o.sp, o.ph, o.len > 0.5 ? (yb - ya) / o.len : 0], k * 4);
       });
-      mesh.geometry.setAttribute("aMove", new THREE.InstancedBufferAttribute(mv, 3));
+      mesh.geometry.setAttribute("aMove", new THREE.InstancedBufferAttribute(mv, 4));
       add(mesh, 0);
     };
     {
@@ -8757,8 +8814,8 @@
           const corners = [[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]];
           for (let k = 0; k < 4; k++) {
             const A = W2(...corners[k]), B = W2(...corners[(k + 1) % 4]);
-            const y = flat([A, B, [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]]);
-            if (y === null) continue;
+            if (!okPath(A, B)) continue;
+            const y = undefined;
             const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
             const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
             if (isCar) {
@@ -8789,6 +8846,16 @@
         }
       };
       for (const rr of [C.R - 45, C.R - 30, C.R - 15]) chords(0, 0, rr, 40, 1, 0);
+      {
+        const n = 420;
+        for (let k = 0; k < n; k++) for (const s2 of [-11.5, 11.5]) {
+          const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
+          const A = [Math.cos(a0) * (rO(a0) + s2), Math.sin(a0) * (rO(a0) + s2)], B = [Math.cos(a1) * (rO(a1) + s2), Math.sin(a1) * (rO(a1) + s2)];
+          if (!okPath(A, B) || r() < 0.3) continue;
+          const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+          walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, len, sp: 1 + r() * 0.5, ph: r() * 300, c: r() });
+        }
+      }
       {
         const n = 260;
         for (let k = 0; k < n; k++) {
@@ -8831,49 +8898,56 @@
       place(cars, cm, carCols);
       C.walkers = walkers.length;
       C.cars = cars.length;
-      // the rim road's traffic: round the ring, its height from hR (a
-      // small table), two lanes each way
-      const HN = 1024, hd = new Float32Array(HN * 4);
-      for (let i = 0; i < HN; i++) hd[i * 4] = hR((i / HN) * Math.PI * 2);
-      const hTex = new THREE.DataTexture(hd, HN, 1, THREE.RGBAFormat, THREE.FloatType);
-      hTex.wrapS = THREE.RepeatWrapping;
-      hTex.needsUpdate = true;
-      const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), "cityRimCars", kU);
-      const rp = ringM.onBeforeCompile;
-      ringM.onBeforeCompile = (sh, rr) => {
-        rp(sh, rr);
-        sh.uniforms.uTime = cityU.uTime;
-        sh.uniforms.uNight = cityU.uNight;
-        sh.uniforms.uHR = { value: hTex };
-        sh.uniforms.uD = cityU.uD;
-        sh.uniforms.uP = cityU.uP;
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
-          vML = position;
-          float th = aRim.x + aRim.y * uTime;
-          float hh = texture2D(uHR, vec2(fract(th / 6.2831853), 0.5)).r;
-          vec2 pu = vec2(cos(th), sin(th)) * aRim.z;
-          vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
-          vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
-          transformed = vec3(pxz.x + nxz.x * position.x + txz.x * position.z, hh + position.y, pxz.y + nxz.y * position.x + txz.y * position.z);`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-          float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
-          float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
-          totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
+      // Traffic on the rim road and the outer ring: placed in the shader
+      // from a table of each ring's radius and height round the circle.
+      const ringCars = (key, radiusAt, heightAt, lanes, count) => {
+        const HN = 4096, hd = new Float32Array(HN * 4);
+        for (let i = 0; i < HN; i++) { const a = (i / HN) * Math.PI * 2; hd[i * 4] = heightAt(a); hd[i * 4 + 1] = radiusAt(a); }
+        const hTex = new THREE.DataTexture(hd, HN, 1, THREE.RGBAFormat, THREE.FloatType);
+        hTex.wrapS = THREE.RepeatWrapping;
+        hTex.needsUpdate = true;
+        const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), key, kU);
+        const rp = ringM.onBeforeCompile;
+        ringM.onBeforeCompile = (sh, rr) => {
+          rp(sh, rr);
+          sh.uniforms.uTime = cityU.uTime;
+          sh.uniforms.uNight = cityU.uNight;
+          sh.uniforms.uHR = { value: hTex };
+          sh.uniforms.uD = cityU.uD;
+          sh.uniforms.uP = cityU.uP;
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+            vML = position;
+            float th = aRim.x + aRim.y * uTime;
+            vec4 tb = texture2D(uHR, vec2(fract(th / 6.2831853), 0.5));
+            vec4 tn = texture2D(uHR, vec2(fract(th / 6.2831853) + sign(aRim.y) * 3.0 / ${HN}.0, 0.5));
+            float rad = tb.g + aRim.z;
+            float slope = (tn.r - tb.r) / max(0.5, 3.0 * 6.2831853 * rad / ${HN}.0);
+            vec2 pu = vec2(cos(th), sin(th)) * rad;
+            vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
+            vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
+            transformed = vec3(pxz.x + nxz.x * position.x + txz.x * position.z, tb.r + position.y + position.z * slope, pxz.y + nxz.y * position.x + txz.y * position.z);`);
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
+            float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
+            totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
+        };
+        ringM.customProgramCacheKey = () => key + "2";
+        const rg = carG.clone();
+        const ra = new Float32Array(count * 3);
+        for (let k = 0; k < count; k++) {
+          const [off, dir] = lanes[k % lanes.length];
+          const rad = radiusAt(0) + off;
+          ra.set([r() * Math.PI * 2, (dir * (14 + r() * 8)) / rad, off], k * 3);
+        }
+        rg.setAttribute("aRim", new THREE.InstancedBufferAttribute(ra, 3));
+        const rm = new THREE.InstancedMesh(rg, ringM, count);
+        const col = new THREE.Color();
+        for (let k = 0; k < count; k++) rm.setColorAt(k, col.setHex(carCols[k % carCols.length]));
+        add(rm, 0);
       };
-      ringM.customProgramCacheKey = () => "cityRimCars2";
-      const NR = 160;
-      const rg = carG.clone();
-      const ra = new Float32Array(NR * 3);
-      const lanes = [[RIM.r0 + 2.2, 1], [RIM.r0 + 5.8, 1], [RIM.r1 - 5.8, -1], [RIM.r1 - 2.2, -1]];
-      for (let k = 0; k < NR; k++) {
-        const [rad, dir] = lanes[k % 4];
-        ra.set([r() * Math.PI * 2, (dir * (14 + r() * 8)) / rad, rad], k * 3);
-      }
-      rg.setAttribute("aRim", new THREE.InstancedBufferAttribute(ra, 3));
-      const rm = new THREE.InstancedMesh(rg, ringM, NR);
-      const col = new THREE.Color();
-      for (let k = 0; k < NR; k++) rm.setColorAt(k, col.setHex(carCols[k % carCols.length]));
-      add(rm, 0);
+      const RMID = (RIM.r0 + RIM.r1) / 2;
+      ringCars("cityRimCars", () => RMID, hR, [[-5.8, 1], [-2.2, 1], [2.2, -1], [5.8, -1]], 160);
+      ringCars("cityRingCars", rO, (a) => H(Math.cos(a) * rO(a), Math.sin(a) * rO(a)), [[-7.5, 1], [-2.5, 1], [2.5, -1], [7.5, -1]], 140);
     }
     // The ground: one big sheet following the lie of the land, painted
     // with the plan (roads, sidewalks, parks, canal, plaza) from a canvas.
@@ -8892,6 +8966,14 @@
       g.strokeStyle = "#8d8566"; g.lineWidth = 0.6; g.setLineDash([6, 6]);
       g.beginPath(); g.arc(0, 0, C.R - 65, 0, Math.PI * 2); g.stroke();
       g.setLineDash([]);
+      // the outer ring road: sidewalks, four lanes, a double yellow line
+      {
+        const ringPath = (off) => { g.beginPath(); for (let a = 0; a <= Math.PI * 2 + 0.004; a += 0.004) { const rr = rO(a) + off; a ? g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : g.moveTo(rr, 0); } };
+        g.lineWidth = 27; g.strokeStyle = "#8a867d"; ringPath(0); g.stroke();
+        g.lineWidth = 20; g.strokeStyle = "#2c2e32"; ringPath(0); g.stroke();
+        g.lineWidth = 0.6; g.strokeStyle = "#d9b24a"; ringPath(-0.6); g.stroke(); ringPath(0.6); g.stroke();
+        g.setLineDash([3, 3]); g.strokeStyle = "rgba(220,215,200,0.8)"; g.lineWidth = 0.6; ringPath(-5); g.stroke(); ringPath(5); g.stroke(); g.setLineDash([]);
+      }
       // the ring boulevard's median
       g.strokeStyle = "#2b4220"; g.lineWidth = 4;
       g.beginPath();
@@ -8990,7 +9072,7 @@
     C.districts = [DOWN, ...DIST];
     C.districtCentres = { down: pol(60, 430), gate: pol(-10, 1050), old: pol(61, 1050), canal: pol(140, 1150), terr: pol(180, 1250), works: pol(240, 1150), harb: pol(286, 1320), park: pol(318, 1250) };
     {
-      const SEG = 320;
+      const SEG = 480;
       const gg = new THREE.PlaneGeometry(2 * C.R, 2 * C.R, SEG, SEG).rotateX(-Math.PI / 2);
       const pa = gg.attributes.position, ua = gg.attributes.uv;
       for (let i = 0; i < pa.count; i++) {
@@ -9052,7 +9134,6 @@
       const hole = new THREE.Path();
       hole.absarc(wx, -wz, WELL.ro + 1, 0, Math.PI * 2, true);
       shp.holes.push(hole);
-      add(new THREE.Mesh(new THREE.ShapeGeometry(shp, 96).rotateX(-Math.PI / 2).translate(0, -22, 0), deckM), 0);
       add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160, 1, true).translate(0, -3 * S, 0), deckM), 0);
       const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.3, metalness: 0.85 }), "cityHull", kU);
       const hPrev = hullM.onBeforeCompile;

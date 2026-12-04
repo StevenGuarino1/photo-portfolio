@@ -3038,7 +3038,14 @@
             eul.setFromQuaternion(st.q, "YXZ");
             const tilt = Math.acos(clamp(up.set(0, 1, 0).applyQuaternion(st.q).y, -1, 1)) * 57.3;
             const fuelBar = st.main > 0.1 ? "▮".repeat(Math.round((st.main / FULL) * 8)).padEnd(8, "·") : "········";
-            hud.textContent = `ALT ${Math.max(0, st.pos.y - g).toFixed(0).padStart(5)} m   V/S ${st.vel.y.toFixed(1).padStart(6)} m/s   SPD ${st.vel.length().toFixed(0).padStart(4)}   TILT ${tilt.toFixed(0).padStart(3)}°   ENG ${fuelBar}`;
+            // the way to the sky city's pad: how far, which way from the
+            // ship's nose, how far above or below (look-and-feel pass 3)
+            const px = PAD.x - st.pos.x, pz = PAD.z - st.pos.z, dist = Math.hypot(px, pz), dh = PAD.y - st.pos.y;
+            fwd.set(0, 0, -1).applyQuaternion(st.q);
+            const rel = Math.atan2(px, pz) - Math.atan2(fwd.x, fwd.z);
+            const arrow = "↑↗→↘↓↙←↖"[((Math.round(-rel / (Math.PI / 4)) % 8) + 8) % 8];
+            const toPad = dist > 30 ? `   PAD ${dist > 1000 ? (dist / 1000).toFixed(1) + " km" : dist.toFixed(0) + " m"} ${arrow} ${dh >= 0 ? "▲" : "▼"}${Math.abs(dh).toFixed(0)}` : "   ON PAD";
+            hud.textContent = `ALT ${Math.max(0, st.pos.y - g).toFixed(0).padStart(5)} m   V/S ${st.vel.y.toFixed(1).padStart(6)} m/s   SPD ${st.vel.length().toFixed(0).padStart(4)}   TILT ${tilt.toFixed(0).padStart(3)}°   ENG ${fuelBar}${toPad}`;
             hud.style.color = tilt > 25 || (st.vel.y < -7 && st.pos.y - g < 40) ? "#ffb08a" : "#e9f3e2";
           },
         };
@@ -3229,6 +3236,10 @@
             if (label) roomActionBtn.textContent = label;
           }
           lander.hud(ls.flying && ls.climb <= 0 && here === R.reg);
+          // set down on the sky city's pad: a welcome, once a visit
+          const onPad = ls.flying && ls.grounded && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) < PAD.half + 2 && Math.abs(ls.pos.y - PAD.y) < 3;
+          if (onPad && !ls.welcomed) { ls.welcomed = true; toast("Sky City", "Welcome. F to climb out; the bridge leads through the Gate, the red car is parked at the foot of the ramp"); }
+          if (!onPad && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) > 400) ls.welcomed = false;
         }
         const lightDir = sun.position.clone().sub(CENTER).normalize();
         skyCity.update(t, lampK, lightDir);

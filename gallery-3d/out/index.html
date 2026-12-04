@@ -5902,7 +5902,14 @@
             eul.setFromQuaternion(st.q, "YXZ");
             const tilt = Math.acos(clamp(up.set(0, 1, 0).applyQuaternion(st.q).y, -1, 1)) * 57.3;
             const fuelBar = st.main > 0.1 ? "▮".repeat(Math.round((st.main / FULL) * 8)).padEnd(8, "·") : "········";
-            hud.textContent = `ALT ${Math.max(0, st.pos.y - g).toFixed(0).padStart(5)} m   V/S ${st.vel.y.toFixed(1).padStart(6)} m/s   SPD ${st.vel.length().toFixed(0).padStart(4)}   TILT ${tilt.toFixed(0).padStart(3)}°   ENG ${fuelBar}`;
+            // the way to the sky city's pad: how far, which way from the
+            // ship's nose, how far above or below (look-and-feel pass 3)
+            const px = PAD.x - st.pos.x, pz = PAD.z - st.pos.z, dist = Math.hypot(px, pz), dh = PAD.y - st.pos.y;
+            fwd.set(0, 0, -1).applyQuaternion(st.q);
+            const rel = Math.atan2(px, pz) - Math.atan2(fwd.x, fwd.z);
+            const arrow = "↑↗→↘↓↙←↖"[((Math.round(-rel / (Math.PI / 4)) % 8) + 8) % 8];
+            const toPad = dist > 30 ? `   PAD ${dist > 1000 ? (dist / 1000).toFixed(1) + " km" : dist.toFixed(0) + " m"} ${arrow} ${dh >= 0 ? "▲" : "▼"}${Math.abs(dh).toFixed(0)}` : "   ON PAD";
+            hud.textContent = `ALT ${Math.max(0, st.pos.y - g).toFixed(0).padStart(5)} m   V/S ${st.vel.y.toFixed(1).padStart(6)} m/s   SPD ${st.vel.length().toFixed(0).padStart(4)}   TILT ${tilt.toFixed(0).padStart(3)}°   ENG ${fuelBar}${toPad}`;
             hud.style.color = tilt > 25 || (st.vel.y < -7 && st.pos.y - g < 40) ? "#ffb08a" : "#e9f3e2";
           },
         };
@@ -6093,6 +6100,10 @@
             if (label) roomActionBtn.textContent = label;
           }
           lander.hud(ls.flying && ls.climb <= 0 && here === R.reg);
+          // set down on the sky city's pad: a welcome, once a visit
+          const onPad = ls.flying && ls.grounded && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) < PAD.half + 2 && Math.abs(ls.pos.y - PAD.y) < 3;
+          if (onPad && !ls.welcomed) { ls.welcomed = true; toast("Sky City", "Welcome. F to climb out; the bridge leads through the Gate, the red car is parked at the foot of the ramp"); }
+          if (!onPad && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) > 400) ls.welcomed = false;
         }
         const lightDir = sun.position.clone().sub(CENTER).normalize();
         skyCity.update(t, lampK, lightDir);
@@ -9535,8 +9546,8 @@
         moverVS(sh, bob);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
           ${bob ? "" : `
-          float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
-          float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
+          float head = step(2.18, vML.z) * step(0.6, vML.y) * step(vML.y, 0.8) * step(0.35, abs(vML.x));
+          float tail = step(vML.z, -2.2) * step(0.72, vML.y) * step(vML.y, 0.9);
           totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`}`);
       };
       m.customProgramCacheKey = () => key;
@@ -9653,11 +9664,34 @@
       ]);
       const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople2", true), walkers.length);
       place(walkers, pm, [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x34495e, 0x8e44ad, 0xd35400, 0x7f8c8d, 0x16a085, 0xe8d6b5]);
-      const carG = mergeGeometries([
-        new THREE.BoxGeometry(1.9, 0.75, 4.4).translate(0, 0.65, 0),
-        new THREE.BoxGeometry(1.7, 0.62, 2.3).translate(0, 1.33, -0.2),
-      ]);
-      const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), "cityCars", kU), "cityCars2", false);
+      // (Look-and-feel pass 3, 2026-12-04: they were two boxes.) The same
+      // coupe as the car you can drive (34-citycar.js), in one piece: the
+      // body in its paint (the instance colour), dark glass and tyres by
+      // vertex colour; headlights and tail lights picked out in the shader.
+      const carG = (() => {
+        const X = (shape, width, bevel, shade) => {
+          let g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
+          g.translate(0, 0.33, -width / 2).rotateY(-Math.PI / 2);
+          g = g.toNonIndexed();
+          g.computeVertexNormals();
+          return paintV(g, shade);
+        };
+        const paintV = (g, k) => { const a = new Float32Array(g.attributes.position.count * 3).fill(k); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g; };
+        const body = new THREE.Shape();
+        body.moveTo(-2.18, 0.02); body.lineTo(-1.76, 0.02); body.absarc(-1.32, 0.03, 0.44, Math.PI, 0, true); body.lineTo(0.94, 0.03);
+        body.absarc(1.38, 0.03, 0.44, Math.PI, 0, true); body.lineTo(2.2, 0.03); body.lineTo(2.27, 0.24); body.quadraticCurveTo(2.26, 0.42, 2.04, 0.47);
+        body.lineTo(0.86, 0.6); body.lineTo(-1.52, 0.6); body.lineTo(-2.14, 0.56); body.quadraticCurveTo(-2.26, 0.52, -2.25, 0.3); body.lineTo(-2.18, 0.02);
+        const gl = new THREE.Shape();
+        gl.moveTo(0.88, 0.58); gl.lineTo(0.16, 0.96); gl.quadraticCurveTo(-0.35, 1.02, -0.86, 0.95); gl.lineTo(-1.55, 0.58); gl.lineTo(0.88, 0.58);
+        const rf = new THREE.Shape();
+        rf.moveTo(0.1, 0.975); rf.quadraticCurveTo(-0.35, 1.05, -0.8, 0.975); rf.lineTo(-0.78, 0.94); rf.quadraticCurveTo(-0.35, 1.0, 0.08, 0.94); rf.lineTo(0.1, 0.975);
+        const parts = [X(body, 1.74, 0.06, 1), X(gl, 1.56, 0.04, 0.07), X(rf, 1.6, 0.02, 1)];
+        for (const z of [1.38, -1.32]) for (const x of [0.84, -0.84]) parts.push(paintV(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12).rotateZ(Math.PI / 2).translate(x, 0.36, z).toNonIndexed(), 0.05));
+        for (const z of [1.38, -1.32]) parts.push(paintV(new THREE.BoxGeometry(1.2, 0.5, 0.95).translate(0, 0.55, z).toNonIndexed(), 0.04));
+        for (const g of parts) for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv", "color"].includes(k)) g.deleteAttribute(k);
+        return mergeGeometries(parts);
+      })();
+      const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), "cityCars", kU), "cityCars3", false);
       const cm = new THREE.InstancedMesh(carG, carM, cars.length);
       const carCols = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x23415f, 0xb5b5b5, 0x3b5d3a, 0xc9a227, 0x5a5f66, 0xe8e8e8, 0x6b2e1f];
       place(cars, cm, carCols);
@@ -9671,7 +9705,7 @@
         const hTex = new THREE.DataTexture(hd, HN, 1, THREE.RGBAFormat, THREE.FloatType);
         hTex.wrapS = THREE.RepeatWrapping;
         hTex.needsUpdate = true;
-        const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5 }), key, kU);
+        const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), key, kU);
         const rp = ringM.onBeforeCompile;
         const ringVS = (sh) => {
           sh.uniforms.uTime = cityU.uTime;
@@ -9695,11 +9729,11 @@
           sh.uniforms.uNight = cityU.uNight;
           ringVS(sh);
           sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vML;\nuniform float uNight;").replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-            float head = step(2.12, vML.z) * step(0.5, vML.y) * step(vML.y, 0.95) * step(0.45, abs(vML.x));
-            float tail = step(vML.z, -2.12) * step(0.55, vML.y) * step(vML.y, 0.95) * step(0.5, abs(vML.x));
+            float head = step(2.18, vML.z) * step(0.6, vML.y) * step(vML.y, 0.8) * step(0.35, abs(vML.x));
+            float tail = step(vML.z, -2.2) * step(0.72, vML.y) * step(vML.y, 0.9);
             totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
         };
-        ringM.customProgramCacheKey = () => key + "2";
+        ringM.customProgramCacheKey = () => key + "3";
         const rg = carG.clone();
         const ra = new Float32Array(count * 3);
         for (let k = 0; k < count; k++) {
@@ -10062,6 +10096,19 @@
       });
       const dome = add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 160, 64, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
       C.domeM = m;
+      // The pad's beacon (look-and-feel pass 3, 2026-12-04): a soft column
+      // of light ~1.6 km up from the landing pad, faint by day, bright at
+      // night, slowly breathing, so the way in can be found from the
+      // gallery and flown to. (No haze on it: it would add grey light.)
+      {
+        const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
+        const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
+        bm.blending = THREE.AdditiveBlending;
+        const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(6, 1.6, 1600, 24, 1, true).translate(0, 900, 0), bm), 1); // (from 100 m over the pad, narrow at its foot: up close it swallowed the lander)
+        const [bx2, bz2] = toXZ(C.R + 118, 0);
+        beam.position.set(bx2, 0, bz2);
+        C.beamM = bm;
+      }
       dome.position.y = 0;
     }
     R.add(root);
@@ -10103,6 +10150,7 @@
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
         C.domeM.uniforms.uNight.value = nightK;
+        C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));
         if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
       },
     };

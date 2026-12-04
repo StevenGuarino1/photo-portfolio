@@ -2610,6 +2610,7 @@
       const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
       const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
       const PAD = buildCityPad({ R, SURF, skyCity, walls }); // 33-skycity.js
+      const car = buildCityCar({ R, C: skyCity.C, PAD }); // 34-citycar.js
 
       // ---------- The lander ----------
       // (Steven, 2026-12-03: a lander to fly up to the sky city, "more
@@ -3118,13 +3119,14 @@
         dragon.update(t, dt, lampK);
         // The lander: its flames, and offering itself when you're under it.
         lander.pose(t, dt);
+        car.update(t, dt, here === R.reg);
         {
           const ls = lander.st;
           const atLadder = new THREE.Vector3(0, 0, 0.28).applyQuaternion(ls.q).add(ls.pos);
           const was = ls.near;
           ls.near = !ls.flying && here === R.reg && Math.hypot(me.x - atLadder.x, me.z - atLadder.z) < 3.2 && Math.abs(me.y - ls.pos.y) < 2.5;
           if (ls.near && !was) toast("Lander", TOUCH ? "Tap Climb in" : "Press F to climb the ladder in");
-          const label = ls.flying ? (ls.climb > 0 ? "" : "Get out") : ls.near ? "Climb in" : "";
+          const label = ls.flying ? (ls.climb > 0 ? "" : "Get out") : ls.near ? "Climb in" : car.label;
           // (Checked against the button itself: entering the lobby shows
           // `action`'s label whether or not you're by the lander.)
           if (here === R.reg && (roomActionBtn.hidden !== !label || (label && roomActionBtn.textContent !== label))) {
@@ -3292,14 +3294,17 @@
         cityStart: PAD.start,
         update,
         // The lander takes the controls while you're in it (10-core.js).
-        action: { label: "Climb in", run: () => lander.board() },
+        action: { label: "Climb in", run: () => (car.st.driving || car.st.near ? car.board() : lander.board()) },
         onKey(code) {
-          if (code === "KeyF") lander.board();
+          if (code === "KeyF") { if (car.st.driving || car.st.near) car.board(); else lander.board(); }
+          if (code === "KeyV" && car.st.driving) car.st.view = 1 - car.st.view;
+          if (code === "KeyR" && car.st.driving) car.reset(false);
           if (code === "KeyV" && lander.st.flying) lander.st.view = 1 - lander.st.view;
         },
         onFire() { if (lander.st.flying && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
-        drive: (dt, input) => lander.drive(dt, input),
-        view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : null),
+        drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input),
+        view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : car.st.driving ? car.view() : null),
+        car, // (tests)
       };
     },
     sound(A, R, api) {

@@ -65,7 +65,8 @@ def build(test=False):
       "tiny-invariant": "https://esm.sh/tiny-invariant@1.3.3",
       "url-join": "https://esm.sh/url-join@5.0.0",
       "astronomy-engine": "https://esm.sh/astronomy-engine@2.1.19",
-      "@petamoriken/float16": "https://esm.sh/@petamoriken/float16@3.9.3"
+      "@petamoriken/float16": "https://esm.sh/@petamoriken/float16@3.9.3",
+      "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
     }
   }
 </script>

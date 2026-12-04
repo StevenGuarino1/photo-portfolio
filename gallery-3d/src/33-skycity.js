@@ -1079,7 +1079,8 @@
         sideIn.push([[...P3(RIM.r0, a, b), 0, s2], [...P3(RIM.r0, a, t), 1, s2]]);
         sideOut.push([[...P3(RIM.r1, a, b), 0, s2], [...P3(RIM.r1, a, t), 1, s2]]);
       }
-      add(new THREE.Mesh(stripGeo(road), roadM), 0);
+      C.rimRoadGeo = stripGeo(road); // (also the car's road: 34-citycar.js)
+      add(new THREE.Mesh(C.rimRoadGeo, roadM), 0);
       add(new THREE.Mesh(stripGeo(under), darkM), 0);
       add(new THREE.Mesh(stripGeo(sideIn), concM), 0);
       add(new THREE.Mesh(stripGeo(sideOut), concM), 0);
@@ -1093,7 +1094,8 @@
         ceil.push([[...P3(RIM.r0, a, -1.2), 0, 0], [...P3(RIM.r1, a, -1.2), 1, 0]]);
       }
       if (lid.length > 1) {
-        add(new THREE.Mesh(stripGeo(lid), farLayer(new THREE.MeshStandardMaterial({ color: 0xa29e95, roughness: 0.9 }), "cityLid", kU)), 0);
+        C.rimLidGeo = stripGeo(lid);
+        add(new THREE.Mesh(C.rimLidGeo, farLayer(new THREE.MeshStandardMaterial({ color: 0xa29e95, roughness: 0.9 }), "cityLid", kU)), 0);
         add(new THREE.Mesh(stripGeo(ceil), darkM), 0);
         for (const row of [lid[0], lid[lid.length - 1]]) {
           const [[x0, , z0], [x1, , z1]] = row;

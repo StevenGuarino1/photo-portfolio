@@ -584,7 +584,7 @@
         clearer.frustumCulled = false;
         clearer.renderOrder = -8;
         clearer.userData.keep = true;
-        clearer.onAfterRender = (r) => r.clearDepth();
+        clearer.onAfterRender = (r) => { CLOUDS.grabFar(r); r.clearDepth(); }; // (the clouds keep a copy, 11-clouds.js)
         R.add(clearer);
       }
 
@@ -2965,6 +2965,7 @@
 
       // ---------- Each frame ----------
       const look = { zen: new THREE.Color(), hor: new THREE.Color(), gnd: new THREE.Color() };
+      const cloudAmb = new THREE.Color(), cloudMoon = new THREE.Color(); // (11-clouds.js: their glow after dark)
       const grey = new THREE.Color();
       let todNow = WX.state.tod;
       const cloudOff = WX.skyU.cloudOff.value;
@@ -3041,6 +3042,14 @@
         S.hue.value = Math.sin(t * 0.021) * 0.9 + Math.sin(t * 0.0083) * 0.6;
         S.cover.value = N.cover;
         S.dark.value = N.dark;
+        // The real clouds (11-clouds.js): the sun where ours is, cover by
+        // the weather, their light scaled to our sky (dimmer under storm
+        // and at night); the painted sheet goes while they're up.
+        if (Q.shadow >= 2048) CLOUDS.load();
+        CLOUDS.setSun(sd);
+        cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * (1 - N.cover * 0.5)));
+        CLOUDS.tune(0.26 + 0.46 * N.cover, CLOUDS_GAIN * (1 - N.dark * 0.7), cloudAmb);
+        S.sheet.value = CLOUDS.ready && Q.shadow >= 2048 ? 0 : 1;
         cloudOff.x += WX.U.windDir.value.x * dt * (0.004 + N.wind * 0.03);
         cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
         WX.U.night.value = night;
@@ -3259,8 +3268,14 @@
         // glow, more so after dark (10-core.js postFor).
         post: {
           // (high quality only: phones and the medium tier keep the plain render)
-          on: () => skyCity.near && Q.shadow >= 2048,
+          // (and anywhere in the lobby's world once the real clouds are up)
+          on: () => Q.shadow >= 2048 && (skyCity.near || CLOUDS.ready),
           tune(p) {
+            // AO and bloom are tuned for the city: only there. (AO is opt-in,
+            // ?ao=1: it roughly halved the city's frame rate on the test
+            // machine whatever its settings, for a subtle gain.)
+            p.bloom.enabled = skyCity.near;
+            p.ao.enabled = skyCity.near && /[?&]ao=1/.test(location.search);
             const n = skyCity.C.cityU.uNight.value;
             p.bloom.strength = 0.12 + 0.55 * n;
             p.bloom.radius = 0.55;
@@ -3268,7 +3283,7 @@
             if (!p.tuned) {
               p.tuned = true;
               // (city scale: tried 5 m, invisible; 25 m reads at street and roof level)
-              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 16 });
+              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 12 });
               p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
             }
             p.ao.blendIntensity = 0.85;

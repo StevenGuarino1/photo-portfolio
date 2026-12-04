@@ -6,6 +6,7 @@
   import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
   import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
   import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+  import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
@@ -366,7 +367,7 @@
     const bare = !LABEL_STYLES[style].bg;
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(width, width / 2),
-      new THREE.MeshBasicMaterial({ map: make(), toneMapped: false, fog: false, transparent: bare, depthWrite: !bare }),
+      keepColours(new THREE.MeshBasicMaterial({ map: make(), toneMapped: false, fog: false, transparent: bare, depthWrite: !bare })),
     );
     fontsReady.then(() => { m.material.map.dispose(); m.material.map = make(); });
     return m;
@@ -388,7 +389,7 @@
       const f = new THREE.Mesh(new THREE.BoxGeometry(w + pad, h + pad, depth), mat(frame));
       g.add(f);
     }
-    const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false }));
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), keepColours(new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false })));
     pic.position.z = depth / 2 + 0.002;
     g.add(pic);
     if (label) {
@@ -1188,31 +1189,80 @@
   // (GTAO, worked out from the depth of the frame itself), a glow round
   // bright lights (bloom), then tone mapping. Made the first time it's
   // needed; follows the window's size and the resolution governor.
+  // (Then the clouds, 2026-12-03, Steven: "Do the clouds": the whole
+  // frame, doorways and all, is drawn into the chain by DrawPass, so the
+  // sky's Takram clouds (11-clouds.js) can go in after it, in the lobby too.
+  // Photos mark themselves (keepColours) so the chain's tone mapping
+  // leaves them exactly as shot, as before.)
   let post = null;
-  function postFor(scene) {
+  class DrawPass extends Pass {
+    constructor() { super(); this.needsSwap = false; this.now = 0; }
+    render(r, writeBuffer, readBuffer) {
+      r.setRenderTarget(readBuffer);
+      r.setScissorTest(false);
+      readBuffer.scissorTest = false;
+      r.clear();
+      CLOUDS.grabTarget = readBuffer; // (the far layer's depth is copied from here)
+      drawScenes(this.now, readBuffer);
+      CLOUDS.grabTarget = null;
+      toneFor(here.scene);
+    }
+  }
+  function postFor() {
     const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
     if (!post) {
-      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4 });
-      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4, stencilBuffer: true });
+      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr, THREE.UnsignedInt248Type);
+      rt.depthTexture.format = THREE.DepthStencilFormat;
       const composer = new EffectComposer(renderer, rt);
-      const rp = new RenderPass(scene, camera);
-      const ao = new GTAOPass(scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      const dp = new DrawPass();
+      const ao = new GTAOPass(here.scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      // (at half resolution: full-size it cost the city ~40% of its frame
+      // rate; soft shading doesn't need every pixel)
+      const aoSize = ao.setSize.bind(ao);
+      ao.setSize = (sw, sh) => aoSize(Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
       const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
-      composer.addPass(rp);
+      const out = new OutputPass();
+      // a photo (alpha 4, see keepColours) keeps its colours: no tone mapping
+      out.material.fragmentShader = out.material.fragmentShader
+        .replace("gl_FragColor = texture2D( tDiffuse, vUv );", "gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tvec3 rawC = gl_FragColor.rgb;\n\t\t\tbool keepC = gl_FragColor.a > 2.0;")
+        .replace("// color space", "if ( keepC ) gl_FragColor.rgb = rawC;\n\t\t\tgl_FragColor.a = 1.0;\n\t\t\t// color space");
+      composer.addPass(dp);
       composer.addPass(ao);
       composer.addPass(bloom);
-      composer.addPass(new OutputPass());
-      post = { composer, rp, ao, bloom, w: 0, h: 0, pr: 0, depth: rt.depthTexture };
+      composer.addPass(out);
+      post = { composer, dp, ao, bloom, out, clouds: null, w: 0, h: 0, pr: 0, depth: null };
     }
     if (post.w !== w || post.h !== h || post.pr !== pr) {
       Object.assign(post, { w, h, pr });
       post.composer.setPixelRatio(pr);
       post.composer.setSize(w, h);
     }
-    post.rp.scene = post.ao.scene = scene;
+    post.ao.scene = here.scene;
+    // the clouds join the chain once they've loaded
+    if (!post.clouds && CLOUDS.pass) {
+      post.clouds = CLOUDS.pass;
+      post.composer.insertPass(post.clouds, 2);
+      post.depth = null;
+    }
     const d = post.composer.readBuffer.depthTexture;
-    if (d !== post.depth) { post.depth = d; post.ao.setGBuffer(d); }
+    if (d !== post.depth) {
+      post.depth = d;
+      post.ao.setGBuffer(d);
+      CLOUDS.setDepth(d);
+    }
     return post;
+  }
+  // A material that shows a photo: marked in the alpha channel so the post
+  // chain's tone mapping passes it by (opaque ones only; the direct render
+  // ignores alpha).
+  function keepColours(m) {
+    if (m.transparent) return m;
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.a = 4.0;");
+    };
+    m.customProgramCacheKey = () => "keepColours";
+    return m;
   }
   function draw(now) {
     renderer.info.reset();
@@ -1225,17 +1275,31 @@
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
-    if (!views.length && here.api?.post?.on()) {
-      const p = postFor(here.scene);
+    if (here.api?.post?.on(views.length > 0)) {
+      const p = postFor();
       here.api.post.tune(p);
+      if (p.clouds) p.clouds.enabled = CLOUDS.ready && here.api.post.clouds !== false;
+      p.dp.now = now;
       p.composer.render();
       return;
     }
+    drawScenes(now, null);
+  }
+  // The room you're in, then each room seen through a doorway, limited to
+  // the doorway's rectangle (target: the post chain's buffer, or the screen).
+  function drawScenes(now, target) {
     renderer.render(here.scene, camera);
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;
-      renderer.setScissor(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
+      const sx = Math.floor(x0), sy = Math.floor(y0), sw = Math.ceil(x1 - x0) + 1, sh = Math.ceil(y1 - y0) + 1;
+      renderer.setScissor(sx, sy, sw, sh);
       renderer.setScissorTest(true);
+      if (target) {
+        // (kept on the buffer too: a shadow map redraw resets to the buffer's own)
+        const pr = renderer.getPixelRatio();
+        target.scissor.set(sx * pr, sy * pr, sw * pr, sh * pr).round();
+        target.scissorTest = true;
+      }
       v.portal.box.scale.z = Math.abs(sideOf(v.door)) < 1 ? 1 : 0.02;
       toneFor(v.portal.scene);
       renderer.render(v.portal.scene, camera);
@@ -1248,6 +1312,7 @@
       renderer.render(v.reg.scene, camera);
     }
     renderer.setScissorTest(false);
+    if (target) target.scissorTest = false;
   }
   function visibleNow(reg) {
     return reg === here || views.some((v) => v.reg === reg);

@@ -97,6 +97,7 @@
       aurora: { value: 0 },
       rainbow: { value: 0 },
       cover: { value: 0.1 },
+      sheet: { value: 1 }, // the painted cloud sheet; 0 while the real clouds (11-clouds.js) are up
       dark: { value: 0 },
       cloudOff: { value: new THREE.Vector2() },
       hue: { value: 0 },
@@ -122,7 +123,7 @@
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
-        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
+        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
@@ -297,7 +298,7 @@
             // moonlit edges at night
             cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h);
-            col = mix(col, cc, c * fade);
+            col = mix(col, cc, c * fade * sheet);
           }
           // A rainbow as the rain clears: 42 degrees round the point
           // opposite the sun, red outside; a fainter second bow beyond it,

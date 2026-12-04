@@ -475,7 +475,18 @@
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "postprocessing": "https://esm.sh/*postprocessing@6.39.6",
+      "@takram/three-geospatial": "https://esm.sh/*@takram/three-geospatial@0.9.1",
+      "@takram/three-geospatial/": "https://esm.sh/*@takram/three-geospatial@0.9.1/",
+      "@takram/three-atmosphere": "https://esm.sh/*@takram/three-atmosphere@0.19.1",
+      "@takram/three-atmosphere/": "https://esm.sh/*@takram/three-atmosphere@0.19.1/",
+      "@takram/three-clouds": "https://esm.sh/*@takram/three-clouds@0.7.6",
+      "@takram/three-clouds/": "https://esm.sh/*@takram/three-clouds@0.7.6/",
+      "tiny-invariant": "https://esm.sh/tiny-invariant@1.3.3",
+      "url-join": "https://esm.sh/url-join@5.0.0",
+      "astronomy-engine": "https://esm.sh/astronomy-engine@2.1.19",
+      "@petamoriken/float16": "https://esm.sh/@petamoriken/float16@3.9.3"
     }
   }
 </script>
@@ -488,6 +499,7 @@
   import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
   import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
   import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+  import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
   // ======================================================================
@@ -848,7 +860,7 @@
     const bare = !LABEL_STYLES[style].bg;
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(width, width / 2),
-      new THREE.MeshBasicMaterial({ map: make(), toneMapped: false, fog: false, transparent: bare, depthWrite: !bare }),
+      keepColours(new THREE.MeshBasicMaterial({ map: make(), toneMapped: false, fog: false, transparent: bare, depthWrite: !bare })),
     );
     fontsReady.then(() => { m.material.map.dispose(); m.material.map = make(); });
     return m;
@@ -870,7 +882,7 @@
       const f = new THREE.Mesh(new THREE.BoxGeometry(w + pad, h + pad, depth), mat(frame));
       g.add(f);
     }
-    const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false }));
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), keepColours(new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false })));
     pic.position.z = depth / 2 + 0.002;
     g.add(pic);
     if (label) {
@@ -1670,31 +1682,80 @@
   // (GTAO, worked out from the depth of the frame itself), a glow round
   // bright lights (bloom), then tone mapping. Made the first time it's
   // needed; follows the window's size and the resolution governor.
+  // (Then the clouds, 2026-12-03, Steven: "Do the clouds": the whole
+  // frame, doorways and all, is drawn into the chain by DrawPass, so the
+  // sky's Takram clouds (11-clouds.js) can go in after it, in the lobby too.
+  // Photos mark themselves (keepColours) so the chain's tone mapping
+  // leaves them exactly as shot, as before.)
   let post = null;
-  function postFor(scene) {
+  class DrawPass extends Pass {
+    constructor() { super(); this.needsSwap = false; this.now = 0; }
+    render(r, writeBuffer, readBuffer) {
+      r.setRenderTarget(readBuffer);
+      r.setScissorTest(false);
+      readBuffer.scissorTest = false;
+      r.clear();
+      CLOUDS.grabTarget = readBuffer; // (the far layer's depth is copied from here)
+      drawScenes(this.now, readBuffer);
+      CLOUDS.grabTarget = null;
+      toneFor(here.scene);
+    }
+  }
+  function postFor() {
     const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
     if (!post) {
-      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4 });
-      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr);
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4, stencilBuffer: true });
+      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr, THREE.UnsignedInt248Type);
+      rt.depthTexture.format = THREE.DepthStencilFormat;
       const composer = new EffectComposer(renderer, rt);
-      const rp = new RenderPass(scene, camera);
-      const ao = new GTAOPass(scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      const dp = new DrawPass();
+      const ao = new GTAOPass(here.scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
+      // (at half resolution: full-size it cost the city ~40% of its frame
+      // rate; soft shading doesn't need every pixel)
+      const aoSize = ao.setSize.bind(ao);
+      ao.setSize = (sw, sh) => aoSize(Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
       const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
-      composer.addPass(rp);
+      const out = new OutputPass();
+      // a photo (alpha 4, see keepColours) keeps its colours: no tone mapping
+      out.material.fragmentShader = out.material.fragmentShader
+        .replace("gl_FragColor = texture2D( tDiffuse, vUv );", "gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tvec3 rawC = gl_FragColor.rgb;\n\t\t\tbool keepC = gl_FragColor.a > 2.0;")
+        .replace("// color space", "if ( keepC ) gl_FragColor.rgb = rawC;\n\t\t\tgl_FragColor.a = 1.0;\n\t\t\t// color space");
+      composer.addPass(dp);
       composer.addPass(ao);
       composer.addPass(bloom);
-      composer.addPass(new OutputPass());
-      post = { composer, rp, ao, bloom, w: 0, h: 0, pr: 0, depth: rt.depthTexture };
+      composer.addPass(out);
+      post = { composer, dp, ao, bloom, out, clouds: null, w: 0, h: 0, pr: 0, depth: null };
     }
     if (post.w !== w || post.h !== h || post.pr !== pr) {
       Object.assign(post, { w, h, pr });
       post.composer.setPixelRatio(pr);
       post.composer.setSize(w, h);
     }
-    post.rp.scene = post.ao.scene = scene;
+    post.ao.scene = here.scene;
+    // the clouds join the chain once they've loaded
+    if (!post.clouds && CLOUDS.pass) {
+      post.clouds = CLOUDS.pass;
+      post.composer.insertPass(post.clouds, 2);
+      post.depth = null;
+    }
     const d = post.composer.readBuffer.depthTexture;
-    if (d !== post.depth) { post.depth = d; post.ao.setGBuffer(d); }
+    if (d !== post.depth) {
+      post.depth = d;
+      post.ao.setGBuffer(d);
+      CLOUDS.setDepth(d);
+    }
     return post;
+  }
+  // A material that shows a photo: marked in the alpha channel so the post
+  // chain's tone mapping passes it by (opaque ones only; the direct render
+  // ignores alpha).
+  function keepColours(m) {
+    if (m.transparent) return m;
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.a = 4.0;");
+    };
+    m.customProgramCacheKey = () => "keepColours";
+    return m;
   }
   function draw(now) {
     renderer.info.reset();
@@ -1707,17 +1768,31 @@
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
-    if (!views.length && here.api?.post?.on()) {
-      const p = postFor(here.scene);
+    if (here.api?.post?.on(views.length > 0)) {
+      const p = postFor();
       here.api.post.tune(p);
+      if (p.clouds) p.clouds.enabled = CLOUDS.ready && here.api.post.clouds !== false;
+      p.dp.now = now;
       p.composer.render();
       return;
     }
+    drawScenes(now, null);
+  }
+  // The room you're in, then each room seen through a doorway, limited to
+  // the doorway's rectangle (target: the post chain's buffer, or the screen).
+  function drawScenes(now, target) {
     renderer.render(here.scene, camera);
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;
-      renderer.setScissor(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0) + 1, Math.ceil(y1 - y0) + 1);
+      const sx = Math.floor(x0), sy = Math.floor(y0), sw = Math.ceil(x1 - x0) + 1, sh = Math.ceil(y1 - y0) + 1;
+      renderer.setScissor(sx, sy, sw, sh);
       renderer.setScissorTest(true);
+      if (target) {
+        // (kept on the buffer too: a shadow map redraw resets to the buffer's own)
+        const pr = renderer.getPixelRatio();
+        target.scissor.set(sx * pr, sy * pr, sw * pr, sh * pr).round();
+        target.scissorTest = true;
+      }
       v.portal.box.scale.z = Math.abs(sideOf(v.door)) < 1 ? 1 : 0.02;
       toneFor(v.portal.scene);
       renderer.render(v.portal.scene, camera);
@@ -1730,6 +1805,7 @@
       renderer.render(v.reg.scene, camera);
     }
     renderer.setScissorTest(false);
+    if (target) target.scissorTest = false;
   }
   function visibleNow(reg) {
     return reg === here || views.some((v) => v.reg === reg);
@@ -2167,6 +2243,188 @@
     lastWork = performance.now() - now;
   }
   let lastWork = 0;
+
+  // ---------- Volumetric clouds (Takram three-clouds) ----------
+  // (2026-12-03, Steven: "Do the clouds".) Real cloud layers, raymarched,
+  // lit by the sun through a precomputed atmosphere, casting their own
+  // shadows and light shafts: Takram's three-clouds, the same as the test
+  // page crowd-lab/clouds/. It is an effect for the "postprocessing"
+  // library, so it runs here inside our own chain (10-core.js postFor)
+  // through PPPass, which hands it the frame and its depth.
+  //
+  // The gallery is pinned to a spot on the globe (an alpine valley, 46.6 N
+  // 8.0 E), x north, y up, z east, its deck at 500 m: the default layers
+  // (about 750 m to 2.2 km, and thin cirrus at 7.5 km) sit above the hall,
+  // wrap the peaks and lie well below the sky city (~4.5 km).
+  //
+  // Loaded on demand from esm.sh (see the import map in build.py), only on
+  // the high tier; if anything fails to load the gallery just has its old
+  // painted cloud sheet. ?clouds=0 turns them off.
+  //
+  // Depth: the far layer (the horizon ranges, 30-lobby.js farLayer) is
+  // drawn first, shrunk 16x toward you, then the depth is wiped so nearer
+  // things paint over it. For the clouds that wiped depth would read
+  // "nothing there": clouds behind a range would paint over it. So just
+  // before the wipe (grabFar, from the lobby's depth clearer) the far
+  // layer's depth is copied aside, and before the clouds run (PPPass) the
+  // two are joined into one depth at true distances, for a stand-in
+  // camera reaching 100 km (float depth keeps that precise).
+  // How bright the clouds' light is against our sky (tuned by eye).
+  const CLOUDS_GAIN = 10;
+  const CLOUDS = (() => {
+    const st = { ready: false, failed: false, loading: false, pass: null, effect: null, ep: null, frame: new THREE.Matrix4(), rot: new THREE.Matrix4(), off: /[?&]clouds=0/.test(location.search) };
+    const sunE = new THREE.Vector3();
+    const FAR_K = 16, PROXY_FAR = 100000;
+    st.proxy = new THREE.PerspectiveCamera(62, 1, 0.05, PROXY_FAR);
+    st.grabTarget = null; // set by DrawPass while it draws into the chain's buffer
+    let farRT = null, farOK = false, combRT = null;
+    const combM = new THREE.ShaderMaterial({
+      uniforms: { tMain: { value: null }, tFar: { value: null }, hasFar: { value: 0 }, cN: { value: 0.05 }, cF: { value: 9000 }, pF: { value: PROXY_FAR }, k: { value: FAR_K } },
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `
+        #include <packing>
+        uniform sampler2D tMain, tFar;
+        uniform float hasFar, cN, cF, pF, k;
+        varying vec2 vUv;
+        void main() {
+          float dm = texture2D(tMain, vUv).r;
+          float z;
+          if (dm < 1.0) z = perspectiveDepthToViewZ(dm, cN, cF);
+          else {
+            float df = hasFar > 0.5 ? texture2D(tFar, vUv).r : 1.0;
+            if (df >= 1.0) { gl_FragDepth = 1.0; return; }
+            z = perspectiveDepthToViewZ(df, cN, cF) * k;
+          }
+          gl_FragDepth = clamp(viewZToPerspectiveDepth(z, cN, pF), 0.0, 1.0);
+        }`,
+      depthFunc: THREE.AlwaysDepth,
+      depthWrite: true,
+      colorWrite: false,
+    });
+    const fsq = new FullScreenQuad(combM);
+    // a target for depth only, sized like the chain's buffer
+    const depthRT = (w, h, type, format) => {
+      const t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, stencilBuffer: format === THREE.DepthStencilFormat });
+      t.depthTexture = new THREE.DepthTexture(w, h, type);
+      t.depthTexture.format = format;
+      return t;
+    };
+    // Called by the lobby's depth clearer just before the wipe.
+    st.grabFar = (r) => {
+      const src = r.getRenderTarget();
+      if (!st.ready || !farRT || !src || src !== st.grabTarget || src.width !== farRT.width || src.height !== farRT.height) return;
+      const gl = r.getContext(), ps = r.properties.get(src), pd = r.properties.get(farRT);
+      const from = ps.__webglMultisampledFramebuffer || ps.__webglFramebuffer, to = pd.__webglFramebuffer;
+      if (!from || !to) return;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+      gl.blitFramebuffer(0, 0, src.width, src.height, 0, 0, src.width, src.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, from);
+      farOK = true;
+    };
+    st.setDepth = () => {};
+    // the sun (or, below the horizon, where it is) in the gallery's frame
+    st.setSun = (dir) => {
+      if (!st.effect) return;
+      st.effect.sunDirection.copy(sunE.copy(dir).applyMatrix4(st.rot).normalize());
+    };
+    // Our scene isn't in physical units: the clouds' light is scaled to
+    // sit with our sky (gain), and their cover follows the weather.
+    // amb: a little sky glow on the clouds after dark (their own lighting
+    // is the sun's and goes black at night, which read as holes in the stars)
+    st.tune = (coverage, gain, amb) => {
+      if (!st.effect) return;
+      st.effect.coverage = coverage;
+      st.gain.value = gain;
+      if (amb) st.amb.value.copy(amb);
+    };
+    // The postprocessing library's EffectPass, run as one of three.js's
+    // passes: the same job, the buffers handed over the other way round.
+    class PPPass extends Pass {
+      constructor(ep) { super(); this.ep = ep; this.needsSwap = true; }
+      setSize(w, h) { this.ep.setSize(w, h); }
+      render(r, writeBuffer, readBuffer, dt) {
+        const w = readBuffer.width, h = readBuffer.height;
+        if (!combRT || combRT.width !== w || combRT.height !== h) {
+          combRT?.dispose();
+          farRT?.dispose();
+          combRT = depthRT(w, h, THREE.FloatType, THREE.DepthFormat);
+          farRT = depthRT(w, h, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
+          r.setRenderTarget(farRT); // (makes its framebuffer, for grabFar)
+          farOK = false;
+          this.ep.setDepthTexture(combRT.depthTexture);
+        }
+        // the stand-in camera: ours, reaching further
+        const p = st.proxy;
+        if (p.fov !== camera.fov || p.aspect !== camera.aspect || p.near !== camera.near) {
+          Object.assign(p, { fov: camera.fov, aspect: camera.aspect, near: camera.near });
+          p.updateProjectionMatrix();
+        }
+        p.position.copy(camera.position);
+        p.quaternion.copy(camera.quaternion);
+        p.updateMatrixWorld();
+        const U = combM.uniforms;
+        U.tMain.value = readBuffer.depthTexture;
+        U.tFar.value = farRT.depthTexture;
+        U.hasFar.value = farOK ? 1 : 0;
+        U.cN.value = camera.near;
+        U.cF.value = camera.far;
+        r.setRenderTarget(combRT);
+        fsq.render(r);
+        farOK = false;
+        this.ep.render(r, readBuffer, writeBuffer, dt, false);
+      }
+    }
+    st.load = async () => {
+      if (st.loading || st.off) return;
+      st.loading = true;
+      try {
+        const [pp, atm, cl, geo] = await Promise.all([import("postprocessing"), import("@takram/three-atmosphere"), import("@takram/three-clouds"), import("@takram/three-geospatial")]);
+        const origin = new geo.Geodetic(geo.radians(8.0), geo.radians(46.6), 500).toECEF();
+        st.frame.copy(geo.Ellipsoid.WGS84.getNorthUpEastFrame(origin));
+        st.rot.extractRotation(st.frame);
+        const fx = new cl.CloudsEffect(st.proxy);
+        fx.worldToECEFMatrix.copy(st.frame);
+        fx.qualityPreset = "medium";
+        fx.skipRendering = false; // (it only skips when Takram's own sky composites it; ours doesn't)
+        fx.coverage = 0.35;
+        fx.localWeatherVelocity.set(0.0008, 0);
+        // the light scale (see tune): patched into the composite
+        st.gain = new THREE.Uniform(10);
+        st.amb = new THREE.Uniform(new THREE.Color(0, 0, 0));
+        fx.uniforms.set("cloudsGain", st.gain);
+        fx.uniforms.set("cloudsAmb", st.amb);
+        fx.setFragmentShader(fx.getFragmentShader()
+          .replace("uniform sampler2D cloudsBuffer;", "uniform sampler2D cloudsBuffer;\nuniform float cloudsGain;\nuniform vec3 cloudsAmb;")
+          .replace("+ clouds.rgb;", "+ clouds.rgb * cloudsGain + cloudsAmb * clouds.a;"));
+        // its building blocks, as in Takram's vanilla example
+        const tex2D = (t) => { t.minFilter = THREE.LinearMipMapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
+        const tex3D = (t) => { t.format = THREE.RedFormat; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
+        new THREE.TextureLoader().load(cl.DEFAULT_LOCAL_WEATHER_URL, (t) => { fx.localWeatherTexture = tex2D(t); });
+        new THREE.TextureLoader().load(cl.DEFAULT_TURBULENCE_URL, (t) => { fx.turbulenceTexture = tex2D(t); });
+        const S1 = cl.CLOUD_SHAPE_TEXTURE_SIZE, S2 = cl.CLOUD_SHAPE_DETAIL_TEXTURE_SIZE;
+        new geo.DataTextureLoader(THREE.Data3DTexture, geo.parseUint8Array, { width: S1, height: S1, depth: S1 }).load(cl.DEFAULT_SHAPE_URL, (t) => { fx.shapeTexture = tex3D(t); });
+        new geo.DataTextureLoader(THREE.Data3DTexture, geo.parseUint8Array, { width: S2, height: S2, depth: S2 }).load(cl.DEFAULT_SHAPE_DETAIL_URL, (t) => { fx.shapeDetailTexture = tex3D(t); });
+        new geo.STBNLoader().load(geo.DEFAULT_STBN_URL, (t) => { fx.stbnTexture = t; });
+        // The atmosphere's tables, ready-made (Takram's own; working them
+        // out here froze the frame for seconds the first time):
+        await new Promise((ok, fail) => {
+          const t = new atm.PrecomputedTexturesLoader().setType(renderer).load(atm.DEFAULT_PRECOMPUTED_TEXTURES_URL, (d) => { Object.assign(fx, d); ok(); }, undefined, fail);
+          Object.assign(fx, t);
+        });
+        const ep = new pp.EffectPass(st.proxy, fx);
+        ep.initialize(renderer, false, THREE.HalfFloatType);
+        st.effect = fx;
+        st.ep = ep;
+        st.pass = new PPPass(ep);
+        st.ready = true;
+      } catch (e) {
+        st.failed = true;
+        console.warn("Clouds unavailable:", e && e.message);
+      }
+    };
+    return st;
+  })();
 
   // ---------- Building parts ----------
   // Flat-shaded, low-poly, one colour per part: the old-school RuneScape look.
@@ -3189,7 +3447,7 @@
         clearer.frustumCulled = false;
         clearer.renderOrder = -8;
         clearer.userData.keep = true;
-        clearer.onAfterRender = (r) => r.clearDepth();
+        clearer.onAfterRender = (r) => { CLOUDS.grabFar(r); r.clearDepth(); }; // (the clouds keep a copy, 11-clouds.js)
         R.add(clearer);
       }
 
@@ -5570,6 +5828,7 @@
 
       // ---------- Each frame ----------
       const look = { zen: new THREE.Color(), hor: new THREE.Color(), gnd: new THREE.Color() };
+      const cloudAmb = new THREE.Color(), cloudMoon = new THREE.Color(); // (11-clouds.js: their glow after dark)
       const grey = new THREE.Color();
       let todNow = WX.state.tod;
       const cloudOff = WX.skyU.cloudOff.value;
@@ -5646,6 +5905,14 @@
         S.hue.value = Math.sin(t * 0.021) * 0.9 + Math.sin(t * 0.0083) * 0.6;
         S.cover.value = N.cover;
         S.dark.value = N.dark;
+        // The real clouds (11-clouds.js): the sun where ours is, cover by
+        // the weather, their light scaled to our sky (dimmer under storm
+        // and at night); the painted sheet goes while they're up.
+        if (Q.shadow >= 2048) CLOUDS.load();
+        CLOUDS.setSun(sd);
+        cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * (1 - N.cover * 0.5)));
+        CLOUDS.tune(0.26 + 0.46 * N.cover, CLOUDS_GAIN * (1 - N.dark * 0.7), cloudAmb);
+        S.sheet.value = CLOUDS.ready && Q.shadow >= 2048 ? 0 : 1;
         cloudOff.x += WX.U.windDir.value.x * dt * (0.004 + N.wind * 0.03);
         cloudOff.y += WX.U.windDir.value.y * dt * (0.004 + N.wind * 0.03);
         WX.U.night.value = night;
@@ -5864,8 +6131,14 @@
         // glow, more so after dark (10-core.js postFor).
         post: {
           // (high quality only: phones and the medium tier keep the plain render)
-          on: () => skyCity.near && Q.shadow >= 2048,
+          // (and anywhere in the lobby's world once the real clouds are up)
+          on: () => Q.shadow >= 2048 && (skyCity.near || CLOUDS.ready),
           tune(p) {
+            // AO and bloom are tuned for the city: only there. (AO is opt-in,
+            // ?ao=1: it roughly halved the city's frame rate on the test
+            // machine whatever its settings, for a subtle gain.)
+            p.bloom.enabled = skyCity.near;
+            p.ao.enabled = skyCity.near && /[?&]ao=1/.test(location.search);
             const n = skyCity.C.cityU.uNight.value;
             p.bloom.strength = 0.12 + 0.55 * n;
             p.bloom.radius = 0.55;
@@ -5873,7 +6146,7 @@
             if (!p.tuned) {
               p.tuned = true;
               // (city scale: tried 5 m, invisible; 25 m reads at street and roof level)
-              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 16 });
+              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 12 });
               p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
             }
             p.ao.blendIntensity = 0.85;
@@ -6187,6 +6460,7 @@
       aurora: { value: 0 },
       rainbow: { value: 0 },
       cover: { value: 0.1 },
+      sheet: { value: 1 }, // the painted cloud sheet; 0 while the real clouds (11-clouds.js) are up
       dark: { value: 0 },
       cloudOff: { value: new THREE.Vector2() },
       hue: { value: 0 },
@@ -6212,7 +6486,7 @@
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
-        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
+        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
@@ -6387,7 +6661,7 @@
             // moonlit edges at night
             cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h);
-            col = mix(col, cc, c * fade);
+            col = mix(col, cc, c * fade * sheet);
           }
           // A rainbow as the rain clears: 42 degrees round the point
           // opposite the sun, red outside; a fainter second bow beyond it,
@@ -10200,7 +10474,7 @@
           // One mesh per photo per ring: far fewer draw calls than a mesh
           // per card.
           for (const [stem, list] of geos) {
-            if (!cardMats.has(stem)) cardMats.set(stem, new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false }));
+            if (!cardMats.has(stem)) cardMats.set(stem, keepColours(new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false })));
             ring.add(new THREE.Mesh(list.length > 1 ? mergeGeometries(list) : list[0], cardMats.get(stem)));
           }
           group.add(ring);

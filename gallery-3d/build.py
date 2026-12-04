@@ -54,7 +54,18 @@ def build(test=False):
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+      "postprocessing": "https://esm.sh/*postprocessing@6.39.6",
+      "@takram/three-geospatial": "https://esm.sh/*@takram/three-geospatial@0.9.1",
+      "@takram/three-geospatial/": "https://esm.sh/*@takram/three-geospatial@0.9.1/",
+      "@takram/three-atmosphere": "https://esm.sh/*@takram/three-atmosphere@0.19.1",
+      "@takram/three-atmosphere/": "https://esm.sh/*@takram/three-atmosphere@0.19.1/",
+      "@takram/three-clouds": "https://esm.sh/*@takram/three-clouds@0.7.6",
+      "@takram/three-clouds/": "https://esm.sh/*@takram/three-clouds@0.7.6/",
+      "tiny-invariant": "https://esm.sh/tiny-invariant@1.3.3",
+      "url-join": "https://esm.sh/url-join@5.0.0",
+      "astronomy-engine": "https://esm.sh/astronomy-engine@2.1.19",
+      "@petamoriken/float16": "https://esm.sh/@petamoriken/float16@3.9.3"
     }
   }
 </script>
@@ -84,7 +95,7 @@ def build(test=False):
         hook = open(os.path.join(HERE, "testhook.html"), encoding="utf-8").read()
         open(os.path.join(lab, "index.html"), "w", encoding="utf-8", newline="\n").write(hook + page.replace(
             "renderer.setAnimationLoop(frame);",
-            "renderer.setAnimationLoop(frame);\n  window.__app = { regions, doors, me, camera, renderer, goTo, enter, buildRegion, settings, get here() { return here; }, setQuality, frame, TIERS, get tier() { return tierName; }, get audio() { return audio; }, set cam(v) { camOverride = v; }, get WX() { return WX; }, get post() { return post; } };"))
+            "renderer.setAnimationLoop(frame);\n  window.__app = { regions, doors, me, camera, renderer, goTo, enter, buildRegion, settings, get here() { return here; }, setQuality, frame, TIERS, get tier() { return tierName; }, get audio() { return audio; }, set cam(v) { camOverride = v; }, get WX() { return WX; }, get post() { return post; }, get clouds() { return CLOUDS; } };"))
         for d in ("img", "full"):
             dd = os.path.join(lab, d)
             if not os.path.exists(dd):

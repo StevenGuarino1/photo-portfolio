@@ -198,7 +198,7 @@
           // One mesh per photo per ring: far fewer draw calls than a mesh
           // per card.
           for (const [stem, list] of geos) {
-            if (!cardMats.has(stem)) cardMats.set(stem, new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false }));
+            if (!cardMats.has(stem)) cardMats.set(stem, keepColours(new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false })));
             ring.add(new THREE.Mesh(list.length > 1 ? mergeGeometries(list) : list[0], cardMats.get(stem)));
           }
           group.add(ring);

@@ -483,6 +483,12 @@
           else if (st.upsideT > 2.5) { st.upsideT = 0; reset(false); }
           else if (up.y > 0.8 && t - lastGood.t > 1) { lastGood.pos.copy(st.pos); lastGood.q.copy(st.q); lastGood.t = t; }
         }
+        // driving in through the Gate's portal: a welcome (look-and-feel pass 9)
+        if (st.driving) {
+          const [u] = toUV(st.pos.x, st.pos.z), side = u < C.R - 7;
+          if (st.inside === false && side) toast("Sky City", "Through the Gate · the avenue runs straight to the plaza and the Seven Spires");
+          st.inside = side;
+        }
         pose();
         sound(dt);
         hud(st.driving && here);

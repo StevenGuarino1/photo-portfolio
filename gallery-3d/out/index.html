@@ -5827,9 +5827,13 @@
             const g = groundAt(tmpV.x, tmpV.z, tmpV.y + 0.6);
             pen = Math.max(pen, g - tmpV.y);
           }
+          st.wasDown = st.grounded;
           st.grounded = pen > -0.05;
           if (pen > 0) {
             st.pos.y += pen;
+            // (look-and-feel pass 9) touching down: the legs give and spring
+            // back, a thud and a clank, harder the faster it came down
+            if (!st.wasDown && st.vel.y < -0.8) { st.comp = Math.min(1, -st.vel.y / 7); st.thump = st.comp; st.shake = Math.max(st.shake, st.comp * 0.5); }
             if (st.vel.y < -7) {
               st.shake = 1;
               toast("Hard landing", "Ease off the drop: tap Space to slow down");
@@ -5877,7 +5881,10 @@
         }
 
         function pose(t, dt) {
+          // the legs' spring after a touchdown
+          st.comp = (st.comp || 0) * Math.exp(-dt * 5);
           root.position.copy(st.pos);
+          root.position.y -= (st.comp || 0) * 0.28 * (0.6 + 0.4 * Math.cos(t * 14));
           root.quaternion.copy(st.q);
           const k = st.flying ? st.main / FULL : 0;
           const flick = 0.85 + Math.random() * 0.15;
@@ -5923,6 +5930,15 @@
         // The engine's sound: a filtered roar and a low rumble that follow
         // the throttle, a hiss from the thrusters; quieter the further away.
         let snd = null;
+        // a short burst of filtered noise, its filter sweeping f0 -> f1
+        function burst(ctx, type, f0, f1, len, vol) {
+          const now = ctx.currentTime, n = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+          n.buffer = audio.noise; fl.type = type; fl.Q.value = type === "bandpass" ? 3 : 0.8;
+          fl.frequency.setValueAtTime(f0, now); fl.frequency.exponentialRampToValueAtTime(f1, now + len);
+          g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.0005, now + len);
+          n.connect(fl).connect(g).connect(audio.master);
+          n.start(now, Math.random() * 1.5); n.stop(now + len + 0.05);
+        }
         function roar(k, rcs) {
           if (!audio || audio.ctx.state !== "running") return;
           const ctx = audio.ctx;
@@ -5949,6 +5965,15 @@
           snd.osc.frequency.setTargetAtTime(38 + k * 22, now, 0.1);
           snd.g2.gain.setTargetAtTime(k * 0.25 * near, now, 0.06);
           snd.g3.gain.setTargetAtTime(Math.min(0.12, rcs * 0.14) * near * (st.flying ? 1 : 0), now, 0.03);
+          // a whoomp as the engines light, a thud and a clank on touchdown
+          const lit = k > 0.08;
+          if (lit && !snd.lit) burst(ctx, "lowpass", 90, 900, 0.45, 0.5 * near);
+          snd.lit = lit;
+          if (st.thump > 0.05) {
+            burst(ctx, "lowpass", 140, 60, 0.35, st.thump * 0.9 * near);
+            burst(ctx, "bandpass", 2300, 1800, 0.12, st.thump * 0.25 * near);
+            st.thump = 0;
+          }
         }
 
         function board() {
@@ -11265,6 +11290,12 @@
           if (st.pos.y < g - 6 && st.pos.y < PAD.y - C.y - 6) reset(true);
           else if (st.upsideT > 2.5) { st.upsideT = 0; reset(false); }
           else if (up.y > 0.8 && t - lastGood.t > 1) { lastGood.pos.copy(st.pos); lastGood.q.copy(st.q); lastGood.t = t; }
+        }
+        // driving in through the Gate's portal: a welcome (look-and-feel pass 9)
+        if (st.driving) {
+          const [u] = toUV(st.pos.x, st.pos.z), side = u < C.R - 7;
+          if (st.inside === false && side) toast("Sky City", "Through the Gate · the avenue runs straight to the plaza and the Seven Spires");
+          st.inside = side;
         }
         pose();
         sound(dt);

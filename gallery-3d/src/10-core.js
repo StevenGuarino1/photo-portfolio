@@ -803,7 +803,7 @@
   // ---------- Input ----------
 
   const held = new Set();
-  const KEYS = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r", KeyQ: "tl", KeyE: "tr", Space: "brake" };
+  const KEYS = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r", KeyQ: "tl", KeyE: "tr", Space: "brake", KeyC: "down" };
   const stickVec = { x: 0, y: 0 };
   let menuOpen = false;
   let viewerOpen = false;
@@ -825,6 +825,11 @@
     if (e.key === "Shift") held.add("run");
     if (e.code === "KeyF" || e.code === "Enter") { if (focusPhoto) openViewer(focusPhoto.photo); }
     if (e.code === "KeyH") goTo("lobby");
+    if (e.code === "KeyG" && !e.repeat) {
+      me.flying = !me.flying;
+      me.landing = !me.flying;
+      toast(me.flying ? "Flying" : "Walking", me.flying ? "W A S D to fly where you look · Space up · C down · Shift for speed · G to land" : "Back on your feet");
+    }
     if (e.code === "KeyZ" && !e.repeat) here?.api?.onAim?.(true);
     if (e.code === "KeyM") {
       settings.reduceMotion = !settings.reduceMotion;
@@ -945,6 +950,23 @@
   function walk(dt) {
     const reg = here;
     if (!reg?.loaded) return;
+    // Fly mode (G; Steven, 2026-12-03: "make me fly around so I can see"):
+    // no walls, no floor; you go where you look, Space up, C down, Shift
+    // ten times faster (and faster still the longer it's held).
+    if (me.flying) {
+      me.yaw += ((held.has("tl") ? 1 : 0) - (held.has("tr") ? 1 : 0)) * 1.8 * dt;
+      const mx = (held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x;
+      const mz = (held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y;
+      const my = (held.has("brake") ? 1 : 0) - (held.has("down") ? 1 : 0);
+      me.flyBoost = held.has("run") ? Math.min(4, (me.flyBoost ?? 0) + dt * 0.5) : 0;
+      const speed = 25 * (held.has("run") ? 10 * (1 + me.flyBoost) : 1);
+      const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), sp = Math.sin(me.pitch), cp = Math.cos(me.pitch);
+      me.x += (mx * cy - mz * sy * cp) * speed * dt;
+      me.z += (-mx * sy - mz * cy * cp) * speed * dt;
+      me.y += (mz * sp + my) * speed * dt;
+      if (mx || mz || my) { moved = true; hint.hidden = true; }
+      return;
+    }
     me.yaw += ((held.has("tl") ? 1 : 0) - (held.has("tr") ? 1 : 0)) * 1.8 * dt;
     let mx = (held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x;
     let mz = (held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y;
@@ -976,7 +998,9 @@
     const l = here.toLocal(me.x, me.z);
     // A region with several levels picks the one under your feet (by me.y).
     const floor = here.api.floor ? here.api.floor(l.x, l.z, me.y) : 0;
-    me.y += (floor - me.y) * Math.min(1, dt * 9);
+    // Just out of fly mode: drift down instead of dropping in one frame.
+    if (me.landing && me.y - floor > 0.5) me.y = Math.max(floor, me.y - Math.max(8, (me.y - floor) * 1.5) * dt);
+    else { me.landing = false; me.y += (floor - me.y) * Math.min(1, dt * 9); }
   }
 
   // A room can take the controls (the truck outside, 76-truck.js): its
@@ -1421,7 +1445,7 @@
     if (TOUCH) stick.hidden = false;
     else {
       hint.hidden = false;
-      hint.textContent = "Click or drag to look around · W A S D to walk · Shift to hurry · F to view a photo · Esc for settings";
+      hint.textContent = "Click or drag to look around · W A S D to walk · Shift to hurry · G to fly · F to view a photo · Esc for settings";
     }
     running = true;
     startAudio();

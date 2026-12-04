@@ -1984,14 +1984,45 @@
     // The deck under the ground (lowered below the bowl, with a hole for
     // the Sky Well) and the saucer hull beneath.
     {
-      const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.6, metalness: 0.4 }), "cityDeck", kU);
+      // (Look-and-feel pass 7, 2026-12-04: from outside the city was a
+      // black band on a dark bowl.) The outside's skin: panels, and on the
+      // upright walls (the rim, the rings) rows of windows, a few lit by
+      // day and many after dark; the underside in radial plates.
+      const hullSkin = (m, key) => {
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = (sh, rr) => {
+          prev(sh, rr);
+          sh.uniforms.uNight = cityU.uNight;
+          sh.uniforms.uO = { value: root.position };
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSk;\nvarying vec3 vSkN;\nuniform vec3 uO;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSk = (modelMatrix * vec4(transformed, 1.0)).xyz - uO;\nvSkN = normalize(mat3(modelMatrix) * objectNormal);");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSk;\nvarying vec3 vSkN;\nuniform float uNight;\nfloat skH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }")
+            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            {
+              float col = (atan(vSk.z, vSk.x) / 6.2832 + 0.5) * 900.0;
+              float k = clamp(fwidth(col) * 1.5, 0.0, 1.0);
+              float upright = 1.0 - smoothstep(0.35, 0.6, abs(vSkN.y));
+              float seam = max(1.0 - step(0.035, fract(col)), (1.0 - step(0.05, fract(vSk.y / 6.0))) * upright);
+              seam = max(seam, (1.0 - step(0.04, fract(length(vSk.xz) / 38.0))) * (1.0 - upright));
+              diffuseColor.rgb *= mix(1.0 - seam * 0.45, 0.85, k);
+              float wy = fract(vSk.y / 4.5), wx = fract(col * 3.0);
+              float win = step(0.35, wy) * step(wy, 0.72) * step(0.2, wx) * step(wx, 0.8) * upright;
+              win = mix(win, 0.35 * upright, k);
+              float lit = step(skH(vec2(floor(col * 3.0), floor(vSk.y / 4.5))), 0.04 + 0.22 * uNight);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), win * 0.7);
+              totalEmissiveRadiance += vec3(1.0, 0.84, 0.62) * mix(win * lit, 0.35 * upright * (0.04 + 0.22 * uNight), k) * (0.05 + uNight * 0.8); // (averaged when small: it shimmered)
+            }`);
+        };
+        m.customProgramCacheKey = () => key;
+        return m;
+      };
+      const deckM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.5, metalness: 0.6 }), "cityDeck", kU), "cityDeckSkin");
       const shp = new THREE.Shape();
       shp.absarc(0, 0, C.R, 0, Math.PI * 2);
       const hole = new THREE.Path();
       hole.absarc(wx, -wz, WELL.ro + 1, 0, Math.PI * 2, true);
       shp.holes.push(hole);
       add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160, 1, true).translate(0, -3 * S, 0), deckM), 0);
-      const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x1a1c21, roughness: 0.3, metalness: 0.85 }), "cityHull", kU);
+      const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.35, metalness: 0.8 }), "cityHull", kU);
       const hPrev = hullM.onBeforeCompile;
       hullM.onBeforeCompile = (sh, rr) => {
         hPrev(sh, rr);
@@ -1999,7 +2030,7 @@
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <clipping_planes_fragment>", `if (distance(vHL, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${(WELL.r + 0.5).toFixed(1)}) discard;
           #include <clipping_planes_fragment>`);
       };
-      hullM.customProgramCacheKey = () => "cityHull2";
+      hullSkin(hullM, "cityHull3");
       add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130 * S, 160, 1, true).translate(0, -71 * S, 0), hullM), 0);
       add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
       // Two rings round the rim, with bands of tiny lights.
@@ -2007,14 +2038,15 @@
         const r = rng(903);
         g.fillStyle = "#000";
         g.fillRect(0, 0, w, h);
-        for (let x = 0; x < w; x += 3) if (r() < 0.6) {
+        // (pass 7: bigger, fewer lights; the fine ones shimmered from afar)
+        for (let x = 0; x < w; x += 8) if (r() < 0.55) {
           const v = 170 + r() * 85;
           g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`;
-          g.fillRect(x, 4 + Math.floor(r() * 3) * 3, 2, 2);
+          g.fillRect(x, 5, 5, 6);
         }
       });
-      lightsTex.repeat.set(24, 1);
-      const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2b2e35, roughness: 0.25, metalness: 0.9 }), "cityRing", kU);
+      lightsTex.repeat.set(12, 1);
+      const ringM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.3, metalness: 0.85 }), "cityRing", kU), "cityRingSkin");
       const bandM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffffff, map: lightsTex }), "cityBand", kU);
       for (const [rr, y, hh] of [[C.R + 22 * S, -8 * S, 26 * S], [C.R + 6 * S, -58 * S, 18 * S]]) {
         add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6 * S, hh, 256, 1, true), ringM), 0).position.y = y;
@@ -2023,6 +2055,31 @@
         add(lip, 0).position.y = y + hh / 2;
       }
       C.bandM = bandM;
+      // The lift vents that hold it up: eight glowing discs round the
+      // underside and a ring at its lowest point, breathing slowly.
+      {
+        const ventTex = canvasTex(256, 256, (g, w, h) => {
+          const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+          gr.addColorStop(0, "rgba(235,248,255,1)"); gr.addColorStop(0.35, "rgba(150,200,255,0.85)"); gr.addColorStop(0.62, "rgba(70,130,255,0.35)"); gr.addColorStop(1, "rgba(30,60,160,0)");
+          g.fillStyle = gr; g.fillRect(0, 0, w, h);
+          g.strokeStyle = "rgba(20,30,50,0.55)"; g.lineWidth = 3;
+          for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 30, h / 2 + Math.sin(a) * 30); g.lineTo(w / 2 + Math.cos(a) * 100, h / 2 + Math.sin(a) * 100); g.stroke(); }
+        }, { repeat: false });
+        const ventM = farLayer(new THREE.MeshBasicMaterial({ map: ventTex, transparent: true, opacity: 0.7, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }), "cityVent", kU);
+        ventM.blending = THREE.AdditiveBlending;
+        C.ventM = ventM;
+        const kSlope = (130 * S) / (C.R * 0.68);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + 0.2, rho = C.R * 0.62;
+          const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+          const n = dir.clone().multiplyScalar(kSlope).add(new THREE.Vector3(0, -1, 0)).normalize();
+          const v = add(new THREE.Mesh(new THREE.CircleGeometry(95, 40), ventM), 1);
+          v.position.copy(dir.clone().multiplyScalar(rho)).setY(coneY(rho)).addScaledVector(n, 2);
+          v.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        }
+        const core = add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.26, 64).rotateX(Math.PI / 2), ventM), 1);
+        core.position.y = -136 * S - 2;
+      }
     }
     // The dome: clear glass, a geodesic web of struts in fine lines,
     // brighter at the rim where you see through more of it.
@@ -2177,12 +2234,13 @@
         C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
         C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
-        C.bandM.color.setScalar(0.6 + nightK * 2.4);
+        C.bandM.color.setScalar(0.5 + nightK * 1.1);
         C.fallTex.offset.y = (t * 0.35) % 1;
         for (const l of C.lifts) l.cab.position.y = l.low + (l.top - l.low) * (0.5 - 0.5 * Math.cos(t * l.sp * Math.PI * 2 + l.ph));
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
         C.domeM.uniforms.uNight.value = nightK;
+        C.ventM.opacity = (0.5 + nightK * 0.35) * (0.82 + 0.18 * Math.sin(t * 1.1));
         citySound(t, Math.min(0.1, Math.max(0, t - (C.lastT ?? t))), nightK);
         C.lastT = t;
         C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));

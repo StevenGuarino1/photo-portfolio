@@ -169,11 +169,11 @@
           put(RAPIER.ColliderDesc.cuboid(Math.hypot(len, Y) / 2, 0.4, BW).setTranslation(rx, Y / 2 - 0.4, rz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
           for (const s of [-1, 1]) box(r1, padU - half, s * BW - 0.1, s * BW + 0.1, Y, Y + 1); // the bridge's rails
           for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.2, -half], [padU - half, padU + half, half, half + 0.2], [padU + half, padU + half + 0.2, -half, half], [padU - half - 0.2, padU - half, -half, -BW], [padU - half - 0.2, padU - half, BW, half]]) box(u0, u1, v0, v1, Y, Y + 1.2);
-          const GH = 6.5;
-          box(C.R - 16, C.R + 2, BW, 18, 0, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -18, -BW, 0, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -BW, BW, Y + GH, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -BW, BW, -2, Y - 0.8);
+          // the Gate's portal: pylons, lintel, the sill under the bridge
+          const PU = C.R - 7, PV = 21;
+          for (const s of [-1, 1]) box(PU - 3.6, PU + 3.6, s * PV - 3.6, s * PV + 3.6, -14, 58);
+          box(PU - 2, PU + 2, -PV, PV, 38, 45);
+          box(C.R - 16, C.R + 2, -PV + 2, PV - 2, -2, Y - 1.4);
         }
         // the car
         body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(st.pos.x, st.pos.y, st.pos.z).setRotation({ x: st.q.x, y: st.q.y, z: st.q.z, w: st.q.w }).setCanSleep(false).setLinearDamping(0.05).setAngularDamping(0.4));

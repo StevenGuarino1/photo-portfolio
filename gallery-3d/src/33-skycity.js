@@ -2025,10 +2025,105 @@
       o.position.set(cx, (y0 + y1) / 2, cz);
       return o;
     };
-    box(padU - half, padU + half, -half, half, Y - 1.2, Y, padM);
-    add(new THREE.Mesh(new THREE.RingGeometry(6.2, 6.6, 64).rotateX(-Math.PI / 2), glowM)).position.set(x, Y + 0.02, z);
-    // The bridge in, and the ramp down to the street.
-    box(rampU1, padU - half, -BW, BW, Y - 0.8, Y, padM);
+    // (Look-and-feel pass, 2026-12-03, Steven: "work on the lander and the
+    // gate, enhance the look and feel of everything". It was a grey box in
+    // the dome's wall, a dark slab and a plank.) The Gate is now a portal
+    // framing the dome's opening: two tall tapered pylons with lit strips,
+    // a lintel carrying the city's name and a lit ring; the bridge hangs
+    // from the pylon heads on fans of cables, a deck with lit edges and
+    // glass rails; the pad is a painted landing deck on a braced frame
+    // down to the hull, edge lights, a small control cabin and a windsock.
+    // The lights come up after dark (onBeforeRender on the pad).
+    const metalM = new THREE.MeshStandardMaterial({ color: 0x6f747b, roughness: 0.35, metalness: 0.85 });
+    const stoneM = new THREE.MeshStandardMaterial({ color: 0xbdb6a8, roughness: 0.8, metalness: 0.05 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.6, metalness: 0.5 });
+    const railM = new THREE.MeshStandardMaterial({ color: 0x9fc3d0, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.28, depthWrite: false });
+    const cabinGlassM = new THREE.MeshStandardMaterial({ color: 0x1a2a33, roughness: 0.1, metalness: 0.5, emissive: 0xffc98a, emissiveIntensity: 0 });
+    const blueM = new THREE.MeshBasicMaterial({ color: 0x8fc8ff, toneMapped: false });
+    // a rod between two points given as [u, v, y]
+    const rodG = new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0);
+    const rodAt = (a, b, r, m) => {
+      const [ax, az] = XZ(a[0], a[1]), [bx, bz] = XZ(b[0], b[1]);
+      const A = new THREE.Vector3(ax, a[2], az), B = new THREE.Vector3(bx, b[2], bz), d = B.clone().sub(A);
+      const o = new THREE.Mesh(rodG, m);
+      o.frustumCulled = false;
+      o.userData.keep = true;
+      o.position.copy(A);
+      o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      o.scale.set(r, d.length(), r);
+      o.castShadow = true;
+      R.add(o);
+      return o;
+    };
+    // The pad's deck, painted: panels, a yellow border, the touchdown ring
+    // and its ticks, chevrons toward the bridge, the pad's name.
+    const deckTex = (() => {
+      const N = 1024, cv = document.createElement("canvas");
+      cv.width = cv.height = N;
+      const g = cv.getContext("2d");
+      g.fillStyle = "#3b3f45";
+      g.fillRect(0, 0, N, N);
+      const r = rng(4411);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const v = 52 + r() * 12; g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
+      g.strokeStyle = "#e0b43a"; g.lineWidth = 18; g.strokeRect(30, 30, N - 60, N - 60);
+      g.strokeStyle = "#f2efe6"; g.lineWidth = 22; g.beginPath(); g.arc(N / 2, N / 2, 300, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 10; g.beginPath(); g.arc(N / 2, N / 2, 250, 0, Math.PI * 2); g.stroke();
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; g.beginPath(); g.moveTo(N / 2 + Math.cos(a) * 320, N / 2 + Math.sin(a) * 320); g.lineTo(N / 2 + Math.cos(a) * 360, N / 2 + Math.sin(a) * 360); g.stroke(); }
+      g.fillStyle = "#e0b43a";
+      for (let k = 0; k < 3; k++) { const x = 80 + k * 60; g.beginPath(); g.moveTo(x + 58, N / 2 - 70); g.lineTo(x + 18, N / 2); g.lineTo(x + 58, N / 2 + 70); g.lineTo(x + 40, N / 2 + 70); g.lineTo(x, N / 2); g.lineTo(x + 40, N / 2 - 70); g.fill(); } // pointing to the bridge
+      g.fillStyle = "#f2efe6"; g.font = "bold 120px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("1", N / 2, N / 2);
+      g.font = "bold 44px system-ui, sans-serif"; g.fillText("SKY CITY · GATE PAD", N / 2, N - 90);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    })();
+    const deckM = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.75, metalness: 0.2 });
+    // the deck (its painted top facing up, the chevrons toward the bridge)
+    box(padU - half, padU + half, -half, half, Y - 1.2, Y - 0.02, darkM);
+    {
+      const [cx, cz] = XZ(padU, 0);
+      const top = add(new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2), deckM));
+      top.position.set(cx, Y, cz);
+      top.receiveShadow = true;
+    }
+    // a lit band round its edge, and the frame under it down to the hull
+    for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.3, -half], [padU - half, padU + half, half, half + 0.3], [padU + half, padU + half + 0.3, -half - 0.3, half + 0.3]]) box(u0, u1, v0, v1, Y - 0.9, Y - 0.6, glowM);
+    for (const [du, dv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [C.R + 0.5, dv * (half + 14), C.y - 18], 0.55, metalM); // (into the deck's rim)
+      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [padU, 0, Y - 18], 0.35, metalM);
+    }
+    rodAt([padU, 0, Y - 18], [C.R + 0.5, 0, C.y - 22], 0.8, metalM);
+    // light posts round the deck, blue-white
+    for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.4, k * 4], [k * 4, half - 0.4], [k * 4, -half + 0.4]]) {
+      const [lx, lz] = XZ(padU + du, dv);
+      const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 6), darkM));
+      post.position.set(lx, Y + 0.25, lz);
+      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), blueM));
+      lamp.position.set(lx, Y + 0.55, lz);
+    }
+    // the control cabin on its corner, and a windsock
+    {
+      const cu = padU + half - 4.5, cv = half - 4.5;
+      box(cu - 0.6, cu + 0.6, cv - 0.6, cv + 0.6, Y, Y + 3.2, metalM);
+      box(cu - 2.4, cu + 2.4, cv - 2, cv + 2, Y + 3.2, Y + 3.5, darkM);
+      box(cu - 2.3, cu + 2.3, cv - 1.9, cv + 1.9, Y + 3.5, Y + 5.3, cabinGlassM);
+      box(cu - 2.6, cu + 2.6, cv - 2.2, cv + 2.2, Y + 5.3, Y + 5.6, darkM);
+      const su = padU + half - 2, sv = -half + 2;
+      box(su - 0.06, su + 0.06, sv - 0.06, sv + 0.06, Y, Y + 6, metalM);
+      const sockTex = canvasTex(64, 16, (g, w, h) => { for (let i = 0; i < 5; i++) { g.fillStyle = i % 2 ? "#f4f1ea" : "#e8642a"; g.fillRect((i * w) / 5, 0, w / 5 + 1, h); } }, { repeat: false });
+      const sock = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.18, 2.6, 12, 1, true).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.MeshStandardMaterial({ map: sockTex, roughness: 0.9, side: THREE.DoubleSide })));
+      const [wx2, wz2] = XZ(su, sv);
+      sock.position.set(wx2, Y + 5.7, wz2);
+      sock.onBeforeRender = () => {
+        const t = performance.now() / 1000;
+        sock.rotation.set(0, rot + 2.2 + Math.sin(t * 0.7) * 0.25, -0.25 + Math.sin(t * 2.3) * 0.08);
+      };
+    }
+    // The bridge: a deck with a darker belly, girders, lit edges, glass rails
+    // on posts, lamps along it.
+    box(rampU1, padU - half, -BW, BW, Y - 1.4, Y - 0.02, darkM);
     {
       const len = rampU1 - rampU0, drop = Y - C.y;
       const o = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len, drop), 0.8, BW * 2), padM));
@@ -2036,26 +2131,93 @@
       o.position.set(cx, C.y + drop / 2 - 0.4, cz);
       o.rotation.set(0, rot, Math.atan2(drop, len));
     }
-    // Rails, lit along their foot.
-    for (const sgn of [-1, 1]) {
-      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.9, Y + 1.0, padM);
-      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.02, Y + 0.08, glowM);
-    }
-    for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.3, k * 4], [-half + 0.3, k * 4], [k * 4, half - 0.3], [k * 4, -half + 0.3]]) {
-      const [lx, lz] = XZ(padU + du, dv);
-      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), glowM));
-      lamp.position.set(lx, Y + 0.1, lz);
-    }
-    // The Gate (Steven: "doesn't have to be big, as big as the vehicle
-    // we'd be driving through it"): a stone gatehouse in the dome's wall
-    // with a 7 x 6.5 m opening on the bridge, a lit band over it.
     {
-      const gM = new THREE.MeshStandardMaterial({ color: 0x8c8478, roughness: 0.85 });
-      const GH = 6.5;
-      for (const sgn of [-1, 1]) box(C.R - 16, C.R + 2, sgn > 0 ? BW : -18, sgn > 0 ? 18 : -BW, C.y, Y + GH + 4, gM);
-      box(C.R - 16, C.R + 2, -BW, BW, Y + GH, Y + GH + 4, gM);
-      box(C.R - 16, C.R + 2, -BW, BW, C.y, Y - 0.8, gM);
-      for (const uu of [C.R + 2.05, C.R - 16.05]) box(uu - 0.15, uu + 0.15, -BW - 1, BW + 1, Y + GH + 0.6, Y + GH + 1.0, glowM);
+      // (the rim road's surface: lanes across the width, repeating along)
+      const lenB = padU - half - rampU1, map = C.roadTex.clone();
+      map.needsUpdate = true;
+      map.repeat.set(1, lenB / 32);
+      const deck = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, lenB).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.85 })));
+      const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0);
+      deck.receiveShadow = true;
+      deck.position.set(cx, Y + 0.01, cz);
+    }
+    for (const sgn of [-1, 1]) {
+      box(rampU1, padU - half, sgn * (BW - 0.5) - 0.25, sgn * (BW - 0.5) + 0.25, Y - 2.6, Y - 1.4, metalM); // girders
+      box(rampU1, padU - half, sgn * BW - 0.15, sgn * BW + 0.15, Y - 0.02, Y + 0.12, metalM); // kerbs
+      box(rampU1, padU - half, sgn * BW - 0.03, sgn * BW + 0.03, Y + 0.12, Y + 1.05, railM); // glass rails
+      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 1.05, Y + 1.12, metalM); // handrail
+      box(rampU1, padU - half, sgn * BW - 0.2, sgn * BW + 0.2, Y - 0.25, Y - 0.12, glowM); // lit edge
+      for (let u = rampU1 + 6; u < padU - half; u += 12) {
+        box(u - 0.06, u + 0.06, sgn * BW - 0.06, sgn * BW + 0.06, Y, Y + 4.2, metalM);
+        const [lx, lz] = XZ(u, sgn * (BW - 0.6));
+        const lamp = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.9), glowM));
+        lamp.position.set(lx, Y + 4.15, lz);
+        lamp.rotation.y = rot;
+      }
+    }
+    // The portal: two tapered pylons framing the dome's opening (36 m
+    // across, 38 m up from the city floor), a lintel with the city's name
+    // and a lit ring, strips of light up the pylons' inner faces.
+    const PY = { u: C.R - 7, v: 21, top: C.y + 58, foot: C.y - 14 };
+    for (const sgn of [-1, 1]) {
+      const g = new THREE.CylinderGeometry(2.2, 3.6, PY.top - PY.foot, 4, 1).rotateY(Math.PI / 4);
+      const p = add(new THREE.Mesh(g, stoneM));
+      const [px, pz] = XZ(PY.u, sgn * PY.v);
+      p.position.set(px, (PY.top + PY.foot) / 2, pz);
+      p.castShadow = true;
+      // its cap and the cable saddle
+      const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM));
+      cap.position.set(px, PY.top + 2, pz);
+      // light strips up the inner face
+      for (const du of [-1.1, 1.1]) box(PY.u + du - 0.12, PY.u + du + 0.12, sgn * (PY.v - 2.6) - 0.15, sgn * (PY.v - 2.6) + 0.15, C.y + 2, PY.top - 3, glowM);
+    }
+    box(PY.u - 2, PY.u + 2, -PY.v, PY.v, C.y + 38, C.y + 45, stoneM);
+    box(PY.u - 2.1, PY.u + 2.1, -PY.v, PY.v, C.y + 37.6, C.y + 38, glowM);
+    {
+      // the name, lit, on both faces of the lintel
+      const nameTex = canvasTex(1024, 128, (g, w, h) => {
+        g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+        g.fillStyle = "#ffe3b0"; g.font = "600 84px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText("S K Y   C I T Y", w / 2, h / 2 + 4);
+      }, { repeat: false });
+      const nameM = new THREE.MeshBasicMaterial({ map: nameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      for (const s of [1, -1]) {
+        const n = add(new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), nameM));
+        const [nx, nz] = XZ(PY.u + s * 2.05, 0);
+        n.position.set(nx, C.y + 41.5, nz);
+        n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      }
+      const ring = add(new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 10, 48), glowM));
+      const [rx, rz] = XZ(PY.u, 0);
+      ring.position.set(rx, C.y + 49.5, rz);
+      ring.rotation.y = rot + Math.PI / 2;
+      box(PY.u - 0.4, PY.u + 0.4, -0.4, 0.4, C.y + 45, C.y + 46.5, stoneM);
+    }
+    // the sill: the city's wall under the bridge, between the pylons
+    box(C.R - 16, C.R + 2, -PY.v + 2, PY.v - 2, C.y - 2, Y - 1.4, darkM);
+    for (const y of [C.y + 6, C.y + 14, C.y + 22]) box(C.R - 16.2, C.R + 2.2, -PY.v + 2, PY.v - 2, y, y + 0.35, glowM);
+    // the cables: from each pylon head, a fan down to the deck's edge, out
+    // over the bridge and a few back over the ramp
+    {
+      const ends = [];
+      for (let k = 1; k <= 9; k++) ends.push(C.R + 2 + k * ((padU - half - C.R - 4) / 9));
+      for (let k = 1; k <= 3; k++) ends.push(rampU1 - k * 12);
+      for (const sgn of [-1, 1]) for (const u of ends) rodAt([PY.u, sgn * (PY.v - 1), PY.top - 2.5 - Math.abs(u - PY.u) * 0.02], [u, sgn * (BW + 0.1), Y + (u < rampU1 ? -((rampU1 - u) / (rampU1 - rampU0)) * (Y - C.y) : 0) + 1.1], 0.06, metalM);
+    }
+    // After dark: the lit parts brighter, the cabin's windows warm.
+    {
+      const night = C.cityU.uNight;
+      const glow0 = new THREE.Color(0xffd9a0), blue0 = new THREE.Color(0x8fc8ff);
+      const hook = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      hook.frustumCulled = false;
+      hook.onBeforeRender = () => {
+        const n = night.value, pulse = 0.7 + 0.3 * Math.sin(performance.now() / 400);
+        glowM.color.copy(glow0).multiplyScalar(0.55 + 0.75 * n);
+        blueM.color.copy(blue0).multiplyScalar((0.5 + 1.8 * n) * pulse);
+        cabinGlassM.emissiveIntensity = 0.05 + 1.1 * n;
+      };
+      hook.geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+      R.add(hook);
     }
     // Floors.
     SURF.push((px, pz) => {

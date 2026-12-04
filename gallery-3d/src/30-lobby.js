@@ -2700,14 +2700,17 @@
         for (let i = 0; i <= 8; i++) { const t = i / 8; bellPts.push(new THREE.Vector2(0.09 + 0.24 * t * t, -t * 0.55)); }
         const bellG = new THREE.LatheGeometry(bellPts, 16);
         const engines = [];
-        const flameG = new THREE.ConeGeometry(0.26, 1, 12, 1, true).translate(0, -0.5, 0).rotateX(Math.PI);
-        const flameM = new THREE.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+        // (a plume: wide at the nozzle, tapering and fading to its tip; it
+        // was the other way up and read as a lampshade)
+        const flameG = new THREE.ConeGeometry(0.26, 1, 12, 1, true).rotateX(Math.PI).translate(0, -0.5, 0);
+        const flameTex = canvasTex(8, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.55, "rgba(255,255,255,0.35)"); gr.addColorStop(1, "rgba(255,255,255,1)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
+        const flameM = new THREE.MeshBasicMaterial({ color: 0xffb36a, map: flameTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
         for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
           put(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10), dark, x * 0.95, B - 0.05, z * 0.95);
           put(bellG, nozM, x * 0.95, B - 0.14, z * 0.95);
           const f = put(flameG, flameM, x * 0.95, B - 0.66, z * 0.95);
           f.castShadow = false;
-          f.rotation.x = Math.PI;
+          f.position.y = B - 0.69;
           engines.push(f);
         }
         // Legs: a main strut and a brace to each round footpad.
@@ -2781,6 +2784,38 @@
         for (let y = 0.25; y < C0; y += 0.3) put(new THREE.BoxGeometry(0.44, 0.03, 0.03), steel, 0, y, 0.28);
         rod(V(-0.22, 0, 0.28), V(-0.22, C0 + 0.9, 0.28), 0.02, steel);
         rod(V(0.22, 0, 0.28), V(0.22, C0 + 0.9, 0.28), 0.02, steel);
+        // (Look-and-feel pass, 2026-12-03, Steven: "work on the lander ...
+        // enhance the look and feel".) Navigation lights (red port, green
+        // starboard, a white strobe under the stage), the beacon blinking;
+        // a hot white core in each flame and the bells glowing with the
+        // burn; a glow and dust on the ground below while it fires low;
+        // puffs from the thruster quads; the cabin lit warm at night (seen
+        // through the windows, invisible from inside); an engine roar.
+        const navR = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false }), navG = new THREE.MeshBasicMaterial({ color: 0x2aff6a, toneMapped: false }), strobeM = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+        put(new THREE.SphereGeometry(0.07, 8, 6), navR, -(CR + 0.05), C1 - 0.12, 0).castShadow = false;
+        put(new THREE.SphereGeometry(0.07, 8, 6), navG, CR + 0.05, C1 - 0.12, 0).castShadow = false;
+        const strobe = put(new THREE.SphereGeometry(0.08, 8, 6), strobeM, 0, B + 0.05, -1.62);
+        strobe.castShadow = false;
+        const beacon = root.children.find((o) => o.material?.color?.getHex?.() === 0xff3a2a);
+        const coreM = new THREE.MeshBasicMaterial({ color: 0xdff0ff, map: flameTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+        const cores = [];
+        for (const f of engines) {
+          const c = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1, 10, 1, true).rotateX(Math.PI).translate(0, -0.5, 0), coreM);
+          c.position.copy(f.position);
+          c.castShadow = false;
+          root.add(c);
+          cores.push(c);
+        }
+        const cabinGlowM = new THREE.MeshBasicMaterial({ color: 0xffc27a, toneMapped: false });
+        put(new THREE.CylinderGeometry(CR - 0.1, CR - 0.1, C1 - C0 - 0.1, 32, 1, true).translate(0, (C0 + C1) / 2, 0), cabinGlowM).castShadow = false;
+        const puffM = new THREE.SpriteMaterial({ map: glowTex, color: 0xf4f6f8, transparent: true, opacity: 0, depthWrite: false });
+        const puffSprites = puffs.map((p) => { const sp = new THREE.Sprite(puffM); sp.position.set(p.x * 1.15, p.y, p.z * 1.15); sp.scale.setScalar(0.9); root.add(sp); return sp; });
+        const groundGlowM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+        const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), groundGlowM);
+        groundGlow.frustumCulled = false;
+        R.add(groundGlow);
+        const dustM = new THREE.SpriteMaterial({ map: glowTex, color: 0xb8a58a, transparent: true, opacity: 0, depthWrite: false });
+        const dust = Array.from({ length: 28 }, (_, i) => { const sp = new THREE.Sprite(dustM.clone()); sp.userData.a = (i / 28) * Math.PI * 2 + Math.random() * 0.2; sp.userData.ph = Math.random(); R.add(sp); return sp; });
         R.add(root);
 
         // ---------- Flight ----------
@@ -2826,6 +2861,7 @@
           // its sides; gravity; a touch of air.
           const want = input.brake ? (input.boost ? FULL : MAIN) : 0;
           st.main += (want - st.main) * Math.min(1, dt * 8);
+          st.rcs = Math.max((st.rcs || 0) * Math.exp(-dt * 6), Math.min(1, Math.abs(input.pedal || 0) + Math.abs(input.steer || 0) + Math.abs(input.roll || 0) + Math.abs(dyaw + dpitch) * 20));
           st.vel.addScaledVector(up, st.main * dt);
           st.vel.addScaledVector(fwd, (input.pedal || 0) * RCS * dt);
           st.vel.y -= LG * dt;
@@ -2866,7 +2902,7 @@
           // Climbing the ladder: up from where you stood to the seat.
           eul.setFromQuaternion(st.q, "YXZ");
           const seat = tmpV.set(0, C0 + 1.35, 0.15).applyQuaternion(st.q).add(st.pos);
-          const sh = st.shake * 0.08;
+          const sh = st.shake * 0.08 + (st.main / FULL) * 0.02; // (the burn shakes the cabin a little)
           const jig = () => (Math.random() - 0.5) * sh;
           if (st.climb > 0) {
             const k = st.climbDir > 0 ? 1 - st.climb : st.climb;
@@ -2891,8 +2927,67 @@
           root.position.copy(st.pos);
           root.quaternion.copy(st.q);
           const k = st.flying ? st.main / FULL : 0;
-          flameM.opacity = Math.min(0.9, k * 1.3) * (0.85 + Math.random() * 0.15);
-          for (const f of engines) f.scale.set(1, 0.4 + k * 2.6 * (0.9 + Math.random() * 0.2), 1);
+          const flick = 0.85 + Math.random() * 0.15;
+          flameM.opacity = Math.min(0.9, k * 1.3) * flick;
+          coreM.opacity = Math.min(1, k * 1.6) * flick;
+          for (const f of engines) f.scale.set(1 + k * 0.25, 0.4 + k * 2.6 * (0.9 + Math.random() * 0.2), 1 + k * 0.25);
+          for (const c of cores) c.scale.set(1, 0.25 + k * 1.1 * (0.9 + Math.random() * 0.2), 1);
+          nozM.emissive.setRGB(1, 0.42, 0.12).multiplyScalar(Math.min(1, k * 1.4) * 0.9);
+          // lights: the strobe flashes, the beacon blinks, the cabin glows after dark
+          const night = smooth(-WX.sunAt(todNow).y, -0.05, 0.15);
+          strobeM.color.setScalar((t % 1.2) < 0.06 ? 4 : 0.05);
+          if (beacon) beacon.material.color.setRGB(1, 0.23, 0.16).multiplyScalar((t % 2) < 1 ? 2.5 : 0.2);
+          navR.color.setRGB(1, 0.16, 0.1).multiplyScalar(0.6 + night * 2);
+          navG.color.setRGB(0.16, 1, 0.4).multiplyScalar(0.6 + night * 2);
+          cabinGlowM.color.setRGB(1, 0.76, 0.48).multiplyScalar(0.03 + night * 0.9);
+          // the thruster puffs
+          puffM.opacity = st.flying ? Math.min(0.55, (st.rcs || 0) * 0.6) : 0;
+          for (const p of puffSprites) p.scale.setScalar(0.6 + Math.random() * 0.5);
+          // below it, while it fires near the ground: a glow and blowing dust
+          const g = floor(st.pos.x, st.pos.z, st.pos.y + 0.5), alt = st.pos.y - g;
+          const low = k * Math.max(0, 1 - alt / 30);
+          groundGlow.position.set(st.pos.x, g + 0.08, st.pos.z);
+          groundGlow.scale.setScalar(6 + alt * 0.6);
+          groundGlowM.opacity = Math.min(0.85, low * 1.2) * flick;
+          for (const d of dust) {
+            const ph = (d.userData.ph + t * (0.35 + k * 0.5)) % 1;
+            const rr = 2.5 + ph * (7 + k * 10);
+            d.position.set(st.pos.x + Math.cos(d.userData.a) * rr, g + 0.4 + ph * 2.2, st.pos.z + Math.sin(d.userData.a) * rr);
+            d.scale.setScalar(2 + ph * 6);
+            d.material.opacity = Math.min(0.9, low * 1.1) * (1 - ph) * Math.min(1, ph * 6);
+            d.visible = low > 0.01;
+          }
+          roar(k, st.rcs || 0);
+        }
+        // The engine's sound: a filtered roar and a low rumble that follow
+        // the throttle, a hiss from the thrusters; quieter the further away.
+        let snd = null;
+        function roar(k, rcs) {
+          if (!audio || audio.ctx.state !== "running") return;
+          const ctx = audio.ctx;
+          if (!snd) {
+            const src = ctx.createBufferSource(); src.buffer = audio.noise; src.loop = true;
+            const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 300;
+            const g1 = ctx.createGain(); g1.gain.value = 0;
+            src.connect(lp).connect(g1).connect(audio.master);
+            const osc = ctx.createOscillator(); osc.type = "sawtooth"; osc.frequency.value = 42;
+            const lp2 = ctx.createBiquadFilter(); lp2.type = "lowpass"; lp2.frequency.value = 160;
+            const g2 = ctx.createGain(); g2.gain.value = 0;
+            osc.connect(lp2).connect(g2).connect(audio.master);
+            const src2 = ctx.createBufferSource(); src2.buffer = audio.noise; src2.loop = true;
+            const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 2500;
+            const g3 = ctx.createGain(); g3.gain.value = 0;
+            src2.connect(hp).connect(g3).connect(audio.master);
+            src.start(); osc.start(); src2.start();
+            snd = { lp, g1, g2, g3, osc };
+          }
+          const d = camera.position.distanceTo(st.pos), near = 1 / (1 + Math.max(0, d - 6) / 25);
+          const now = ctx.currentTime;
+          snd.lp.frequency.setTargetAtTime(220 + k * 900, now, 0.08);
+          snd.g1.gain.setTargetAtTime(k * 0.45 * near, now, 0.06);
+          snd.osc.frequency.setTargetAtTime(38 + k * 22, now, 0.1);
+          snd.g2.gain.setTargetAtTime(k * 0.25 * near, now, 0.06);
+          snd.g3.gain.setTargetAtTime(Math.min(0.12, rcs * 0.14) * near * (st.flying ? 1 : 0), now, 0.03);
         }
 
         function board() {

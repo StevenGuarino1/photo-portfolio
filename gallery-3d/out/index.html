@@ -5564,14 +5564,17 @@
         for (let i = 0; i <= 8; i++) { const t = i / 8; bellPts.push(new THREE.Vector2(0.09 + 0.24 * t * t, -t * 0.55)); }
         const bellG = new THREE.LatheGeometry(bellPts, 16);
         const engines = [];
-        const flameG = new THREE.ConeGeometry(0.26, 1, 12, 1, true).translate(0, -0.5, 0).rotateX(Math.PI);
-        const flameM = new THREE.MeshBasicMaterial({ color: 0xffc27a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+        // (a plume: wide at the nozzle, tapering and fading to its tip; it
+        // was the other way up and read as a lampshade)
+        const flameG = new THREE.ConeGeometry(0.26, 1, 12, 1, true).rotateX(Math.PI).translate(0, -0.5, 0);
+        const flameTex = canvasTex(8, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.55, "rgba(255,255,255,0.35)"); gr.addColorStop(1, "rgba(255,255,255,1)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
+        const flameM = new THREE.MeshBasicMaterial({ color: 0xffb36a, map: flameTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
         for (const [x, z] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
           put(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 10), dark, x * 0.95, B - 0.05, z * 0.95);
           put(bellG, nozM, x * 0.95, B - 0.14, z * 0.95);
           const f = put(flameG, flameM, x * 0.95, B - 0.66, z * 0.95);
           f.castShadow = false;
-          f.rotation.x = Math.PI;
+          f.position.y = B - 0.69;
           engines.push(f);
         }
         // Legs: a main strut and a brace to each round footpad.
@@ -5645,6 +5648,38 @@
         for (let y = 0.25; y < C0; y += 0.3) put(new THREE.BoxGeometry(0.44, 0.03, 0.03), steel, 0, y, 0.28);
         rod(V(-0.22, 0, 0.28), V(-0.22, C0 + 0.9, 0.28), 0.02, steel);
         rod(V(0.22, 0, 0.28), V(0.22, C0 + 0.9, 0.28), 0.02, steel);
+        // (Look-and-feel pass, 2026-12-03, Steven: "work on the lander ...
+        // enhance the look and feel".) Navigation lights (red port, green
+        // starboard, a white strobe under the stage), the beacon blinking;
+        // a hot white core in each flame and the bells glowing with the
+        // burn; a glow and dust on the ground below while it fires low;
+        // puffs from the thruster quads; the cabin lit warm at night (seen
+        // through the windows, invisible from inside); an engine roar.
+        const navR = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false }), navG = new THREE.MeshBasicMaterial({ color: 0x2aff6a, toneMapped: false }), strobeM = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+        put(new THREE.SphereGeometry(0.07, 8, 6), navR, -(CR + 0.05), C1 - 0.12, 0).castShadow = false;
+        put(new THREE.SphereGeometry(0.07, 8, 6), navG, CR + 0.05, C1 - 0.12, 0).castShadow = false;
+        const strobe = put(new THREE.SphereGeometry(0.08, 8, 6), strobeM, 0, B + 0.05, -1.62);
+        strobe.castShadow = false;
+        const beacon = root.children.find((o) => o.material?.color?.getHex?.() === 0xff3a2a);
+        const coreM = new THREE.MeshBasicMaterial({ color: 0xdff0ff, map: flameTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+        const cores = [];
+        for (const f of engines) {
+          const c = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1, 10, 1, true).rotateX(Math.PI).translate(0, -0.5, 0), coreM);
+          c.position.copy(f.position);
+          c.castShadow = false;
+          root.add(c);
+          cores.push(c);
+        }
+        const cabinGlowM = new THREE.MeshBasicMaterial({ color: 0xffc27a, toneMapped: false });
+        put(new THREE.CylinderGeometry(CR - 0.1, CR - 0.1, C1 - C0 - 0.1, 32, 1, true).translate(0, (C0 + C1) / 2, 0), cabinGlowM).castShadow = false;
+        const puffM = new THREE.SpriteMaterial({ map: glowTex, color: 0xf4f6f8, transparent: true, opacity: 0, depthWrite: false });
+        const puffSprites = puffs.map((p) => { const sp = new THREE.Sprite(puffM); sp.position.set(p.x * 1.15, p.y, p.z * 1.15); sp.scale.setScalar(0.9); root.add(sp); return sp; });
+        const groundGlowM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xffb066, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+        const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), groundGlowM);
+        groundGlow.frustumCulled = false;
+        R.add(groundGlow);
+        const dustM = new THREE.SpriteMaterial({ map: glowTex, color: 0xb8a58a, transparent: true, opacity: 0, depthWrite: false });
+        const dust = Array.from({ length: 28 }, (_, i) => { const sp = new THREE.Sprite(dustM.clone()); sp.userData.a = (i / 28) * Math.PI * 2 + Math.random() * 0.2; sp.userData.ph = Math.random(); R.add(sp); return sp; });
         R.add(root);
 
         // ---------- Flight ----------
@@ -5690,6 +5725,7 @@
           // its sides; gravity; a touch of air.
           const want = input.brake ? (input.boost ? FULL : MAIN) : 0;
           st.main += (want - st.main) * Math.min(1, dt * 8);
+          st.rcs = Math.max((st.rcs || 0) * Math.exp(-dt * 6), Math.min(1, Math.abs(input.pedal || 0) + Math.abs(input.steer || 0) + Math.abs(input.roll || 0) + Math.abs(dyaw + dpitch) * 20));
           st.vel.addScaledVector(up, st.main * dt);
           st.vel.addScaledVector(fwd, (input.pedal || 0) * RCS * dt);
           st.vel.y -= LG * dt;
@@ -5730,7 +5766,7 @@
           // Climbing the ladder: up from where you stood to the seat.
           eul.setFromQuaternion(st.q, "YXZ");
           const seat = tmpV.set(0, C0 + 1.35, 0.15).applyQuaternion(st.q).add(st.pos);
-          const sh = st.shake * 0.08;
+          const sh = st.shake * 0.08 + (st.main / FULL) * 0.02; // (the burn shakes the cabin a little)
           const jig = () => (Math.random() - 0.5) * sh;
           if (st.climb > 0) {
             const k = st.climbDir > 0 ? 1 - st.climb : st.climb;
@@ -5755,8 +5791,67 @@
           root.position.copy(st.pos);
           root.quaternion.copy(st.q);
           const k = st.flying ? st.main / FULL : 0;
-          flameM.opacity = Math.min(0.9, k * 1.3) * (0.85 + Math.random() * 0.15);
-          for (const f of engines) f.scale.set(1, 0.4 + k * 2.6 * (0.9 + Math.random() * 0.2), 1);
+          const flick = 0.85 + Math.random() * 0.15;
+          flameM.opacity = Math.min(0.9, k * 1.3) * flick;
+          coreM.opacity = Math.min(1, k * 1.6) * flick;
+          for (const f of engines) f.scale.set(1 + k * 0.25, 0.4 + k * 2.6 * (0.9 + Math.random() * 0.2), 1 + k * 0.25);
+          for (const c of cores) c.scale.set(1, 0.25 + k * 1.1 * (0.9 + Math.random() * 0.2), 1);
+          nozM.emissive.setRGB(1, 0.42, 0.12).multiplyScalar(Math.min(1, k * 1.4) * 0.9);
+          // lights: the strobe flashes, the beacon blinks, the cabin glows after dark
+          const night = smooth(-WX.sunAt(todNow).y, -0.05, 0.15);
+          strobeM.color.setScalar((t % 1.2) < 0.06 ? 4 : 0.05);
+          if (beacon) beacon.material.color.setRGB(1, 0.23, 0.16).multiplyScalar((t % 2) < 1 ? 2.5 : 0.2);
+          navR.color.setRGB(1, 0.16, 0.1).multiplyScalar(0.6 + night * 2);
+          navG.color.setRGB(0.16, 1, 0.4).multiplyScalar(0.6 + night * 2);
+          cabinGlowM.color.setRGB(1, 0.76, 0.48).multiplyScalar(0.03 + night * 0.9);
+          // the thruster puffs
+          puffM.opacity = st.flying ? Math.min(0.55, (st.rcs || 0) * 0.6) : 0;
+          for (const p of puffSprites) p.scale.setScalar(0.6 + Math.random() * 0.5);
+          // below it, while it fires near the ground: a glow and blowing dust
+          const g = floor(st.pos.x, st.pos.z, st.pos.y + 0.5), alt = st.pos.y - g;
+          const low = k * Math.max(0, 1 - alt / 30);
+          groundGlow.position.set(st.pos.x, g + 0.08, st.pos.z);
+          groundGlow.scale.setScalar(6 + alt * 0.6);
+          groundGlowM.opacity = Math.min(0.85, low * 1.2) * flick;
+          for (const d of dust) {
+            const ph = (d.userData.ph + t * (0.35 + k * 0.5)) % 1;
+            const rr = 2.5 + ph * (7 + k * 10);
+            d.position.set(st.pos.x + Math.cos(d.userData.a) * rr, g + 0.4 + ph * 2.2, st.pos.z + Math.sin(d.userData.a) * rr);
+            d.scale.setScalar(2 + ph * 6);
+            d.material.opacity = Math.min(0.9, low * 1.1) * (1 - ph) * Math.min(1, ph * 6);
+            d.visible = low > 0.01;
+          }
+          roar(k, st.rcs || 0);
+        }
+        // The engine's sound: a filtered roar and a low rumble that follow
+        // the throttle, a hiss from the thrusters; quieter the further away.
+        let snd = null;
+        function roar(k, rcs) {
+          if (!audio || audio.ctx.state !== "running") return;
+          const ctx = audio.ctx;
+          if (!snd) {
+            const src = ctx.createBufferSource(); src.buffer = audio.noise; src.loop = true;
+            const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 300;
+            const g1 = ctx.createGain(); g1.gain.value = 0;
+            src.connect(lp).connect(g1).connect(audio.master);
+            const osc = ctx.createOscillator(); osc.type = "sawtooth"; osc.frequency.value = 42;
+            const lp2 = ctx.createBiquadFilter(); lp2.type = "lowpass"; lp2.frequency.value = 160;
+            const g2 = ctx.createGain(); g2.gain.value = 0;
+            osc.connect(lp2).connect(g2).connect(audio.master);
+            const src2 = ctx.createBufferSource(); src2.buffer = audio.noise; src2.loop = true;
+            const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 2500;
+            const g3 = ctx.createGain(); g3.gain.value = 0;
+            src2.connect(hp).connect(g3).connect(audio.master);
+            src.start(); osc.start(); src2.start();
+            snd = { lp, g1, g2, g3, osc };
+          }
+          const d = camera.position.distanceTo(st.pos), near = 1 / (1 + Math.max(0, d - 6) / 25);
+          const now = ctx.currentTime;
+          snd.lp.frequency.setTargetAtTime(220 + k * 900, now, 0.08);
+          snd.g1.gain.setTargetAtTime(k * 0.45 * near, now, 0.06);
+          snd.osc.frequency.setTargetAtTime(38 + k * 22, now, 0.1);
+          snd.g2.gain.setTargetAtTime(k * 0.25 * near, now, 0.06);
+          snd.g3.gain.setTargetAtTime(Math.min(0.12, rcs * 0.14) * near * (st.flying ? 1 : 0), now, 0.03);
         }
 
         function board() {
@@ -10034,10 +10129,105 @@
       o.position.set(cx, (y0 + y1) / 2, cz);
       return o;
     };
-    box(padU - half, padU + half, -half, half, Y - 1.2, Y, padM);
-    add(new THREE.Mesh(new THREE.RingGeometry(6.2, 6.6, 64).rotateX(-Math.PI / 2), glowM)).position.set(x, Y + 0.02, z);
-    // The bridge in, and the ramp down to the street.
-    box(rampU1, padU - half, -BW, BW, Y - 0.8, Y, padM);
+    // (Look-and-feel pass, 2026-12-03, Steven: "work on the lander and the
+    // gate, enhance the look and feel of everything". It was a grey box in
+    // the dome's wall, a dark slab and a plank.) The Gate is now a portal
+    // framing the dome's opening: two tall tapered pylons with lit strips,
+    // a lintel carrying the city's name and a lit ring; the bridge hangs
+    // from the pylon heads on fans of cables, a deck with lit edges and
+    // glass rails; the pad is a painted landing deck on a braced frame
+    // down to the hull, edge lights, a small control cabin and a windsock.
+    // The lights come up after dark (onBeforeRender on the pad).
+    const metalM = new THREE.MeshStandardMaterial({ color: 0x6f747b, roughness: 0.35, metalness: 0.85 });
+    const stoneM = new THREE.MeshStandardMaterial({ color: 0xbdb6a8, roughness: 0.8, metalness: 0.05 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.6, metalness: 0.5 });
+    const railM = new THREE.MeshStandardMaterial({ color: 0x9fc3d0, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.28, depthWrite: false });
+    const cabinGlassM = new THREE.MeshStandardMaterial({ color: 0x1a2a33, roughness: 0.1, metalness: 0.5, emissive: 0xffc98a, emissiveIntensity: 0 });
+    const blueM = new THREE.MeshBasicMaterial({ color: 0x8fc8ff, toneMapped: false });
+    // a rod between two points given as [u, v, y]
+    const rodG = new THREE.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0);
+    const rodAt = (a, b, r, m) => {
+      const [ax, az] = XZ(a[0], a[1]), [bx, bz] = XZ(b[0], b[1]);
+      const A = new THREE.Vector3(ax, a[2], az), B = new THREE.Vector3(bx, b[2], bz), d = B.clone().sub(A);
+      const o = new THREE.Mesh(rodG, m);
+      o.frustumCulled = false;
+      o.userData.keep = true;
+      o.position.copy(A);
+      o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      o.scale.set(r, d.length(), r);
+      o.castShadow = true;
+      R.add(o);
+      return o;
+    };
+    // The pad's deck, painted: panels, a yellow border, the touchdown ring
+    // and its ticks, chevrons toward the bridge, the pad's name.
+    const deckTex = (() => {
+      const N = 1024, cv = document.createElement("canvas");
+      cv.width = cv.height = N;
+      const g = cv.getContext("2d");
+      g.fillStyle = "#3b3f45";
+      g.fillRect(0, 0, N, N);
+      const r = rng(4411);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const v = 52 + r() * 12; g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
+      g.strokeStyle = "#e0b43a"; g.lineWidth = 18; g.strokeRect(30, 30, N - 60, N - 60);
+      g.strokeStyle = "#f2efe6"; g.lineWidth = 22; g.beginPath(); g.arc(N / 2, N / 2, 300, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 10; g.beginPath(); g.arc(N / 2, N / 2, 250, 0, Math.PI * 2); g.stroke();
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; g.beginPath(); g.moveTo(N / 2 + Math.cos(a) * 320, N / 2 + Math.sin(a) * 320); g.lineTo(N / 2 + Math.cos(a) * 360, N / 2 + Math.sin(a) * 360); g.stroke(); }
+      g.fillStyle = "#e0b43a";
+      for (let k = 0; k < 3; k++) { const x = 80 + k * 60; g.beginPath(); g.moveTo(x + 58, N / 2 - 70); g.lineTo(x + 18, N / 2); g.lineTo(x + 58, N / 2 + 70); g.lineTo(x + 40, N / 2 + 70); g.lineTo(x, N / 2); g.lineTo(x + 40, N / 2 - 70); g.fill(); } // pointing to the bridge
+      g.fillStyle = "#f2efe6"; g.font = "bold 120px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("1", N / 2, N / 2);
+      g.font = "bold 44px system-ui, sans-serif"; g.fillText("SKY CITY · GATE PAD", N / 2, N - 90);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    })();
+    const deckM = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.75, metalness: 0.2 });
+    // the deck (its painted top facing up, the chevrons toward the bridge)
+    box(padU - half, padU + half, -half, half, Y - 1.2, Y - 0.02, darkM);
+    {
+      const [cx, cz] = XZ(padU, 0);
+      const top = add(new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2), deckM));
+      top.position.set(cx, Y, cz);
+      top.receiveShadow = true;
+    }
+    // a lit band round its edge, and the frame under it down to the hull
+    for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.3, -half], [padU - half, padU + half, half, half + 0.3], [padU + half, padU + half + 0.3, -half - 0.3, half + 0.3]]) box(u0, u1, v0, v1, Y - 0.9, Y - 0.6, glowM);
+    for (const [du, dv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [C.R + 0.5, dv * (half + 14), C.y - 18], 0.55, metalM); // (into the deck's rim)
+      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [padU, 0, Y - 18], 0.35, metalM);
+    }
+    rodAt([padU, 0, Y - 18], [C.R + 0.5, 0, C.y - 22], 0.8, metalM);
+    // light posts round the deck, blue-white
+    for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.4, k * 4], [k * 4, half - 0.4], [k * 4, -half + 0.4]]) {
+      const [lx, lz] = XZ(padU + du, dv);
+      const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 6), darkM));
+      post.position.set(lx, Y + 0.25, lz);
+      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), blueM));
+      lamp.position.set(lx, Y + 0.55, lz);
+    }
+    // the control cabin on its corner, and a windsock
+    {
+      const cu = padU + half - 4.5, cv = half - 4.5;
+      box(cu - 0.6, cu + 0.6, cv - 0.6, cv + 0.6, Y, Y + 3.2, metalM);
+      box(cu - 2.4, cu + 2.4, cv - 2, cv + 2, Y + 3.2, Y + 3.5, darkM);
+      box(cu - 2.3, cu + 2.3, cv - 1.9, cv + 1.9, Y + 3.5, Y + 5.3, cabinGlassM);
+      box(cu - 2.6, cu + 2.6, cv - 2.2, cv + 2.2, Y + 5.3, Y + 5.6, darkM);
+      const su = padU + half - 2, sv = -half + 2;
+      box(su - 0.06, su + 0.06, sv - 0.06, sv + 0.06, Y, Y + 6, metalM);
+      const sockTex = canvasTex(64, 16, (g, w, h) => { for (let i = 0; i < 5; i++) { g.fillStyle = i % 2 ? "#f4f1ea" : "#e8642a"; g.fillRect((i * w) / 5, 0, w / 5 + 1, h); } }, { repeat: false });
+      const sock = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.18, 2.6, 12, 1, true).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.MeshStandardMaterial({ map: sockTex, roughness: 0.9, side: THREE.DoubleSide })));
+      const [wx2, wz2] = XZ(su, sv);
+      sock.position.set(wx2, Y + 5.7, wz2);
+      sock.onBeforeRender = () => {
+        const t = performance.now() / 1000;
+        sock.rotation.set(0, rot + 2.2 + Math.sin(t * 0.7) * 0.25, -0.25 + Math.sin(t * 2.3) * 0.08);
+      };
+    }
+    // The bridge: a deck with a darker belly, girders, lit edges, glass rails
+    // on posts, lamps along it.
+    box(rampU1, padU - half, -BW, BW, Y - 1.4, Y - 0.02, darkM);
     {
       const len = rampU1 - rampU0, drop = Y - C.y;
       const o = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len, drop), 0.8, BW * 2), padM));
@@ -10045,26 +10235,93 @@
       o.position.set(cx, C.y + drop / 2 - 0.4, cz);
       o.rotation.set(0, rot, Math.atan2(drop, len));
     }
-    // Rails, lit along their foot.
-    for (const sgn of [-1, 1]) {
-      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.9, Y + 1.0, padM);
-      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 0.02, Y + 0.08, glowM);
-    }
-    for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.3, k * 4], [-half + 0.3, k * 4], [k * 4, half - 0.3], [k * 4, -half + 0.3]]) {
-      const [lx, lz] = XZ(padU + du, dv);
-      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), glowM));
-      lamp.position.set(lx, Y + 0.1, lz);
-    }
-    // The Gate (Steven: "doesn't have to be big, as big as the vehicle
-    // we'd be driving through it"): a stone gatehouse in the dome's wall
-    // with a 7 x 6.5 m opening on the bridge, a lit band over it.
     {
-      const gM = new THREE.MeshStandardMaterial({ color: 0x8c8478, roughness: 0.85 });
-      const GH = 6.5;
-      for (const sgn of [-1, 1]) box(C.R - 16, C.R + 2, sgn > 0 ? BW : -18, sgn > 0 ? 18 : -BW, C.y, Y + GH + 4, gM);
-      box(C.R - 16, C.R + 2, -BW, BW, Y + GH, Y + GH + 4, gM);
-      box(C.R - 16, C.R + 2, -BW, BW, C.y, Y - 0.8, gM);
-      for (const uu of [C.R + 2.05, C.R - 16.05]) box(uu - 0.15, uu + 0.15, -BW - 1, BW + 1, Y + GH + 0.6, Y + GH + 1.0, glowM);
+      // (the rim road's surface: lanes across the width, repeating along)
+      const lenB = padU - half - rampU1, map = C.roadTex.clone();
+      map.needsUpdate = true;
+      map.repeat.set(1, lenB / 32);
+      const deck = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, lenB).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.85 })));
+      const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0);
+      deck.receiveShadow = true;
+      deck.position.set(cx, Y + 0.01, cz);
+    }
+    for (const sgn of [-1, 1]) {
+      box(rampU1, padU - half, sgn * (BW - 0.5) - 0.25, sgn * (BW - 0.5) + 0.25, Y - 2.6, Y - 1.4, metalM); // girders
+      box(rampU1, padU - half, sgn * BW - 0.15, sgn * BW + 0.15, Y - 0.02, Y + 0.12, metalM); // kerbs
+      box(rampU1, padU - half, sgn * BW - 0.03, sgn * BW + 0.03, Y + 0.12, Y + 1.05, railM); // glass rails
+      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 1.05, Y + 1.12, metalM); // handrail
+      box(rampU1, padU - half, sgn * BW - 0.2, sgn * BW + 0.2, Y - 0.25, Y - 0.12, glowM); // lit edge
+      for (let u = rampU1 + 6; u < padU - half; u += 12) {
+        box(u - 0.06, u + 0.06, sgn * BW - 0.06, sgn * BW + 0.06, Y, Y + 4.2, metalM);
+        const [lx, lz] = XZ(u, sgn * (BW - 0.6));
+        const lamp = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.9), glowM));
+        lamp.position.set(lx, Y + 4.15, lz);
+        lamp.rotation.y = rot;
+      }
+    }
+    // The portal: two tapered pylons framing the dome's opening (36 m
+    // across, 38 m up from the city floor), a lintel with the city's name
+    // and a lit ring, strips of light up the pylons' inner faces.
+    const PY = { u: C.R - 7, v: 21, top: C.y + 58, foot: C.y - 14 };
+    for (const sgn of [-1, 1]) {
+      const g = new THREE.CylinderGeometry(2.2, 3.6, PY.top - PY.foot, 4, 1).rotateY(Math.PI / 4);
+      const p = add(new THREE.Mesh(g, stoneM));
+      const [px, pz] = XZ(PY.u, sgn * PY.v);
+      p.position.set(px, (PY.top + PY.foot) / 2, pz);
+      p.castShadow = true;
+      // its cap and the cable saddle
+      const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM));
+      cap.position.set(px, PY.top + 2, pz);
+      // light strips up the inner face
+      for (const du of [-1.1, 1.1]) box(PY.u + du - 0.12, PY.u + du + 0.12, sgn * (PY.v - 2.6) - 0.15, sgn * (PY.v - 2.6) + 0.15, C.y + 2, PY.top - 3, glowM);
+    }
+    box(PY.u - 2, PY.u + 2, -PY.v, PY.v, C.y + 38, C.y + 45, stoneM);
+    box(PY.u - 2.1, PY.u + 2.1, -PY.v, PY.v, C.y + 37.6, C.y + 38, glowM);
+    {
+      // the name, lit, on both faces of the lintel
+      const nameTex = canvasTex(1024, 128, (g, w, h) => {
+        g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+        g.fillStyle = "#ffe3b0"; g.font = "600 84px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText("S K Y   C I T Y", w / 2, h / 2 + 4);
+      }, { repeat: false });
+      const nameM = new THREE.MeshBasicMaterial({ map: nameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      for (const s of [1, -1]) {
+        const n = add(new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), nameM));
+        const [nx, nz] = XZ(PY.u + s * 2.05, 0);
+        n.position.set(nx, C.y + 41.5, nz);
+        n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
+      }
+      const ring = add(new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 10, 48), glowM));
+      const [rx, rz] = XZ(PY.u, 0);
+      ring.position.set(rx, C.y + 49.5, rz);
+      ring.rotation.y = rot + Math.PI / 2;
+      box(PY.u - 0.4, PY.u + 0.4, -0.4, 0.4, C.y + 45, C.y + 46.5, stoneM);
+    }
+    // the sill: the city's wall under the bridge, between the pylons
+    box(C.R - 16, C.R + 2, -PY.v + 2, PY.v - 2, C.y - 2, Y - 1.4, darkM);
+    for (const y of [C.y + 6, C.y + 14, C.y + 22]) box(C.R - 16.2, C.R + 2.2, -PY.v + 2, PY.v - 2, y, y + 0.35, glowM);
+    // the cables: from each pylon head, a fan down to the deck's edge, out
+    // over the bridge and a few back over the ramp
+    {
+      const ends = [];
+      for (let k = 1; k <= 9; k++) ends.push(C.R + 2 + k * ((padU - half - C.R - 4) / 9));
+      for (let k = 1; k <= 3; k++) ends.push(rampU1 - k * 12);
+      for (const sgn of [-1, 1]) for (const u of ends) rodAt([PY.u, sgn * (PY.v - 1), PY.top - 2.5 - Math.abs(u - PY.u) * 0.02], [u, sgn * (BW + 0.1), Y + (u < rampU1 ? -((rampU1 - u) / (rampU1 - rampU0)) * (Y - C.y) : 0) + 1.1], 0.06, metalM);
+    }
+    // After dark: the lit parts brighter, the cabin's windows warm.
+    {
+      const night = C.cityU.uNight;
+      const glow0 = new THREE.Color(0xffd9a0), blue0 = new THREE.Color(0x8fc8ff);
+      const hook = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+      hook.frustumCulled = false;
+      hook.onBeforeRender = () => {
+        const n = night.value, pulse = 0.7 + 0.3 * Math.sin(performance.now() / 400);
+        glowM.color.copy(glow0).multiplyScalar(0.55 + 0.75 * n);
+        blueM.color.copy(blue0).multiplyScalar((0.5 + 1.8 * n) * pulse);
+        cabinGlassM.emissiveIntensity = 0.05 + 1.1 * n;
+      };
+      hook.geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+      R.add(hook);
     }
     // Floors.
     SURF.push((px, pz) => {
@@ -10296,11 +10553,11 @@
           put(RAPIER.ColliderDesc.cuboid(Math.hypot(len, Y) / 2, 0.4, BW).setTranslation(rx, Y / 2 - 0.4, rz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
           for (const s of [-1, 1]) box(r1, padU - half, s * BW - 0.1, s * BW + 0.1, Y, Y + 1); // the bridge's rails
           for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.2, -half], [padU - half, padU + half, half, half + 0.2], [padU + half, padU + half + 0.2, -half, half], [padU - half - 0.2, padU - half, -half, -BW], [padU - half - 0.2, padU - half, BW, half]]) box(u0, u1, v0, v1, Y, Y + 1.2);
-          const GH = 6.5;
-          box(C.R - 16, C.R + 2, BW, 18, 0, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -18, -BW, 0, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -BW, BW, Y + GH, Y + GH + 4);
-          box(C.R - 16, C.R + 2, -BW, BW, -2, Y - 0.8);
+          // the Gate's portal: pylons, lintel, the sill under the bridge
+          const PU = C.R - 7, PV = 21;
+          for (const s of [-1, 1]) box(PU - 3.6, PU + 3.6, s * PV - 3.6, s * PV + 3.6, -14, 58);
+          box(PU - 2, PU + 2, -PV, PV, 38, 45);
+          box(C.R - 16, C.R + 2, -PV + 2, PV - 2, -2, Y - 1.4);
         }
         // the car
         body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(st.pos.x, st.pos.y, st.pos.z).setRotation({ x: st.q.x, y: st.q.y, z: st.q.z, w: st.q.w }).setCanSleep(false).setLinearDamping(0.05).setAngularDamping(0.4));

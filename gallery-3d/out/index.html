@@ -8136,12 +8136,28 @@
       }
     }
     const rotFor = (a) => { const [eu, ev] = e1(a); const dx = D.x * eu + P.x * ev, dz = D.y * eu + P.y * ev; return Math.atan2(-dz, dx); };
+    // Surface textures: CC0 photo sets from ambientCG, 512 px colour and
+    // normal maps in tex/ (Steven OK'd the download, 2026-12-03). Raw (no
+    // colour space): the shaders use their light and dark and their relief.
+    const TX = (() => {
+      const L = new THREE.TextureLoader(), out = {};
+      for (const k of ["brick", "plaster", "concrete", "asphalt", "grass"]) for (const s of ["col", "nrm"]) {
+        const t = L.load(`tex/${k}_${s}.jpg`);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.colorSpace = THREE.NoColorSpace;
+        t.anisotropy = 8;
+        out[k + "_" + s] = t;
+      }
+      return out;
+    })();
+    C.TX = TX;
     {
       const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
       const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.1 }), "cityBlds", kU);
       const prev = mat.onBeforeCompile;
       mat.onBeforeCompile = (sh, rr) => {
         prev(sh, rr);
+        Object.assign(sh.uniforms, { tBrC: { value: TX.brick_col }, tBrN: { value: TX.brick_nrm }, tPlC: { value: TX.plaster_col }, tPlN: { value: TX.plaster_nrm }, tCoC: { value: TX.concrete_col }, tCoN: { value: TX.concrete_nrm } });
         Object.assign(sh.uniforms, cityU);
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;\nattribute float aStyle;\nattribute float aGround;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
           vCP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
@@ -8161,6 +8177,7 @@
           varying float vBase;
           varying float vFoot;
           uniform float uNight;
+          uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
           float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
           float cNoise(vec2 p) {
             vec2 i = floor(p), f = fract(p);
@@ -8181,6 +8198,22 @@
           if (st < 0.5 && h2 < 0.3) st = 4.0;
           vec2 cT = vec2(-vCN.z, vCN.x) / max(length(vCN.xz), 1e-3);
           float along = dot(vCP.xz, cT);
+          // Surface textures (CC0, ambientCG; tex/): brick on the Old
+          // Quarter, render on homes, concrete on offices and sheds; glass
+          // towers none. Light and dark from the photo, relief from its
+          // normal map (applied after normal_fragment_maps).
+          float cSet = st > 3.5 ? 0.0 : (st > 1.5 && st < 2.5) ? 1.0 : (st > 0.5 && st < 1.5) ? 2.0 : 3.0;
+          vec2 cUV = vec2(mod(along, 600.0), vCP.y - vBase) / (cSet < 1.5 ? 1.5 : cSet < 2.5 ? 2.5 : 3.0);
+          vec2 cDx = dFdx(cUV), cDy = dFdy(cUV);
+          vec3 cTexN = vec3(0.0, 0.0, 1.0);
+          float cTexL = 1.0;
+          if (cRoof < 0.5 && cSet > 0.5) {
+            vec3 tc, tn;
+            if (cSet < 1.5) { tc = textureGrad(tBrC, cUV, cDx, cDy).rgb; tn = textureGrad(tBrN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.605; }
+            else if (cSet < 2.5) { tc = textureGrad(tPlC, cUV, cDx, cDy).rgb; tn = textureGrad(tPlN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.831; }
+            else { tc = textureGrad(tCoC, cUV, cDx, cDy).rgb; tn = textureGrad(tCoN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.723; }
+            cTexN = tn * 2.0 - 1.0;
+          }
           float gy = vCP.y - vBase - 1.5;
           float topD = vTop - vCP.y;
           vec3 wallC = diffuseColor.rgb;
@@ -8223,14 +8256,9 @@
               col *= 1.0 + (vn - 0.5) * 0.16 * nK;
               float streak = cNoise(vec2(wp.x * 2.2, wp.y * 0.08 + h2 * 20.0));
               col *= 1.0 - 0.12 * smoothstep(0.5, 0.95, streak) * nK * (st > 0.5 ? 1.0 : 0.5);
-              if (st > 1.5 && st < 2.5) {
-                float by = gy / 0.17, bx = wp.x / 0.34 + 0.5 * mod(floor(by), 2.0);
-                float bk = clamp(fwidth(by) * 2.0 - 0.2, 0.0, 1.0);
-                float mortar = 1.0 - step(0.12, fract(by)) * step(0.06, fract(bx));
-                vec3 brick = wallC * (0.85 + 0.3 * cHash(vec3(floor(bx), floor(by), h1)));
-                col = mix(col, mix(brick, wallC * 1.35 + 0.08, mortar), (1.0 - bk) * nK * 0.9);
-              }
             }
+            // the photo texture's light and dark, on the district's colour
+            col *= mix(1.0, cTexL * cTexL, cSet < 1.5 ? 0.95 : 0.55);
             vec3 glassC = (st < 0.5 || st > 3.5) ? vec3(0.1, 0.14, 0.18) : vec3(0.05, 0.06, 0.07);
             // Windows up close: the sky's gleam in the top of the pane by day,
             // curtains drawn in some, a frame (and a middle bar and transom on
@@ -8302,9 +8330,17 @@
           diffuseColor.rgb = col;`)
           .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
           .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
-          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;");
+          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;")
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          if (cRoof < 0.5 && cSet > 0.5) {
+            // the wall's relief, in a frame of (along the wall, up, out);
+            // (the photo's u runs along cT, v up the wall); none on the glass
+            float nS = cSet < 1.5 ? 1.0 : 0.6;
+            vec3 nw = normalize(vec3(cT.x, 0.0, cT.y) * cTexN.x * nS + vec3(0.0, 1.0, 0.0) * cTexN.y * nS + normalize(vCN) * cTexN.z);
+            normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), 1.0 - cGlass));
+          }`);
       };
-      mat.customProgramCacheKey = () => "cityBlds8";
+      mat.customProgramCacheKey = () => "cityBlds10";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
@@ -9509,10 +9545,30 @@
             vec2 sl = vG / 1.25;
             float joint = 1.0 - step(0.05, fract(sl.x)) * step(0.05, fract(sl.y));
             diffuseColor.rgb *= 1.0 - walk * dk * (joint * 0.2 + (gHash(floor(sl)) - 0.5) * 0.08);
+            // the photo textures (CC0, tex/): asphalt, grass, concrete slabs
+            const vec3 LUM = vec3(0.3, 0.59, 0.11);
+            float la = dot(texture2D(tAsC, vG / 4.0).rgb, LUM) / 0.471;
+            float lg = dot(texture2D(tGrC, vG / 2.2).rgb, LUM) / 0.442;
+            float lc = dot(texture2D(tCoC, vG / 2.5).rgb, LUM) / 0.723;
+            diffuseColor.rgb *= mix(1.0, la * la, asph * 0.8) * mix(1.0, lg * lg, grassK * 0.9) * mix(1.0, lc * lc, walk * 0.6);
+            gAs = asph; gGr = grassK; gWk = walk;
+          }`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          {
+            // their relief: u along x, v along z, laid on the slope
+            vec3 nA = texture2D(tAsN, vG / 4.0).xyz * 2.0 - 1.0, nGr = texture2D(tGrN, vG / 2.2).xyz * 2.0 - 1.0, nC = texture2D(tCoN, vG / 2.5).xyz * 2.0 - 1.0;
+            float gRest = max(0.0, 1.0 - gAs - gGr - gWk);
+            vec3 tnm = normalize(vec3(0.0, 0.0, 1.0) * gRest + nA * gAs + nGr * gGr + nC * gWk * 0.7 + vec3(0.0, 0.0, 0.3 * gWk));
+            vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+            vec3 Tw = normalize(vec3(1.0, 0.0, 0.0) - Nw * Nw.x), Bw = normalize(vec3(0.0, 0.0, 1.0) - Nw * Nw.z);
+            vec3 nw = normalize(Tw * tnm.x + Bw * tnm.y + Nw * tnm.z);
+            normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
           }`);
+        Object.assign(sh.uniforms, { tAsC: { value: TX.asphalt_col }, tAsN: { value: TX.asphalt_nrm }, tGrC: { value: TX.grass_col }, tGrN: { value: TX.grass_nrm }, tCoC: { value: TX.concrete_col }, tCoN: { value: TX.concrete_nrm } });
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
           varying vec2 vG;
           uniform sampler2D uGrain;
+          uniform sampler2D tAsC, tAsN, tGrC, tGrN, tCoC, tCoN;
+          float gAs, gGr, gWk;
           float gHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float gNoise(vec2 p) {
             vec2 i = floor(p), f = fract(p);
@@ -9522,7 +9578,7 @@
           ` + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
           #include <clipping_planes_fragment>`);
       };
-      gM.customProgramCacheKey = () => "cityGround5";
+      gM.customProgramCacheKey = () => "cityGround6";
       add(new THREE.Mesh(gg, gM), 0);
     }
     // The deck under the ground (lowered below the bowl, with a hole for

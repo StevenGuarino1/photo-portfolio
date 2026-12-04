@@ -68,6 +68,10 @@ def build(test=False):
             dst = os.path.join(OUT, d, p["stem"] + ".jpg")
             if not os.path.exists(dst):
                 shutil.copy(src.format(p["stem"]), dst)
+    # Surface textures (CC0, from ambientCG; see tex/CREDITS.txt).
+    tex_src = os.path.join(HERE, "tex")
+    if os.path.isdir(tex_src):
+        shutil.copytree(tex_src, os.path.join(OUT, "tex"), dirs_exist_ok=True)
     # The dashboard screen's pictures (public-safe tabs only; see dash_snap.py).
     dash_src = os.path.join(HERE, "dash")
     if os.path.isdir(dash_src):
@@ -85,6 +89,8 @@ def build(test=False):
             dd = os.path.join(lab, d)
             if not os.path.exists(dd):
                 shutil.copytree(os.path.join(OUT, d), dd)
+        if os.path.isdir(os.path.join(OUT, "tex")):
+            shutil.copytree(os.path.join(OUT, "tex"), os.path.join(lab, "tex"), dirs_exist_ok=True)
         if os.path.isdir(os.path.join(OUT, "dash")):
             shutil.copytree(os.path.join(OUT, "dash"), os.path.join(lab, "dash"), dirs_exist_ok=True)
     print("built", len(page) // 1024, "KB,", len(photos), "photos")

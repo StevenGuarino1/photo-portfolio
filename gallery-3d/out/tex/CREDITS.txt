@@ -1,0 +1,7 @@
+Textures from ambientCG.com, CC0 (public domain). Colour and normal maps,
+shrunk to 512 px (fetched 2026-12-03 for the sky city's walls and ground).
+  asphalt   Asphalt031
+  brick     Bricks105
+  concrete  Concrete034
+  plaster   Plaster001
+  grass     Grass005

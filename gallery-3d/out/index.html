@@ -8924,21 +8924,80 @@
     const greenM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3d6b2c, roughness: 0.9 }), "cityGreen", kU);
     const glowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityGlow", kU);
     C.glowM = glowM;
-    // The Seven Spires, round the plaza.
+    // The Seven Spires, round the plaza. (Look-and-feel pass 6,
+    // 2026-12-04: they were plain black needles.) Dark metal, with bands of
+    // windows up their lower two-thirds that light up after dark, glowing
+    // rings up the shaft, a lit lantern under the tip and red aircraft
+    // lights blinking on top (C.beaconM); glass sky-bridges join the six
+    // round the edge to the tall one in the middle.
     {
       const r = rng(906);
       const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
+      const spireM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c323b, roughness: 0.28, metalness: 0.9 }), "citySpire", kU);
+      {
+        const prev = spireM.onBeforeCompile;
+        spireM.onBeforeCompile = (sh, rr) => {
+          prev(sh, rr);
+          sh.uniforms.uNight = cityU.uNight;
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nattribute float aH;\nvarying float vH;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSp = position;\nvH = aH;");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nvarying float vH;\nuniform float uNight;\nfloat spH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
+            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            {
+              float fl = vSp.y / 4.2, ang = atan(vSp.x, vSp.z) / 6.2832 * 18.0;
+              float low = 1.0 - smoothstep(vH * 0.6, vH * 0.66, vSp.y);
+              float win = step(0.22, fract(fl)) * step(fract(fl), 0.82) * step(0.12, fract(ang)) * step(fract(ang), 0.88) * low;
+              float k = clamp(fwidth(fl) * 2.0, 0.0, 1.0);
+              win = mix(win, 0.5 * low, k);
+              float lit = step(spH(vec3(floor(fl), floor(ang), vH)), 0.45);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.16), win * 0.6);
+              totalEmissiveRadiance += vec3(1.0, 0.86, 0.66) * win * mix(1.0, 0.45, k) * lit * (0.02 + uNight * 0.55);
+              // a lit line up each of the six edges
+              float edge = 1.0 - smoothstep(0.0, 0.06, abs(fract(atan(vSp.x, vSp.z) / 6.2832 * 6.0 + 0.5) - 0.5));
+              totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * edge * (0.02 + uNight * 0.5);
+            }`);
+        };
+        spireM.customProgramCacheKey = () => "citySpire2";
+      }
+      const redM = farLayer(new THREE.MeshBasicMaterial({ color: 0xff2a1a }), "citySpireRed", kU);
+      C.spireRedM = redM;
+      const bridgeM = farLayer(new THREE.MeshStandardMaterial({ color: 0x9ab8c8, roughness: 0.08, metalness: 0.6 }), "citySpireBridge", kU);
+      const centre = { h: 700, rb: 16 };
       for (let i = 0; i < 7; i++) {
         const a = (i / 7) * Math.PI * 2;
         const d = i === 0 ? 0 : 70;
-        const h = i === 0 ? 700 : 380 + r() * 160;
-        const sp = add(new THREE.Mesh(new THREE.CylinderGeometry(1.5, i === 0 ? 16 : 9, h, 6).translate(0, h / 2, 0), metalM), 0);
-        sp.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-        const tip = add(new THREE.Mesh(new THREE.SphereGeometry(5, 8, 6), tipM), 0);
-        tip.position.set(sp.position.x, h, sp.position.z);
-        // (spires stand in local x, z; convert to (u, v) for the wall)
+        const h = i === 0 ? centre.h : 380 + r() * 160;
+        const rb = i === 0 ? centre.rb : 9, rt = 1.5;
+        const g = new THREE.CylinderGeometry(rt, rb, h, 6, 1).translate(0, h / 2, 0);
+        g.setAttribute("aH", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(h), 1));
+        const sp = add(new THREE.Mesh(g, spireM), 0);
         const sx = Math.cos(a) * d, sz = Math.sin(a) * d;
-        ring(sx * D.x + sz * D.y, sx * P.x + sz * P.y, i === 0 ? 16 : 9, -2, h, 6);
+        sp.position.set(sx, 0, sz);
+        const radAt = (y) => rb + (rt - rb) * (y / h);
+        // glowing rings up the shaft, closer near the top
+        for (const f of [0.68, 0.78, 0.86, 0.92]) {
+          const y = h * f;
+          const ringM = add(new THREE.Mesh(new THREE.TorusGeometry(radAt(y) + 0.6, 0.35, 6, 6).rotateX(Math.PI / 2).rotateY(Math.PI / 6), glowM), 0);
+          ringM.position.set(sx, y, sz);
+        }
+        // the lantern under the tip, and the tip
+        const lantern = add(new THREE.Mesh(new THREE.CylinderGeometry(radAt(h * 0.95) + 0.8, radAt(h * 0.94) + 0.8, h * 0.02, 6, 1, true), tipM), 0);
+        lantern.position.set(sx, h * 0.95, sz);
+        const tip = add(new THREE.Mesh(new THREE.SphereGeometry(i === 0 ? 4 : 3, 8, 6), redM), 0);
+        tip.position.set(sx, h + 2, sz);
+        // (spires stand in local x, z; convert to (u, v) for the wall)
+        ring(sx * D.x + sz * D.y, sx * P.x + sz * P.y, rb, -2, h, 6);
+        // a glass sky-bridge to the middle one
+        if (i > 0) {
+          const y = 210 + i * 18;
+          const r0 = centre.rb + (rt - centre.rb) * (y / centre.h), r1 = radAt(y);
+          const len = d - r0 - r1;
+          const br = add(new THREE.Mesh(new THREE.BoxGeometry(len, 4.5, 5), bridgeM), 1);
+          br.position.set(Math.cos(a) * (r0 + len / 2), y, Math.sin(a) * (r0 + len / 2));
+          br.rotation.y = -a;
+          const strip = add(new THREE.Mesh(new THREE.BoxGeometry(len, 0.3, 5.4), glowM), 0);
+          strip.position.set(br.position.x, y - 2.4, br.position.z);
+          strip.rotation.y = -a;
+        }
       }
       landmarks.push({ name: "Seven Spires", u: 0, v: 0 });
     }
@@ -10260,6 +10319,55 @@
       // (people and cars cast too, through a depth pass moved like them)
       p.castShadow = !m.transparent && (!/People|Cars/.test(key) || !!p.customDepthMaterial);
     }
+    // The city's sound (look-and-feel pass 6, 2026-12-04: it was silent):
+    // a low traffic hum, a crowd's murmur (busiest downtown, by day), wind
+    // when you're up high, and now and then a horn somewhere in the
+    // streets or a bell across the roofs. Fades with height and outside.
+    let cs = null, csHorn = 6, csBell = 30;
+    const csV = new THREE.Vector3();
+    function citySound(t, dt, night) {
+      if (!audio || audio.ctx.state !== "running") return;
+      const ctx = audio.ctx, now = ctx.currentTime;
+      if (!cs) {
+        const loop = (type, f, q) => { const n = ctx.createBufferSource(); n.buffer = audio.noise; n.loop = true; n.playbackRate.value = 0.5 + Math.random() * 0.2; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; n.connect(fl).connect(g).connect(audio.master); n.start(); return g; };
+        cs = { hum: loop("lowpass", 150, 0.6), crowd: loop("bandpass", 620, 0.9), wind: loop("highpass", 900, 0.5), mod: 0 };
+      }
+      csV.copy(camera.position).sub(root.position);
+      const r = Math.hypot(csV.x, csV.z), u = csV.x * D.x + csV.z * D.y, v = csV.x * P.x + csV.z * P.y;
+      const inside = r < C.R ? 1 : Math.max(0, 1 - (r - C.R) / 400);
+      const ht = csV.y - (r < C.R ? H(u, v) : 0);
+      const low = inside * (1 - Math.min(1, Math.max(0, ht) / 260)) * (ht > -60 ? 1 : 0);
+      cs.mod += (Math.random() - 0.5) * dt * 2; cs.mod *= Math.exp(-dt * 0.6);
+      const downtown = 1 - 0.6 * Math.min(1, Math.max(0, (r - 400) / 800));
+      cs.hum.gain.setTargetAtTime(low * 0.22 * (1 - night * 0.35), now, 0.5);
+      cs.crowd.gain.setTargetAtTime(low * (1 - Math.min(1, Math.max(0, ht) / 60)) * downtown * (1 - night * 0.7) * (0.1 + cs.mod * 0.04), now, 0.4);
+      cs.wind.gain.setTargetAtTime(inside * Math.min(1, Math.max(0, (ht - 40) / 260)) * 0.12, now, 0.6);
+      // the odd horn, the odd bell
+      const pan = (g) => { const p2 = ctx.createStereoPanner(); p2.pan.value = Math.random() * 1.6 - 0.8; g.connect(p2).connect(audio.master); };
+      csHorn -= dt;
+      if (csHorn < 0) {
+        csHorn = 5 + Math.random() * 14;
+        if (low > 0.3 && Math.random() < 0.8) {
+          const g = ctx.createGain(), lp = ctx.createBiquadFilter(), k = (0.04 + Math.random() * 0.06) * low;
+          lp.type = "lowpass"; lp.frequency.value = 1400;
+          const f = 330 + Math.random() * 140, len = 0.18 + Math.random() * 0.35;
+          for (const m of [1, 1.26]) { const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = f * m; o.connect(lp); o.start(now); o.stop(now + len + 0.05); }
+          lp.connect(g);
+          g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(k, now + 0.02); g.gain.setValueAtTime(k, now + len); g.gain.linearRampToValueAtTime(0, now + len + 0.04);
+          pan(g);
+        }
+      }
+      csBell -= dt;
+      if (csBell < 0) {
+        csBell = 40 + Math.random() * 60;
+        if (inside > 0.5 && night < 0.6) {
+          const g = ctx.createGain(), k = 0.05 * inside;
+          for (const [m, a2] of [[1, 1], [2.01, 0.5], [2.98, 0.3], [4.1, 0.15]]) { const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = 392 * m; const og = ctx.createGain(); og.gain.value = a2; o.connect(og).connect(g); o.start(now); o.stop(now + 4); }
+          g.gain.setValueAtTime(k, now); g.gain.exponentialRampToValueAtTime(0.0005, now + 3.8);
+          pan(g);
+        }
+      }
+    }
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -10279,6 +10387,7 @@
         C.cityU.uTime.value = t;
         C.groundM.emissiveIntensity = nightK * 0.25;
         C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
+        C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
         C.bandM.color.setScalar(0.6 + nightK * 2.4);
         C.fallTex.offset.y = (t * 0.35) % 1;
@@ -10286,6 +10395,8 @@
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
         C.domeM.uniforms.uNight.value = nightK;
+        citySound(t, Math.min(0.1, Math.max(0, t - (C.lastT ?? t))), nightK);
+        C.lastT = t;
         C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));
         if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
       },

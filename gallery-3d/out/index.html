@@ -9617,14 +9617,34 @@
     // (length, speed, phase) and the shader slides it along, wrapping.
     const moverVS = (sh, bob) => {
       sh.uniforms.uTime = cityU.uTime;
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\nattribute vec4 aMove;\nuniform float uTime;\nvarying vec3 vML;${bob ? "\nattribute float aLimb;" : ""}`).replace("#include <begin_vertex>", `#include <begin_vertex>
           vML = position;
           float mT = uTime * aMove.y + aMove.z;
           float mS = mod(mT, aMove.x);
+          ${bob ? `// (pass 5) legs and arms swing about the hips and shoulders, a step every ~0.75 m
+          if (aLimb > 0.5) {
+            float sw = sin(mT * 4.2) * (aLimb < 2.5 ? 0.45 : 0.38) * (mod(aLimb, 2.0) > 0.5 ? 1.0 : -1.0) * (aLimb > 2.5 ? -1.0 : 1.0);
+            float piv = aLimb < 2.5 ? 0.9 : 1.42;
+            float dy = transformed.y - piv, dz = transformed.z;
+            transformed.y = piv + dy * cos(sw) - dz * sin(sw);
+            transformed.z = dy * sin(sw) + dz * cos(sw);
+          }` : ""}
           ${bob ? "" : "transformed.y += position.z * aMove.w; // pitched with the slope"}
           transformed.z += mS;
           transformed.y += mS * aMove.w; // up or down the slope
-          ${bob ? "transformed.y += abs(sin(mT * 5.5)) * 0.05;" : ""}`);
+          ${bob ? "transformed.y += abs(sin(mT * 4.2)) * 0.035;" : ""}`);
+      // a person's other colours, picked from their shirt's (the instance colour)
+      if (bob) sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aTint;").replace("#include <color_vertex>", `#include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+        {
+          vec3 ic = instanceColor.xyz;
+          float hh = fract(ic.r * 7.31 + ic.g * 3.17 + ic.b * 5.13), h2 = fract(hh * 3.7), h3 = fract(hh * 5.3);
+          vec3 trousers = mix(mix(vec3(0.13, 0.17, 0.3), vec3(0.06), step(0.33, hh)), mix(vec3(0.5, 0.44, 0.33), vec3(0.3), step(0.83, hh)), step(0.6, hh));
+          vec3 skin = mix(mix(vec3(0.96, 0.78, 0.66), vec3(0.76, 0.55, 0.4), step(0.4, h2)), vec3(0.42, 0.29, 0.2), step(0.75, h2));
+          vec3 hair = mix(mix(vec3(0.08, 0.06, 0.05), vec3(0.38, 0.24, 0.12), step(0.45, h3)), vec3(0.82, 0.68, 0.4), step(0.86, h3));
+          vColor.rgb = color.rgb * (aTint < 0.5 ? vec3(1.0) : aTint < 1.5 ? ic : aTint < 2.5 ? trousers : aTint < 3.5 ? skin : hair);
+        }
+        #endif`);
     };
     // Their shadows: the sun's depth pass moved the same way (graphics
     // pass, 2026-12-03), so the shadow goes along with them.
@@ -9754,12 +9774,31 @@
       }
       // people: legs, a body, a head
       const colored = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
+      // (Look-and-feel pass 5, 2026-12-04: a box, a cylinder and a ball,
+      // all tinted one colour.) A figure about 1.75 m tall: shoes, legs,
+      // hips, a torso, arms with hands, a neck, a head with hair. `aTint`
+      // says where each part's colour comes from (0 its own, 1 the shirt =
+      // the instance colour, 2 trousers, 3 skin, 4 hair: picked per person
+      // in the shader, moverVS); `aLimb` which limb swings (1, 2 legs; 3, 4 arms).
+      const bodyPart = (g, tint, limb, hex = 0xffffff) => {
+        g = colored(g, hex);
+        const n = g.attributes.position.count;
+        g.setAttribute("aTint", new THREE.BufferAttribute(new Float32Array(n).fill(tint), 1));
+        g.setAttribute("aLimb", new THREE.BufferAttribute(new Float32Array(n).fill(limb), 1));
+        return g;
+      };
       const personG = mergeGeometries([
-        colored(new THREE.BoxGeometry(0.32, 0.82, 0.2).translate(0, 0.41, 0), 0x3a3d44),
-        colored(new THREE.CylinderGeometry(0.17, 0.2, 0.68, 6).translate(0, 1.16, 0), 0xffffff),
-        colored(new THREE.SphereGeometry(0.115, 6, 4).translate(0, 1.62, 0), 0xe8c4a8),
+        ...[-1, 1].map((s2, i) => bodyPart(new THREE.BoxGeometry(0.1, 0.07, 0.25).translate(s2 * 0.09, 0.035, 0.03), 0, 1 + i, 0x222326)),
+        ...[-1, 1].map((s2, i) => bodyPart(new THREE.CylinderGeometry(0.068, 0.058, 0.82, 6).translate(s2 * 0.09, 0.48, 0), 2, 1 + i)),
+        bodyPart(new THREE.BoxGeometry(0.3, 0.16, 0.18).translate(0, 0.92, 0), 2, 0),
+        bodyPart(new THREE.CylinderGeometry(0.2, 0.16, 0.52, 8).scale(1, 1, 0.62).translate(0, 1.2, 0), 1, 0),
+        ...[-1, 1].map((s2, i) => bodyPart(new THREE.CylinderGeometry(0.05, 0.045, 0.56, 5).translate(s2 * 0.235, 1.16, 0), 1, 3 + i)),
+        ...[-1, 1].map((s2, i) => bodyPart(new THREE.SphereGeometry(0.048, 5, 4).translate(s2 * 0.235, 0.86, 0), 3, 3 + i)),
+        bodyPart(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 6).translate(0, 1.5, 0), 3, 0),
+        bodyPart(new THREE.SphereGeometry(0.108, 10, 8).scale(0.95, 1.08, 1).translate(0, 1.64, 0), 3, 0),
+        bodyPart(new THREE.SphereGeometry(0.114, 10, 6, 0, Math.PI * 2, 0, 1.75).translate(0, 1.66, -0.01), 4, 0),
       ]);
-      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople2", true), walkers.length);
+      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople3", true), walkers.length);
       place(walkers, pm, [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x34495e, 0x8e44ad, 0xd35400, 0x7f8c8d, 0x16a085, 0xe8d6b5]);
       // (Look-and-feel pass 3, 2026-12-04: they were two boxes.) The same
       // coupe as the car you can drive (34-citycar.js), in one piece: the

@@ -2347,12 +2347,33 @@
     }
     rodAt([padU, 0, Y - 18], [C.R + 0.5, 0, C.y - 22], 0.8, metalM);
     // light posts round the deck, blue-white
+    // (pass 8: each its own material, so they can chase in toward the
+    // touchdown ring when the lander comes in; see `approach` below)
+    const padLamps = [];
     for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.4, k * 4], [k * 4, half - 0.4], [k * 4, -half + 0.4]]) {
       const [lx, lz] = XZ(padU + du, dv);
       const post = add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.5, 6), darkM));
       post.position.set(lx, Y + 0.25, lz);
-      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), blueM));
+      const m = blueM.clone();
+      const lamp = add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), m));
       lamp.position.set(lx, Y + 0.55, lz);
+      padLamps.push({ m, d: Math.hypot(du, dv) });
+    }
+    // the touchdown ring's glow, and four floodlight pools on the deck at night
+    const ringGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    {
+      const rg2 = add(new THREE.Mesh(new THREE.RingGeometry(8.6, 10.2, 64).rotateX(-Math.PI / 2), ringGlowM));
+      const [cx2, cz2] = XZ(padU, 0);
+      rg2.position.set(cx2, Y + 0.04, cz2);
+    }
+    const poolM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff0d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    for (const [du, dv] of [[-half + 3, -half + 3], [-half + 3, half - 3], [half - 3, -half + 3], [half - 7, half - 7]]) {
+      const [fx, fz] = XZ(padU + du, dv);
+      box(padU + du - 0.08, padU + du + 0.08, dv - 0.08, dv + 0.08, Y, Y + 7, metalM);
+      const head = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.4), glowM));
+      head.position.set(fx, Y + 7.05, fz);
+      const pool = add(new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), poolM));
+      pool.position.set(fx, Y + 0.05, fz);
     }
     // the control cabin on its corner, and a windsock
     {
@@ -2466,6 +2487,19 @@
         glowM.color.copy(glow0).multiplyScalar(0.55 + 0.75 * n);
         blueM.color.copy(blue0).multiplyScalar((0.5 + 1.8 * n) * pulse);
         cabinGlassM.emissiveIntensity = 0.05 + 1.1 * n;
+        poolM.opacity = n * 0.5;
+        // the lander coming in (0..1) chases the edge lights in toward the
+        // ring and lights it; on the pad they all go steady green
+        const tt = performance.now() / 1000, k = appr.k;
+        for (const L2 of padLamps) {
+          if (appr.landed) L2.m.color.setRGB(0.35, 1, 0.5).multiplyScalar(1.2 + 1.2 * n);
+          else {
+            const chase = Math.pow(0.5 + 0.5 * Math.sin((L2.d / 6 + tt * 3) * Math.PI), 6);
+            L2.m.color.copy(blueM.color).multiplyScalar(1 - k * 0.6).add(tmpC.setRGB(0.7, 0.95, 1).multiplyScalar(k * chase * (2 + 2 * n)));
+          }
+        }
+        ringGlowM.color.setRGB(appr.landed ? 0.4 : 0.62, appr.landed ? 1 : 0.9, appr.landed ? 0.55 : 1);
+        ringGlowM.opacity = appr.landed ? 0.7 : k * (0.35 + 0.35 * Math.sin(tt * 4));
       };
       hook.geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9), 3));
       R.add(hook);
@@ -2526,5 +2560,8 @@
     // on the avenue just past the foot of the ramp, looking in.
     const [sx, sz] = XZ(rampU0 - 40, 14);
     const start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
-    return { x, y: Y, z, half, start };
+    // the lobby tells the pad how close the lander is (30-lobby.js)
+    const tmpC = new THREE.Color();
+    const appr = { k: 0, landed: false };
+    return { x, y: Y, z, half, start, approach(k, landed) { appr.k = k; appr.landed = landed; } };
   }

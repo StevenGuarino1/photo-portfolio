@@ -906,7 +906,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (!running || locked) return;
     look = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left: look still works without capture */ }
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!look || e.pointerId !== look.id) return;

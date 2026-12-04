@@ -2649,7 +2649,7 @@
       // seat stands you up (in the air the computer holds it where it is if
       // nothing else is set), then walk round with W/A/S/D: F at the seat
       // sits you down, F at the hatch climbs out once it has landed.
-      const lander = (() => {
+      const landerOurs = (() => {
         const LG = 6.5, MAIN = 1.5 * 6.5, FULL = 2.6 * 6.5, RCS = 3.0;
         const CRUISE = 320, ACC = 18; // the flight computer's top speed (m/s) and how hard it speeds up or slows down
         const B = 3.0; // the lower stage's underside, off its pads (was 1.2)
@@ -3495,6 +3495,39 @@
           },
         };
       })();
+      // Two landers side by side on the forecourt, to compare (Steven,
+      // 2026-12-04): ours, and Gemini's version of the same brief 11 m to
+      // its left (30b-gemini-lander.js). `lander` hands the lobby whichever
+      // one you're in, or else the one whose ladder is nearer.
+      const landerGemini = makeGeminiLander({ R, me, toast, floor, PAD, home: { x: -5, z: -13, yaw: 0.35 }, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
+      const lander = (() => {
+        const both = [landerOurs, landerGemini];
+        let cur = landerOurs;
+        const busy = (l) => l.st.flying || l.st.climb > 0;
+        const pick = () => {
+          if (busy(cur)) return;
+          const other = cur === landerOurs ? landerGemini : landerOurs;
+          if (busy(other)) { cur.st.near = false; cur = other; return; }
+          const d = (l) => { const p = l.ladder(); return Math.hypot(me.x - p.x, me.z - p.z); };
+          if (d(other) < d(cur)) { cur.st.near = false; cur = other; }
+        };
+        return {
+          get st() { return cur.st; },
+          get root() { return cur.root; },
+          both,
+          pose(t, dt) { for (const l of both) l.pose(t, dt); pick(); },
+          ladder: () => cur.ladder(),
+          label: () => cur.label(),
+          hud: (show) => { for (const l of both) l.hud(l === cur && show); },
+          board: () => cur.board(),
+          engage: (mode) => cur.engage(mode),
+          drive: (dt, input) => cur.drive(dt, input),
+          view: () => cur.view(),
+          get toggleSeat() { return cur.toggleSeat; },
+          sitDown: () => cur.sitDown?.(), // (ours only; lander_test.py)
+          standUp: () => cur.standUp?.(),
+        };
+      })();
 
       function floor(x, z, y = 0) {
         const ground = inBuilding(x, z) || onDeck(x, z) ? 0 : TER.height(x, z);
@@ -3857,6 +3890,7 @@
           // the lander's flight computer (2026-12-04): C cruise, P fly to the Sky City / home
           if (code === "KeyC" && lander.st.flying && lander.st.climb <= 0) lander.engage("cruise");
           if (code === "KeyP" && lander.st.flying && lander.st.climb <= 0) lander.engage("auto");
+          if (code === "KeyX" && lander.st.flying && lander.toggleSeat) lander.toggleSeat(); // Gemini's lander: stand up / sit
         },
         onFire() { if (lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
         drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input),

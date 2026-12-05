@@ -743,7 +743,9 @@
         };
       })();
 
-      const skyCity = buildSkyCity({ R, farLayer, hzHeight }); // 33-skycity.js
+      // ?city=gemini swaps in Gemini's redesign (33g/34g files, 2026-12-05) to compare with ours.
+      const GEMINI_CITY = new URLSearchParams(location.search).get("city") === "gemini";
+      const skyCity = (GEMINI_CITY ? buildSkyCityG : buildSkyCity)({ R, farLayer, hzHeight }); // 33-skycity.js / 33g-skycity-gemini.js
       // The lake, and every hollow in the valley floor below its level.
       const water = new THREE.Mesh(new THREE.PlaneGeometry(2200, 2600), new THREE.MeshStandardMaterial({ color: 0x0f1c22, roughness: 0.06, metalness: 0.2, envMapIntensity: 1.3 }));
       water.rotation.x = -Math.PI / 2;
@@ -2609,8 +2611,8 @@
       const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
       const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
       const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
-      const PAD = buildCityPad({ R, SURF, skyCity, walls }); // 33-skycity.js
-      const car = buildCityCar({ R, C: skyCity.C, PAD }); // 34-citycar.js
+      const PAD = (GEMINI_CITY ? buildCityPadG : buildCityPad)({ R, SURF, skyCity, walls }); // 33-skycity.js / 33g
+      const car = (GEMINI_CITY ? buildCityCarG : buildCityCar)({ R, C: skyCity.C, PAD }); // 34-citycar.js / 34g
 
       // ---------- The lander ----------
       // (Steven, 2026-12-03: a lander to fly up to the sky city, "more

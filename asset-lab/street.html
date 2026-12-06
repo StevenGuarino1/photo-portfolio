@@ -9,8 +9,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { makeHouse, rng } from "./house.js";
-const q = new URLSearchParams(location.search), SEED = +(q.get("seed") || 3), N = +(q.get("n") || 6);
+import { makeHouse, rng, mergeByMaterial } from "./house.js";
+const q = new URLSearchParams(location.search), BASE = q.get("kit") === "full" ? "medieval/" : "../gallery-3d/kit/medieval/", SEED = +(q.get("seed") || 3), N = +(q.get("n") || 6);
 const r = new THREE.WebGLRenderer({ antialias: true }); r.setPixelRatio(Math.min(2, devicePixelRatio));
 r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
 r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -29,15 +29,15 @@ const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 200), new THREE.MeshStand
 road.rotation.x = -Math.PI / 2; road.position.y = 0.01; road.receiveShadow = true; scene.add(road);
 // load every piece once; kit(name) hands out clones (they share geometry and materials)
 const loader = new GLTFLoader(), cache = {};
-const names = [...new Set((await (await fetch("medieval/")).text()).match(/[\w-]+\.gltf/g))].map(n => n.replace(".gltf", ""));
+const names = [...new Set((await (await fetch(BASE)).text()).match(/[\w-]+\.gltf/g))].map(n => n.replace(".gltf", ""));
 await Promise.all(names.map(async n => {
-  const s = (await loader.loadAsync(`medieval/${n}.gltf`)).scene;
+  const s = (await loader.loadAsync(`${BASE}${n}.gltf`)).scene;
   s.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); cache[n] = s;
 }));
 const missing = new Set();
 const kit = n => cache[n] ? cache[n].clone() : (missing.add(n), null);
 // two rows of houses facing the street, packed side by side with small gaps
-const R = rng(SEED);
+const R = rng(SEED), street = new THREE.Group();
 for (const side of [-1, 1]) {
   let z = -N * 5;
   for (let i = 0; i < N; i++) {
@@ -46,9 +46,14 @@ for (const side of [-1, 1]) {
     z += W / 2;
     h.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;   // front door faces the street
     h.position.set(side * (4 + 1.2 + D / 2), 0, z);
-    scene.add(h); z += W / 2 + 0.6 + R() * 1.2;
+    street.add(h); z += W / 2 + 0.6 + R() * 1.2;
   }
 }
+// ?merged=0 keeps every piece separate (for comparing); default merges the street per material
+const t0 = performance.now();
+window.__street = q.get("merged") === "0" ? street : mergeByMaterial(street);
+scene.add(window.__street);
+window.__mergeMs = Math.round(performance.now() - t0);
 let calls = 0;
 (function loop() { requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); calls = r.info.render.calls; })();
 setInterval(() => document.getElementById("info").textContent =

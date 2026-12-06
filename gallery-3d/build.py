@@ -84,6 +84,10 @@ def build(test=False):
     tex_src = os.path.join(HERE, "tex")
     if os.path.isdir(tex_src):
         shutil.copytree(tex_src, os.path.join(OUT, "tex"), dirs_exist_ok=True)
+    # Building kits (CC0, Quaternius; packed by kit_pack.py) for the Old Quarter's houses.
+    kit_src = os.path.join(HERE, "kit")
+    if os.path.isdir(kit_src):
+        shutil.copytree(kit_src, os.path.join(OUT, "kit"), dirs_exist_ok=True)
     # The dashboard screen's pictures (public-safe tabs only; see dash_snap.py).
     dash_src = os.path.join(HERE, "dash")
     if os.path.isdir(dash_src):
@@ -105,6 +109,8 @@ def build(test=False):
             shutil.copytree(os.path.join(OUT, "tex"), os.path.join(lab, "tex"), dirs_exist_ok=True)
         if os.path.isdir(os.path.join(OUT, "dash")):
             shutil.copytree(os.path.join(OUT, "dash"), os.path.join(lab, "dash"), dirs_exist_ok=True)
+        if os.path.isdir(os.path.join(OUT, "kit")):
+            shutil.copytree(os.path.join(OUT, "kit"), os.path.join(lab, "kit"), dirs_exist_ok=True)
     print("built", len(page) // 1024, "KB,", len(photos), "photos")
 
 

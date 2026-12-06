@@ -312,7 +312,7 @@
             const t = H(lu, lv) + h;
             const lot = { dd, u: lu, v: lv, a: ba, hx: lhx, hy: lhy, h, b, t, c, tone: dd.tones[Math.floor(r() * dd.tones.length)] };
             lots.push(lot);
-            C.solid.push({ c, b, t });
+            C.solid.push(lot.solid = { c, b, t });
           }
       };
       for (const dd of [DOWN, ...DIST]) {
@@ -352,7 +352,7 @@
       for (const l of lots) {
         const id = l.dd.id, st0 = styleOf(id, false), gy = l.t - l.h;
         const [f1, f2] = [e1(l.a), e2(l.a)];
-        const B = (x, y, sx, sz, y0, y1, style, top) => boxes.push({ u: l.u + f1[0] * x + f2[0] * y, v: l.v + f1[1] * x + f2[1] * y, a: l.a, sx, sz, y0, y1, tone: l.tone, style, top, gy });
+        const B = (x, y, sx, sz, y0, y1, style, top) => boxes.push({ u: l.u + f1[0] * x + f2[0] * y, v: l.v + f1[1] * x + f2[1] * y, a: l.a, sx, sz, y0, y1, tone: l.tone, style, top, gy, lot: l });
         const sx = l.hx * 2, sz = l.hy * 2, roofP = ROOFS[id];
         const roofed = roofP && l.h < 40 && r() < roofP[0];
         if (id === "down" && l.h > 110) {
@@ -702,6 +702,23 @@
           roofs.setColorAt(k, col.setHex(cs[Math.floor(rr2() * cs.length)]).offsetHSL(0, 0, (rr2() - 0.5) * 0.06));
         });
         add(roofs, 0);
+        C.roofsMesh = roofs; C.roofed = roofed;
+      }
+      // Hide or show a lot's boxes (and their roofs): the Old Quarter's kit
+      // houses (33k-kithouses.js) take their place when you're near.
+      {
+        const byLot = new Map(), keep = new Map(), Z = new THREE.Matrix4().makeScale(0, 0, 0), tmp = new THREE.Matrix4();
+        const note = (im, list) => list.forEach((o, k) => { if (!o.lot) return; if (!byLot.has(o.lot)) byLot.set(o.lot, []); byLot.get(o.lot).push([im, k]); });
+        note(mesh, boxes);
+        if (C.roofsMesh) note(C.roofsMesh, C.roofed);
+        C.setLotBoxes = (lot, visible) => {
+          for (const [im, k] of byLot.get(lot) || []) {
+            const key = im.id + ":" + k;
+            if (!visible) { if (!keep.has(key)) { im.getMatrixAt(k, tmp); keep.set(key, tmp.clone()); } im.setMatrixAt(k, Z); }
+            else if (keep.has(key)) { im.setMatrixAt(k, keep.get(key)); keep.delete(key); }
+            im.instanceMatrix.needsUpdate = true;
+          }
+        };
       }
       if (stacks.length) {
         const sm2 = farLayer(new THREE.MeshStandardMaterial({ color: 0x5b524c, roughness: 0.7, metalness: 0.3 }), "cityStack", kU);
@@ -2430,6 +2447,11 @@
         }
       }
     }
+    // Real houses in the Old Quarter, streamed in round you (?kit=0: boxes only).
+    const kit = /[?&]kit=0/.test(location.search) ? null : kitHouses({
+      lots: lots.filter((l) => l.dd.id === "old"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes,
+    });
+    C.kit = kit;
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -2445,6 +2467,7 @@
         const d = camera.position.distanceTo(root.position);
         const want = d > C.R + 2500; // close enough to fly in: drawn normally
         if (want !== far) { far = want; setMode(far); }
+        kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
         C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);

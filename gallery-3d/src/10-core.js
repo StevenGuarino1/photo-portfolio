@@ -1,5 +1,6 @@
   import * as THREE from "three";
   import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+  import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
   import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
   import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
   import { RenderPass } from "three/addons/postprocessing/RenderPass.js";

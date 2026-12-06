@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Asset lab: fit pieces</title>
+<style>body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+// Debug page: place kit pieces by hand to see how they fit together.
+// window.__place([[name, x, y, z, ry], ...]) replaces the pieces; window.__view(pos, target, ortho?).
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight);
+r.outputColorSpace = THREE.SRGBColorSpace; document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb8c6d4);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(6, 9, 7); scene.add(sun);
+scene.add(new THREE.GridHelper(20, 20, 0x335, 0x667));
+const persp = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 300);
+const a = innerWidth / innerHeight, ortho = new THREE.OrthographicCamera(-6 * a, 6 * a, 6, -6, -100, 100);
+let cam = persp;
+const loader = new GLTFLoader(), cache = {}, group = new THREE.Group(); scene.add(group);
+window.__place = async list => {
+  group.clear();
+  for (const [n, x = 0, y = 0, z = 0, ry = 0] of list) {
+    cache[n] ??= (await loader.loadAsync(`../gallery-3d/kit/medieval/${n}.gltf`)).scene;
+    const p = cache[n].clone(); p.position.set(x, y, z); p.rotation.y = ry; group.add(p);
+  }
+  return group.children.length;
+};
+window.__view = (p, t, o = false) => {
+  cam = o ? ortho : persp; cam.position.set(...p); cam.lookAt(...t);
+  if (o) { cam.zoom = o === true ? 1 : o; cam.updateProjectionMatrix(); }
+};
+(function loop() { requestAnimationFrame(loop); r.render(scene, cam); })();
+window.__ready = true;
+</script></body></html>

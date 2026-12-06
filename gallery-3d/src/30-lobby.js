@@ -414,12 +414,16 @@ ROOMS.lobby = {
     // ---------- Far Layer & Curved Procedural Earth (0..560 km) ----------
     const FAR_K = { value: 16 };
     const ALT_OFF_U = { value: ALT_OFF };
+    // (Claude 12-06, TEST) ?hole=: x, z = city centre, z = radius (0 = off), w = city floor y.
+    // Every farLayer surface inside that cylinder (city floor -1200 m .. +2000 m) is discarded.
+    const CITY_HOLE = { value: new THREE.Vector4(0, 0, 0, 0) };
     const farLayer = (m, key, kU = FAR_K, fadeOuter = false) => {
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uFarK = kU;
         sh.uniforms.uAltOff = ALT_OFF_U;
         sh.uniforms.uCamAlt = WX.U.alt;
-        const v = "varying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;\nuniform float uFarK;\nuniform float uAltOff;";
+        sh.uniforms.uCityHole = CITY_HOLE;
+        const v = "varying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;\nvarying float vHzWY;\nuniform float uFarK;\nuniform float uAltOff;";
         sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
           vec4 hzL = vec4(transformed, 1.0);
           #ifdef USE_INSTANCING
@@ -429,9 +433,11 @@ ROOMS.lobby = {
           vHzD = distance(hzW, cameraPosition);
           vHzY = hzW.y + uAltOff;
           vHzXZ = hzW.xz;
+          vHzWY = hzW.y;
           vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / uFarK, 1.0);
           gl_Position = projectionMatrix * mvPosition;`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uCamAlt;\nvarying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;`).replace("#include <fog_fragment>", `
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uCamAlt;\nuniform vec4 uCityHole;\nvarying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;\nvarying float vHzWY;`).replace("#include <clipping_planes_fragment>", `if (uCityHole.z > 0.0 && distance(vHzXZ, uCityHole.xy) < uCityHole.z && vHzWY > uCityHole.w - 1200.0 && vHzWY < uCityHole.w + 2000.0) discard;
+          #include <clipping_planes_fragment>`).replace("#include <fog_fragment>", `
           #ifdef FOG_EXP2
             float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
             gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
@@ -1446,6 +1452,7 @@ void main() {
       }
       C.y = CITY_ALT - ALT_OFF;
       skyCity.root.position.set(C.x, C.y, C.z);
+      if (C.holeR > 0) CITY_HOLE.value.set(C.x, C.z, C.holeR, C.y); // ?hole= test (see 33g)
       // Round 3 glitch fix #1: tuck the 92 m upper exterior hull ring lip below street level
       // (-28 m) so it never sticks up at +21 m as a dark bar slicing across the clouds!
       for (const ch of skyCity.root.children) {

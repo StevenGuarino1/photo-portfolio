@@ -1968,6 +1968,48 @@
       landmarks.push({ name: "Engine Core", u: BOWL.c[0], v: BOWL.c[1] });
     }
 
+    // (Claude 12-06, TEST for Steven: would a ring/"donut" city be better?) ?hole=1 (550 m) or ?hole=<radius>:
+    // an open middle through the whole city. 30-lobby.js discards every city surface inside the radius
+    // (farLayer, uCityHole); here: the hole's wall down to the hull, a steel railing, and its collision.
+    {
+      const hp = new URLSearchParams(location.search).get("hole");
+      const HR = hp == null ? 0 : hp === "" || hp === "1" ? 550 : Math.max(0, +hp || 0);
+      C.holeR = HR;
+      if (HR > 0) {
+        const N = 384, rW = HR + 0.4, rR = HR + 1.2, pos = [], idx = [], railG2 = [];
+        const holeWallM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide }), "cityHoleWall", kU);
+        const holeRailM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.4, metalness: 0.8 }), "cityHoleRail", kU);
+        // a ring city's hull would be thin at its inner edge: a 40 m lip, not the full ~500 m cone
+        const yBot = Math.max(coneY(rW) - 4, -40);
+        for (let i = 0; i <= N; i++) {
+          const a = (i / N) * Math.PI * 2, u = Math.cos(a) * rW, v = Math.sin(a) * rW, [x, z] = toXZ(u, v);
+          pos.push(x, H(u, v) + 0.05, z, x, yBot, z);
+          if (i < N) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+        }
+        const wg = new THREE.BufferGeometry();
+        wg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        wg.setIndex(idx);
+        wg.computeVertexNormals();
+        add(new THREE.Mesh(wg, holeWallM), 0);
+        for (let i = 0; i < N; i++) {
+          const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
+          const u0 = Math.cos(a0) * rR, v0 = Math.sin(a0) * rR, u1 = Math.cos(a1) * rR, v1 = Math.sin(a1) * rR;
+          const yA = H(u0, v0), yB = H(u1, v1), ym = (yA + yB) / 2;
+          C.lines.push([u0, v0, u1, v1, ym - 1.0, ym + 1.3]);
+          const [xa, za] = toXZ(u0, v0), [xb, zb] = toXZ(u1, v1);
+          for (const hy of [1.05, 0.55]) {
+            const o = new THREE.Object3D();
+            o.position.set((xa + xb) / 2, ym + hy, (za + zb) / 2);
+            o.lookAt(xb, yB + hy, zb);
+            o.updateMatrix();
+            railG2.push(new THREE.BoxGeometry(hy > 1 ? 0.16 : 0.06, hy > 1 ? 0.1 : 0.06, Math.hypot(xb - xa, zb - za) + 0.1).applyMatrix4(o.matrix));
+          }
+          if (i % 2 === 0) railG2.push(new THREE.BoxGeometry(0.1, 1.1, 0.1).translate(0, 0.55, 0).applyMatrix4(new THREE.Matrix4().makeTranslation(xa, yA, za)));
+        }
+        add(new THREE.Mesh(mergeGeometries(railG2), holeRailM), 0);
+      }
+    }
+
     // Clock Tower at (-891, 125)
     {
       const y0 = H(...HILL.c);

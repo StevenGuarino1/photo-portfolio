@@ -21,7 +21,7 @@
     const st = {
       ready: false, failed: false, loading: false, pass: null, effect: null, ep: null,
       frame: new THREE.Matrix4(), rot: new THREE.Matrix4(),
-      off: /[?&]clouds=0/.test(location.search),
+      off: /[?&]clouds=0/.test(location.search), fade: 1,
     };
     const sunE = new THREE.Vector3();
     const FAR_K = 16, EARTH_K = 128, PROXY_FAR = 700000;
@@ -80,7 +80,7 @@
 
     const blitDepth = (r, dst) => {
       const src = r.getRenderTarget();
-      if (!st.ready || !dst || !src || src !== st.grabTarget || src.width !== dst.width || src.height !== dst.height) return false;
+      if (!st.ready || !st.pass?.enabled || !dst || !src || src !== st.grabTarget || src.width !== dst.width || src.height !== dst.height) return false;
       const gl = r.getContext(), ps = r.properties.get(src), pd = r.properties.get(dst);
       const from = ps.__webglMultisampledFramebuffer || ps.__webglFramebuffer, to = pd.__webglFramebuffer;
       if (!from || !to) return false;
@@ -102,11 +102,13 @@
       st.effect.sunDirection.copy(sunE.copy(dir).applyMatrix4(st.rot).normalize());
     };
 
-    st.tune = (coverage, gain, amb) => {
+    st.tune = (coverage, gain, amb, fade = 1) => {
+      st.fade = fade;
+      if (st.pass) st.pass.enabled = fade > 0.002;
       if (!st.effect) return;
-      st.effect.coverage = coverage;
-      st.gain.value = gain;
-      if (amb) st.amb.value.copy(amb);
+      st.effect.coverage = coverage * fade;
+      st.gain.value = gain * fade;
+      if (amb) st.amb.value.copy(amb).multiplyScalar(fade);
     };
 
     class PPPass extends Pass {
@@ -204,6 +206,7 @@
         st.effect = fx;
         st.ep = ep;
         st.pass = new PPPass(ep);
+        st.pass.enabled = st.fade > 0.002;
         st.ready = true;
       } catch (e) {
         st.failed = true;

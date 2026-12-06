@@ -290,35 +290,21 @@
           }
           if (aurora > 0.002) col += auroraAt(d) * aurora * (1.0 - coverUp * 0.9);
 
-          // --- Low-tier fallback painted cloud sheet ---
-          // Below 2.5 km: overhead cloud deck. Above 2.5 km: drifting cloud sea BELOW you!
-          if (cover > 0.01 && sheet > 0.01) {
-            if (alt < 2500.0 && h > -0.05) {
-              vec2 uv = d.xz / (max(h, 0.0) + 0.09) * 0.55 + cloudOff;
-              float n = fbm2(uv) * 0.8 + fbm2(uv * 2.7 + 11.0) * 0.2;
-              float edge = 1.0 - cover;
-              float c = smoothstep(edge - 0.05, edge + 0.32, n);
-              float thick = smoothstep(edge, edge + 0.6, n);
-              vec3 lit = mix(hor, vec3(1.0), 0.35) * (0.5 + 0.9 * sunVis) + sunCol * pow(ms, 4.0) * 0.8 * sunVis;
-              vec3 shade = mix(zen, hor, 0.5) * 0.55;
-              vec3 cc = mix(lit, shade, thick * 0.85);
-              cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
-              cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
-              cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
-              float fade = smoothstep(-0.05, 0.16, h) * (1.0 - smoothstep(1800.0, 2500.0, alt));
-              col = mix(col, cc, c * fade * sheet);
-            } else if (alt >= 2500.0 && h < dip - 0.002) {
-              float down = max(-(h - dip), 0.015);
-              vec2 uv = d.xz / (down + 0.06) * 0.42 + cloudOff * 1.4;
-              float n = fbm2(uv) * 0.78 + fbm2(uv * 2.9 + 7.0) * 0.22;
-              float edge = 1.0 - cover * 0.85;
-              float c = smoothstep(edge - 0.06, edge + 0.32, n);
-              vec3 topLit = mix(vec3(0.05, 0.07, 0.13), vec3(0.92, 0.95, 1.0), dayK);
-              topLit = mix(topLit, vec3(0.95, 0.62, 0.42), twiK * 0.6);
-              vec3 cc = mix(topLit * 0.75, topLit, smoothstep(edge, edge + 0.55, n));
-              float limbFade = smoothstep(0.002, 0.065, -(h - dip)) * smoothstep(2500.0, 4500.0, alt);
-              col = mix(col, cc, c * limbFade * sheet * 0.85);
-            }
+          // --- Low-tier fallback overhead cloud sheet (below 2.5 km only; high altitude uses 3D cloudDeck) ---
+          if (cover > 0.01 && sheet > 0.01 && alt < 2500.0 && h > -0.05) {
+            vec2 uv = d.xz / (max(h, 0.0) + 0.09) * 0.55 + cloudOff;
+            float n = fbm2(uv) * 0.8 + fbm2(uv * 2.7 + 11.0) * 0.2;
+            float edge = 1.0 - cover;
+            float c = smoothstep(edge - 0.05, edge + 0.32, n);
+            float thick = smoothstep(edge, edge + 0.6, n);
+            vec3 lit = mix(hor, vec3(1.0), 0.35) * (0.5 + 0.9 * sunVis) + sunCol * pow(ms, 4.0) * 0.8 * sunVis;
+            vec3 shade = mix(zen, hor, 0.5) * 0.55;
+            vec3 cc = mix(lit, shade, thick * 0.85);
+            cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
+            cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
+            cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
+            float fade = smoothstep(-0.05, 0.16, h) * (1.0 - smoothstep(1800.0, 2500.0, alt));
+            col = mix(col, cc, c * fade * sheet);
           }
 
           // Rainbow (below clouds only)

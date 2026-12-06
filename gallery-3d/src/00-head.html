@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<title>Steven Guarino Gallery</title>
+<title>Gallery</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500&display=swap">
@@ -60,10 +60,13 @@
     background:
       radial-gradient(ellipse at 50% 120%, rgba(231, 194, 125, 0.18), transparent 60%),
       linear-gradient(rgba(10, 10, 13, 0.55), rgba(10, 10, 13, 0.9));
-    transition: opacity 600ms ease;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: opacity 1200ms ease, backdrop-filter 1200ms ease, -webkit-backdrop-filter 1200ms ease;
   }
 
-  .title.is-leaving { opacity: 0; pointer-events: none; }
+  /* On Enter the blur dissolves away as the start screen fades */
+  .title.is-leaving { opacity: 0; pointer-events: none; backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); }
 
   .title-card {
     display: grid;
@@ -92,17 +95,21 @@
   }
 
   .enter {
-    margin-top: 10px;
-    padding: 13px 28px;
-    border: 1px solid rgba(231, 194, 125, 0.55);
-    border-radius: 999px;
-    background: rgba(231, 194, 125, 0.12);
+    margin-top: 18px;
+    padding: 10px 44px;
+    border: 1px solid rgba(231, 194, 125, 0.7);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--accent);
+    font-size: 0.85rem;
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.32em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition: background 200ms ease, letter-spacing 200ms ease;
   }
 
-  .enter:hover, .enter:focus-visible { background: rgba(231, 194, 125, 0.24); outline: none; }
+  .enter:hover, .enter:focus-visible { background: rgba(231, 194, 125, 0.12); letter-spacing: 0.36em; outline: none; }
   /* Waiting for the scene to warm up: a soft pulse and growing dots */
   .enter:disabled { cursor: wait; opacity: 0.75; animation: enterPulse 1.6s ease-in-out infinite; }
   .enter:disabled:hover { background: none; }
@@ -116,6 +123,7 @@
 
   .title .hint { margin: 2px 0 0; color: var(--muted); font-size: 0.82rem; }
   .title .small { margin: 0; color: var(--faint); font-size: 0.72rem; }
+  .title .hint, .title .small { padding: 5px 14px; border-radius: 6px; background: rgba(10, 10, 13, 0.78); }
 
   /* ---------- HUD ---------- */
 
@@ -375,9 +383,7 @@
 
 <div class="title" id="title">
   <div class="title-card">
-    <p class="kicker">Photographs</p>
-    <h1>Steven Guarino</h1>
-    <button class="enter" id="enter">Enter gallery</button>
+    <button class="enter" id="enter">Enter</button>
     <div class="loadbar" id="loadbar" aria-hidden="true"><i></i></div>
     <p class="hint desktop-only">Move the mouse to look around · W A S D to walk · Esc for settings</p>
     <p class="hint touch-only">Left thumb to walk · drag to look · ⚙ for settings</p>

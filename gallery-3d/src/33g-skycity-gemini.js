@@ -1122,8 +1122,10 @@
             let h;
             if (dd.id === "down") {
               const d = Math.hypot(lc[0], lc[1]);
-              h = 3.6 * Math.round(5 + r() * 8);
-              h += 3.6 * Math.round(Math.pow(Math.max(0, 1 - d / 700), 1.2) * (28 + 105 * Math.pow(r(), 1.3)));
+              // Steven 2026-12-06: a touch taller; base 8-18 storeys (was 5-13), centre towers +25% (top ~660 m, was ~525 m).
+              // Same number of r() calls as before, so every other lot keeps its random values.
+              h = 3.6 * Math.round(8 + r() * 10);
+              h += 3.6 * Math.round(1.25 * Math.pow(Math.max(0, 1 - d / 700), 1.2) * (28 + 105 * Math.pow(r(), 1.3)));
             } else {
               h = 3.6 * Math.round(dd.fl[0] + r() * (dd.fl[1] - dd.fl[0]));
             }

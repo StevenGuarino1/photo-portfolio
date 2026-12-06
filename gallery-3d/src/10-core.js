@@ -1562,7 +1562,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove("is-on"), 2600);
   }
-  function showLoading(name) { loadingEl.textContent = `Loading ${name}`; loadingEl.hidden = false; }
+  function showLoading(name) { if (!running) return; loadingEl.textContent = `Loading ${name}`; loadingEl.hidden = false; } // not on the start screen
   function hideLoading() { loadingEl.hidden = true; }
 
   $("tierNote").textContent = `Quality: ${settings.quality === "auto" ? `Auto (${tierName})` : tierName}. Change it any time in settings.`;

@@ -1618,12 +1618,7 @@ void main() {
         if (key === "cityRingSkin" || key === "cityBand") ch.position.y -= 28;
       }
       // Round 3 glitch fix #2: soften geodesic dome strut brightness against the dark stratosphere
-      if (C.domeM?.fragmentShader) {
-        C.domeM.fragmentShader = C.domeM.fragmentShader
-          .replace("g * (0.35 + uNight * 0.15)", "g * (0.20 + uNight * 0.10)")
-          .replace("g * (0.8 - 0.6 * uNight)", "g * (0.34 - 0.18 * uNight)");
-        C.domeM.needsUpdate = true;
-      }
+
     }
 
     // ---------- Floating Gallery Rock Island (?island=1) ----------

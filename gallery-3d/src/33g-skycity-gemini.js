@@ -3269,40 +3269,7 @@
 
     // ---------- Geodesic Dome & Pad Beacon ----------
     {
-      const m = new THREE.ShaderMaterial({
-        uniforms: { uFarK: kU, uNight: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uDoor: { value: C.D } },
-        transparent: false, depthWrite: false, side: THREE.DoubleSide,
-        blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-        vertexShader: `
-          uniform float uFarK;
-          varying vec3 vP; varying vec3 vN; varying vec3 vW;
-          void main() {
-            vP = position; vec3 w = (modelMatrix * vec4(position, 1.0)).xyz; vW = w;
-            vN = normalize(mat3(modelMatrix) * normal);
-            gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + (w - cameraPosition) / uFarK, 1.0);
-          }`,
-        fragmentShader: `
-          uniform float uNight; uniform vec3 uSun; uniform vec2 uDoor;
-          varying vec3 vP; varying vec3 vN; varying vec3 vW;
-          float lines(float v, float n) { float f = abs(fract(v * n) - 0.5); return 1.0 - smoothstep(0.0, fwidth(v * n) * 1.2, 0.5 - f); }
-          void main() {
-            if (dot(vP.xz, uDoor) > 0.0 && abs(dot(vP.xz, vec2(-uDoor.y, uDoor.x))) < 18.0 && vP.y < 38.0) discard;
-            vec3 d = normalize(vP);
-            float lat = asin(clamp(d.y, -1.0, 1.0)) / 1.5708;
-            float lon = atan(d.z, d.x) / 6.2832 + 0.5;
-            float g = max(max(lines(lat, 9.0), lines(lon + lat * 0.35, 24.0)), lines(lon - lat * 0.35, 24.0));
-            vec3 toEye = normalize(cameraPosition - vW);
-            float fres = pow(1.0 - abs(dot(normalize(vN), toEye)), 3.0);
-            float glint = pow(max(dot(reflect(-toEye, normalize(vN)), uSun), 0.0), 60.0);
-            vec3 c = mix(vec3(0.75, 0.82, 0.9), vec3(1.0, 0.92, 0.78), uNight);
-            float a = 0.035 + fres * 0.35 + g * (0.35 + uNight * 0.15) + glint * 0.8;
-            gl_FragColor = vec4(c * (0.6 - 0.25 * uNight + g * (0.8 - 0.6 * uNight) + glint * 3.0), clamp(a, 0.0, 0.9));
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-          }`,
-      });
-      add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 160, 64, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
-      C.domeM = m;
+      C.dome = buildSkyDome({ C, add, farLayer, kU, cityU, toXZ, D, P });
       const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
       const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
       bm.blending = THREE.AdditiveBlending;
@@ -3405,12 +3372,11 @@
         for (const l of C.lifts) l.cab.position.y = l.low + (l.top - l.low) * (0.5 - 0.5 * Math.cos(t * l.sp * Math.PI * 2 + l.ph));
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
-        C.domeM.uniforms.uNight.value = nightK;
+        C.dome.update(t, nightK, sunDir, d);
         C.ventM.opacity = (0.5 + nightK * 0.35) * (0.82 + 0.18 * Math.sin(t * 1.1));
         citySound(t, Math.min(0.1, Math.max(0, t - (C.lastT ?? t))), nightK);
         C.lastT = t;
         C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));
-        if (sunDir) C.domeM.uniforms.uSun.value.copy(sunDir);
       },
     };
   }

@@ -3456,7 +3456,15 @@
     }
 
     const [sx, sz] = XZ(rampU0 - 35, 12);
-    const start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
+    let start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
+    // (Claude 12-06, Steven) Start in the Well Tower apartment, facing the well; ?spawn=pad = the old start by the ramp.
+    const apt = C.skyWell?.tower;
+    if (apt && !/[?&]spawn=pad/.test(location.search)) {
+      const W = C.layout.WELL.c, du0 = W[0] - apt.u, dv0 = W[1] - apt.v, l = Math.hypot(du0, dv0) || 1, du = du0 / l, dv = dv0 / l;
+      const [axz, azz] = XZ(apt.u + du * 12, apt.v + dv * 12);
+      const dx = du * D.x + dv * Pv.x, dz = du * D.y + dv * Pv.y;
+      start = { x: axz, z: azz, y: C.y + apt.y, yaw: Math.atan2(-dx, -dz), pitch: -0.15 };
+    }
     const tmpC = new THREE.Color();
     const appr = { k: 0, landed: false };
     return { x, y: Y, z, half, start, BW, padU, rampU0, rampU1, approach(k, landed) { appr.k = k; appr.landed = landed; } };

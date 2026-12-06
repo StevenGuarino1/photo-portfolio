@@ -43,8 +43,20 @@ function stage() {
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
   return scene;
 }
+// ?merged=1 builds every prop merged into one mesh per material (as the city will)
+const MERGED = q.get("merged") === "1";
+const getSpec = async id => (await fetch(`props/${id}.json`)).json();
 async function load(p) {
-  if ((p.kind || "code") === "spec") return window.buildProp(THREE, await (await fetch(`props/${p.id}.json`)).json());
+  if (p.kind === "scene") {
+    const sc = await getSpec(p.id), lib = {};
+    for (const part of sc.parts || []) if (part.type === "prop" && !lib[part.use]) lib[part.use] = await getSpec(part.use);
+    const g = window.buildScene(THREE, sc, lib);
+    return MERGED ? window.mergeProp(THREE, g) : g;
+  }
+  if ((p.kind || "code") === "spec") {
+    const g = window.buildProp(THREE, await getSpec(p.id));
+    return MERGED ? window.mergeProp(THREE, g) : g;
+  }
   const code = await (await fetch(`props/${p.id}.js`)).text();
   return new Function("THREE", code + "\nreturn build(THREE);")(THREE);
 }
@@ -62,8 +74,11 @@ for (const p of list) {
   const card = document.createElement("div"); card.className = "card";
   const img = document.createElement("img"); card.append(img);
   const cap = document.createElement("div"); cap.className = "cap";
-  const extra = p.kind === "spec" ? ` · parts list, ${p.tries} tr${p.tries > 1 ? "ies" : "y"}` : " · code";
-  cap.innerHTML = `<b>${p.id}</b> · ${p.secs ?? "-"}s${extra}<br><small>${p.brief}</small>`;
+  let extra = p.kind === "scene" ? " · scene" : p.kind === "spec" ? ` · parts list, ${p.tries} tr${p.tries > 1 ? "ies" : "y"}` : " · code";
+  if (p.critique_of) extra = ` · self-critique of ${p.critique_of}, +${p.secs}s`;
+  const esc = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  cap.innerHTML = `<b>${p.id}</b> · ${p.critique_of ? "" : (p.secs ?? "-") + "s"}${extra}<br><small>${esc(p.brief)}</small>`
+    + (p.critique ? `<br><small><i>${esc(p.critique).slice(0, 400)}</i></small>` : "");
   card.append(cap); document.getElementById("grid").append(card);
   const scene = stage(), cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 2000);
   try {

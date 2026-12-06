@@ -188,5 +188,54 @@
     }
     return root;
   }
+  // Merge a built prop into one mesh per material, so hundreds of props stay
+  // fast in the city (a prop of 60 pieces becomes ~4 draw calls).
+  function mergeProp(THREE, group) {
+    group.updateMatrixWorld(true);
+    const byMat = new Map();
+    group.traverse(o => {
+      if (!o.isMesh) return;
+      let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!byMat.has(o.material)) byMat.set(o.material, []);
+      byMat.get(o.material).push(g);
+    });
+    const out = new THREE.Group();
+    for (const [m, geos] of byMat) {
+      let n = 0; for (const g of geos) n += g.attributes.position.count;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+      let o = 0;
+      for (const g of geos) {
+        pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+        o += g.attributes.position.count; g.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+      geo.computeBoundingSphere();
+      out.add(new THREE.Mesh(geo, m));
+    }
+    return out;
+  }
+
+  // A scene is a parts list that may also use finished props:
+  // {"type": "prop", "use": "old-well-2", "pos": [...], "rot": deg}. library maps
+  // ids to their parts-list specs.
+  function buildScene(THREE, scene, library) {
+    const root = buildProp(THREE, { materials: scene.materials, parts: (scene.parts || []).filter(p => p.type !== "prop") });
+    for (const p of scene.parts || []) {
+      if (p.type !== "prop" || !library[p.use]) continue;
+      const g = buildProp(THREE, library[p.use]);
+      const [x, y, z] = p.pos || [0, 0, 0]; g.position.set(x, y, z);
+      if (Array.isArray(p.rot)) g.rotation.set(p.rot[0] * D, p.rot[1] * D, p.rot[2] * D);
+      else if (p.rot) g.rotation.y = p.rot * D;
+      root.add(g);
+    }
+    return root;
+  }
+
   window.buildProp = buildProp;
+  window.mergeProp = mergeProp;
+  window.buildScene = buildScene;
 })();

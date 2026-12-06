@@ -68,8 +68,11 @@
     low: { dpr: 1, shadow: 0, density: 0.35, keep: 2, aniso: 2 },
     medium: { dpr: 1.35, shadow: 1024, density: 0.65, keep: 4, aniso: 4 },
     high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8 },
+    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true },
   };
-  let tierName = settings.quality === "auto" ? autoQuality() : settings.quality;
+  const urlQ = new URLSearchParams(location.search).get("quality");
+  if (urlQ && (urlQ === "auto" || TIERS[urlQ])) settings.quality = urlQ;
+  let tierName = settings.quality === "auto" ? autoQuality() : TIERS[settings.quality] ? settings.quality : autoQuality();
   let Q = { ...TIERS[tierName] };
   const motion = () => (settings.reduceMotion ? 0.2 : 1);
 
@@ -551,7 +554,8 @@
       shadows: (light, size = 40, far = 120) => {
         light.castShadow = Q.shadow > 0;
         if (!light.castShadow) return;
-        light.shadow.mapSize.set(Q.shadow, Q.shadow);
+        const s = Math.min(Q.shadow, renderer.capabilities.maxTextureSize);
+        light.shadow.mapSize.set(s, s);
         Object.assign(light.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 0.5, far });
         light.shadow.normalBias = 0.03;
       },
@@ -1228,16 +1232,16 @@
   function postFor() {
     const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
     if (!post) {
-      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: tierName === "low" ? 0 : 4, stencilBuffer: true });
+      const msaa = tierName === "low" ? 0 : Q.ultra ? Math.min(8, renderer.capabilities.maxSamples || 4) : 4;
+      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: msaa, stencilBuffer: true });
       rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr, THREE.UnsignedInt248Type);
       rt.depthTexture.format = THREE.DepthStencilFormat;
       const composer = new EffectComposer(renderer, rt);
       const dp = new DrawPass();
       const ao = new GTAOPass(here.scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
-      // (at half resolution: full-size it cost the city ~40% of its frame
-      // rate; soft shading doesn't need every pixel)
+      // Half-res on medium/high; full-res on ultra.
       const aoSize = ao.setSize.bind(ao);
-      ao.setSize = (sw, sh) => aoSize(Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
+      ao.setSize = (sw, sh) => { const div = Q.ultra ? 1 : 2; aoSize(Math.max(1, Math.round(sw / div)), Math.max(1, Math.round(sh / div))); };
       const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
       const out = new OutputPass();
       // a photo (alpha 4, see keepColours) keeps its colours: no tone mapping
@@ -1288,7 +1292,7 @@
     // Shadows in the room you're in redraw about thirty times a second,
     // which nothing that moves here can outrun; at 60 frames a second
     // that's every other frame.
-    const due = !(now - (here.shadowAt ?? -1e9) < 30);
+    const due = Q.ultra || !(now - (here.shadowAt ?? -1e9) < 30);
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
@@ -1322,7 +1326,7 @@
       renderer.render(v.portal.scene, camera);
       // A room seen through a doorway redraws its shadows a few times a
       // second, not every frame: nobody can tell from out here.
-      const seen = !(now - (v.reg.shadowAt ?? -1e9) < 150);
+      const seen = !(now - (v.reg.shadowAt ?? -1e9) < (Q.ultra ? 60 : 150));
       if (seen) v.reg.shadowAt = now;
       renderer.shadowMap.needsUpdate = seen;
       toneFor(v.reg.scene);
@@ -1697,6 +1701,8 @@
     gov.failed.clear();
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(innerWidth, innerHeight);
+    if (post) { post.w = 0; post.tuned = false; }
+    CLOUDS.applyQuality?.();
     const keep = here;
     for (const reg of Object.values(regions)) if (reg.loaded) { unloadRegion(reg); buildRegion(reg); }
     enter(keep, { quiet: true });

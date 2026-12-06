@@ -102,6 +102,15 @@
       st.effect.sunDirection.copy(sunE.copy(dir).applyMatrix4(st.rot).normalize());
     };
 
+    const applyPreset = (fx) => {
+      fx.qualityPreset = Q.ultra ? "ultra" : "medium";
+      if (Q.ultra && fx.clouds) {
+        if ("multiScatteringOctaves" in fx.clouds) fx.clouds.multiScatteringOctaves = 8;
+        if ("accurateSunSkyLight" in fx.clouds) fx.clouds.accurateSunSkyLight = true;
+      }
+    };
+    st.applyQuality = () => { if (st.effect) applyPreset(st.effect); };
+
     st.tune = (coverage, gain, amb, fade = 1) => {
       st.fade = fade;
       if (st.pass) st.pass.enabled = fade > 0.002;
@@ -138,9 +147,9 @@
           Object.assign(p, { fov: camera.fov, aspect: camera.aspect, near: pNear, far: PROXY_FAR });
           p.updateProjectionMatrix();
         }
-        // Extend cloud raymarch out to the ~480 km curved horizon when high up
+        // Extend cloud raymarch out to the curved horizon when high up
         if (st.effect.clouds && "maxRayDistance" in st.effect.clouds) {
-          st.effect.clouds.maxRayDistance = 2e5 + Math.min(1, trueAlt / 12000) * 3.8e5;
+          st.effect.clouds.maxRayDistance = (Q.ultra ? 2.6e5 : 2e5) + Math.min(1, trueAlt / 12000) * (Q.ultra ? 4.4e5 : 3.8e5);
         }
         p.position.set(camera.position.x, camera.position.y + altOffset, camera.position.z);
         p.quaternion.copy(camera.quaternion);
@@ -178,7 +187,7 @@
         st.rot.extractRotation(st.frame);
         const fx = new cl.CloudsEffect(st.proxy);
         fx.worldToECEFMatrix.copy(st.frame);
-        fx.qualityPreset = "medium";
+        applyPreset(fx);
         fx.skipRendering = false;
         fx.coverage = 0.35;
         fx.localWeatherVelocity.set(0.0014, 0.00045);

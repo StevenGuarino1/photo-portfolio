@@ -1638,7 +1638,7 @@
       const huts = [], tanks = [], masts = [];
       for (const o of boxes) {
         const l = o.top;
-        if (!l || l.h < 8 || o.roof) continue;
+        if (!l || l.h < 8 || o.roof || l.dd.id === "old") continue; // (Old Quarter: kit houses up close)
         const [f1, f2] = [e1(o.a), e2(o.a)];
         const at = (x, y) => [o.u + f1[0] * x + f2[0] * y, o.v + f1[1] * x + f2[1] * y];
         const n = 1 + Math.floor(r() * (o.sx * o.sz > 900 ? 4 : 2));

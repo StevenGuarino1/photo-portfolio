@@ -706,7 +706,9 @@ ROOMS.lobby = {
     })();
 
     // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
-    const GEMINI_CITY = new URLSearchParams(location.search).get("city") === "gemini";
+    // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
+    // the default now (real streets, same landmarks); ?city=classic brings the grid city back.
+    const GEMINI_CITY = new URLSearchParams(location.search).get("city") !== "classic";
     const skyCity = (GEMINI_CITY ? buildSkyCityG : buildSkyCity)({ R, farLayer, hzHeight });
     {
       const C = skyCity.C;

@@ -125,6 +125,26 @@
   // Returns { update(x, z, near) } (x, z: you, in the city's frame).
   function kitHouses(env) {
     const { lots, e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes } = env;
+    // Polygon lots (Gemini's city: wedges, corners): lay houses out in the polygon's own
+    // box (along its angle a) and keep only the houses that stand fully inside it.
+    const inPoly = (pt, poly) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    for (const l of lots) if (l.poly && l.hx == null) {
+      const [f1, f2] = [e1(l.a), e2(l.a)];
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [pu, pv] of l.poly) {
+        const s = pu * f1[0] + pv * f1[1], t = pu * f2[0] + pv * f2[1];
+        a0 = Math.min(a0, s); a1 = Math.max(a1, s); b0 = Math.min(b0, t); b1 = Math.max(b1, t);
+      }
+      const s = (a0 + a1) / 2, t = (b0 + b1) / 2;
+      l.box = { u: f1[0] * s + f2[0] * t, v: f1[1] * s + f2[1] * t, a: l.a, hx: (a1 - a0) / 2, hy: (b1 - b0) / 2 };
+    }
     // (170 m showed ~400 houses, +6 M triangles, 30% slower in the test pane: 120 m)
     const SHOW = 120, DROP = 150, BASE = "kit/medieval/";
     const loader = new GLTFLoader();
@@ -167,7 +187,7 @@
     const v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
     const housesOf = (l, i) => {
       if (lotHouses.has(l)) return lotHouses.get(l);
-      const list = kitLotPlan(l, e1, e2, 7919 * (i + 1)).map(({ plan, u, v, fu, fv }) => {
+      const list = kitLotPlan(l.box || l, e1, e2, 7919 * (i + 1)).map(({ plan, u, v, fu, fv }) => {
         const [fx, fz] = toXZ(fu, fv), th = Math.atan2(fx, fz); // local +z -> the front
         const [cx, cz] = toXZ(u, v);
         // stand it on the highest ground under it, a stone plinth down to the lowest
@@ -175,7 +195,9 @@
         let lo = Infinity, hi = -Infinity;
         for (const sx of [-1, 1]) for (const sz of [plan.back, plan.back + plan.D]) {
           const px = cx + ax * sx * plan.W / 2 + fx * sz, pz = cz + az * sx * plan.W / 2 + fz * sz;
-          const g = H(...fromXZ(px, pz)); lo = Math.min(lo, g); hi = Math.max(hi, g);
+          const uv = fromXZ(px, pz);
+          if (l.poly && !inPoly(uv, l.poly)) return null; // pokes out of a polygon lot
+          const g = H(...uv); lo = Math.min(lo, g); hi = Math.max(hi, g);
         }
         const parts = plan.parts.slice(), drop = hi - lo + 0.4;
         const n = plan.W / KIT_M, dd = (plan.D - (plan.parts.some((p) => p[0].startsWith("Overhang_Side")) ? KIT_OH : 0)) / KIT_M;
@@ -189,7 +211,7 @@
         }
         const m = new THREE.Matrix4().compose(v3.set(cx, hi, cz), q.setFromAxisAngle(Y1, th), s3.set(1, 1, 1));
         return { m, parts, top: hi + plan.ridge };
-      });
+      }).filter(Boolean);
       lotHouses.set(l, list);
       return list;
     };
@@ -240,9 +262,12 @@
         lastX = x; lastZ = z;
         const [u, v] = fromXZ(x, z);
         let changed = false;
-        for (const l of lots) {
-          const d = Math.hypot(l.u - u, l.v - v) - Math.max(l.hx, l.hy);
-          if (!shown.has(l) && d < SHOW) { shown.add(l); setLotBoxes(l, false); changed = true; }
+        for (const [i, l] of lots.entries()) {
+          const bx = l.box || l, d = Math.hypot(bx.u - u, bx.v - v) - Math.max(bx.hx, bx.hy);
+          if (!shown.has(l) && d < SHOW) {
+            if (!housesOf(l, i).length) continue; // nothing fits: keep its box
+            shown.add(l); setLotBoxes(l, false); changed = true;
+          }
           else if (shown.has(l) && d > DROP) { shown.delete(l); setLotBoxes(l, true); changed = true; }
         }
         if (changed) fill();

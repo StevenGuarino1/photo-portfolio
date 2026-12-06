@@ -1205,7 +1205,7 @@
       for (const l of lots) {
         const id = l.dd.id, st0 = styleOf(id, false), gy = l.t - l.h;
         const [f1, f2] = [e1(l.a), e2(l.a)];
-        const B = (x, y, sx, sz, y0, y1, style, top) => boxes.push({ u: l.u + f1[0] * x + f2[0] * y, v: l.v + f1[1] * x + f2[1] * y, a: l.a, sx, sz, y0, y1, tone: l.tone, style, top, gy });
+        const B = (x, y, sx, sz, y0, y1, style, top) => boxes.push({ u: l.u + f1[0] * x + f2[0] * y, v: l.v + f1[1] * x + f2[1] * y, a: l.a, sx, sz, y0, y1, tone: l.tone, style, top, gy, lot: l });
         const sx = l.hx * 2, sz = l.hy * 2, roofP = ROOFS[id];
         const roofed = roofP && l.h < 40 && r() < roofP[0];
         if (id === "down" && l.h > 110) {
@@ -1527,6 +1527,25 @@
           roofs.setColorAt(k, col.setHex(cs[Math.floor(rr2() * cs.length)]).offsetHSL(0, 0, (rr2() - 0.5) * 0.06));
         });
         add(roofs, 0);
+        C.roofsMesh = roofs; C.roofed = roofed;
+      }
+      // (Claude, 12-06) Hide or show a lot's boxes and roofs: the Old Quarter's kit
+      // houses (33k-kithouses.js) take their place when you're near. Polygon lots
+      // are hidden in their own mesh (C.setPolyLot, below).
+      {
+        const byLot = new Map(), keep = new Map(), Z = new THREE.Matrix4().makeScale(0, 0, 0), tmp = new THREE.Matrix4();
+        const note = (im, list) => list.forEach((o, k) => { if (!o.lot) return; if (!byLot.has(o.lot)) byLot.set(o.lot, []); byLot.get(o.lot).push([im, k]); });
+        note(mesh, boxes);
+        if (C.roofsMesh) note(C.roofsMesh, C.roofed);
+        C.setLotBoxes = (lot, visible) => {
+          if (lot.poly) { C.setPolyLot?.(lot, visible); return; }
+          for (const [im, k] of byLot.get(lot) || []) {
+            const key = im.id + ":" + k;
+            if (!visible) { if (!keep.has(key)) { im.getMatrixAt(k, tmp); keep.set(key, tmp.clone()); } im.setMatrixAt(k, Z); }
+            else if (keep.has(key)) { im.setMatrixAt(k, keep.get(key)); keep.delete(key); }
+            im.instanceMatrix.needsUpdate = true;
+          }
+        };
       }
       if (stacks.length) {
         const sm2 = farLayer(new THREE.MeshStandardMaterial({ color: 0x5b524c, roughness: 0.7, metalness: 0.3 }), "cityStack", kU);
@@ -1549,6 +1568,7 @@
         pSeed.push(sx, sz); pStyle.push(st); pGround.push(g0); pTop.push(topY); pFoot.push(footY);
       };
       for (const pl of polyLots) {
+        pl.vr = [pPos.length / 3]; // its vertices' range, for hiding it (C.setPolyLot)
         const ptsXZ = pl.poly.map(([u, v]) => toXZ(u, v));
         const [sx, sz] = toXZ(pl.u, pl.v);
         const st = styleOf(pl.dd.id, pl.dd.id === "down" && pl.h > 95 && rp() < 0.5);
@@ -1577,6 +1597,7 @@
           const ord = crossY >= 0 ? [A2, B2, C2] : [A2, C2, B2];
           for (const pt of ord) pushVert(pt[0], y1, pt[1], 0, 1, 0, col, sx, sz, st, g0, y1, y0);
         }
+        pl.vr.push(pPos.length / 3);
       }
       const pg = new THREE.BufferGeometry();
       pg.setAttribute("position", new THREE.Float32BufferAttribute(pPos, 3));
@@ -1587,11 +1608,19 @@
       pg.setAttribute("aGround", new THREE.Float32BufferAttribute(pGround, 1));
       pg.setAttribute("aTop", new THREE.Float32BufferAttribute(pTop, 1));
       pg.setAttribute("aFoot", new THREE.Float32BufferAttribute(pFoot, 1));
+      const hideA = new THREE.Float32BufferAttribute(new Float32Array(pPos.length / 3), 1);
+      pg.setAttribute("aHide", hideA);
+      C.setPolyLot = (pl, visible) => {
+        if (!pl.vr) return;
+        hideA.array.fill(visible ? 0 : 1, pl.vr[0], pl.vr[1]);
+        hideA.needsUpdate = true;
+      };
       const pMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.1 }), "cityBldsPoly", kU);
       const pPrev = pMat.onBeforeCompile;
       pMat.onBeforeCompile = (sh, rr) => {
         pPrev(sh, rr);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nattribute vec2 aSeed;\nattribute float aStyle;\nattribute float aGround;\nattribute float aTop;\nattribute float aFoot;\nvarying vec2 vSeed;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nattribute vec2 aSeed;\nattribute float aStyle;\nattribute float aGround;\nattribute float aTop;\nattribute float aFoot;\nattribute float aHide;\nvarying vec2 vSeed;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          if (aHide > 0.5) transformed = vec3(0.0);
           vCP = transformed;
           vCN = normalize(objectNormal);
           vSeed = aSeed;
@@ -2551,7 +2580,8 @@
       const huts = [], tanks = [], masts = [];
       for (const o of boxes) {
         const l = o.top;
-        if (!l || l.h < 8 || o.roof) continue;
+        // (none on the Old Quarter: its kit houses replace the boxes up close, which left these floating)
+        if (!l || l.h < 8 || o.roof || l.dd.id === "old") continue;
         const [f1, f2] = [e1(o.a), e2(o.a)];
         const at = (x, y) => [o.u + f1[0] * x + f2[0] * y, o.v + f1[1] * x + f2[1] * y];
         const n = 1 + Math.floor(r() * (o.sx * o.sz > 900 ? 4 : 2));
@@ -2563,7 +2593,7 @@
         if (l.dd.id === "down" && l.h > 150 && r() < 0.45) masts.push({ p: at(0, 0), y: o.y1, h: 20 + r() * 50 });
       }
       for (const pl of polyLots) {
-        if (pl.h < 10) continue;
+        if (pl.h < 10 || pl.dd.id === "old") continue;
         huts.push({ p: [pl.u, pl.v], a: pl.a, w: 2.5 + r() * 3, d: 2.5 + r() * 3, h: 1.5 + r() * 2.2, y: pl.t });
         if (pl.dd.id === "down" && pl.h > 150 && r() < 0.4) masts.push({ p: [pl.u, pl.v], y: pl.t, h: 20 + r() * 45 });
       }
@@ -3280,6 +3310,11 @@
       }
     }
 
+    // (Claude, 12-06) Real houses in the Old Quarter, streamed in round you (?kit=0: boxes only).
+    const kit = /[?&]kit=0/.test(location.search) ? null : kitHouses({
+      lots: [...lots, ...polyLots].filter((l) => l.dd.id === "old"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes,
+    });
+    C.kit = kit;
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -3294,6 +3329,7 @@
         const d = camera.position.distanceTo(root.position);
         const want = d > C.R + 2500;
         if (want !== far) { far = want; setMode(far); }
+        kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
         C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);

@@ -65,7 +65,7 @@ def stream(r):
 def call(model, key, contents, max_out, thinking):
     body = {"contents": contents, "generationConfig": {"maxOutputTokens": max_out}}
     if thinking:
-        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking, "includeThoughts": True}  # thought chunks keep the stream alive
     url = API.format(model=model).replace(":generateContent", ":streamGenerateContent") + "?alt=sse"
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "x-goog-api-key": key})

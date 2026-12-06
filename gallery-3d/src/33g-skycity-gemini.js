@@ -1,11 +1,12 @@
-  // Gemini's sky city, round 2: procedural road network (tensor field, road graph,
-  // faces -> lots). From AI Studio 2026-12-05, parts 1-3; ?city=gemini. Renamed *G.
+  // Gemini's sky city, round 2 + street fix: procedural road network (tensor field, road graph,
+  // faces -> lots). From AI Studio 2026-12-05; ?city=gemini. Renamed *G.
 // ---------- The sky city ----------
   // Procedural urban layout built road-graph-first:
   //   1) Tensor field (Chen et al. 2008): rim-parallel, landmark radial pulls,
   //      topographic contour following, district grids, and organic curl noise.
-  //   2) Backbone arterials & ring boulevards + RK2 streamline tracing for
-  //      collectors, local streets, and Old Quarter alleys -> planarized into
+  //   2) Backbone arterials & border boulevards + 4-wave road-seeded RK2
+  //      streamlines (collectors 14 m, locals 9 m, cross-streets 9 m, Old
+  //      Quarter alleys 5 m) -> planarized & stub-pruned into
   //      C.roads = { nodes: [[u, v], ...], edges: [[a, b, width, cls], ...] }.
   //   3) Road-elevation smoothing & terrain grading baked into C.H(u, v).
   //   4) Half-edge planar face extraction -> width-aware polygon insetting ->
@@ -13,6 +14,7 @@
   //      true extruded irregular-footprint buildings.
 
   function buildSkyCityG(env) {
+    const tBuild0 = performance.now();
     const { R, farLayer, hzHeight } = env;
     const C = (() => {
       const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
@@ -74,7 +76,7 @@
     const WELL = { c: [-546, 873], r: 160, ro: 163.5 };
     const GTOWER = { c: [-1148, 351] };
     const MUSEUM = { c: [1009, -788] };
-    const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)]; // Harbour pads at v ~ -1160
+    const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
     const RIM = { r0: C.R - 78, r1: C.R - 62 }; // 1422..1438
     const RIMK = [
       [0, 12], [25, 12], [40, 0], [54, 0], [68, 12],
@@ -93,7 +95,7 @@
     const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
     C.hR = hR; C.RIM = RIM; C.inRim = inRim;
 
-    // Canal polyline (kept from original plan, running from Plaza to Sky Well culvert)
+    // Canal polyline (from Plaza to Sky Well culvert)
     const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(113, 650)];
     {
       const [px, py] = CANAL[CANAL.length - 1], dx = px - WELL.c[0], dy = py - WELL.c[1], l = Math.hypot(dx, dy);
@@ -113,7 +115,6 @@
     };
     C.canalD = (u, v) => segDist(u, v, CANAL);
 
-    // Downtown ring & outer scenic ring curves (used as real border boulevards)
     const rD = (th) => 635 + 32 * Math.sin(3 * th + 0.7) + 14 * Math.sin(5 * th);
     const rO = (th) => {
       const d = angDiff(th, 122 * DEG);
@@ -124,12 +125,12 @@
     // Districts & elevation levels
     const LEVEL = { gate: 0, old: 34, canal: 0, terr: 32, works: -18, harb: -14, park: 12 };
     const SEAM = 11;
-    const DOWN = { id: "down", name: "Downtown", tones: [0xb9b2a6, 0x8e959c, 0xcfc7b6, 0x6f767d, 0x9aa3a8, 0x7d8a96], park: 0.06, lotArea: 2200, minW: 26, fl: [8, 22] };
+    const DOWN = { id: "down", name: "Downtown", tones: [0xb9b2a6, 0x8e959c, 0xcfc7b6, 0x6f767d, 0x9aa3a8, 0x7d8a96], park: 0.05, lotArea: 2200, minW: 26, fl: [8, 22] };
     const DIST = [
-      { id: "gate",  name: "Gate Quarter",    a0: -30, a1: 30,  tones: [0xd6cbb6, 0xc9b79c, 0xe2dccf, 0xb8a58b], park: 0.11, lotArea: 1150, minW: 19, fl: [2, 5] },
-      { id: "old",   name: "Old Quarter",     a0: 30,  a1: 92,  tones: [0x9a5b44, 0xb07a52, 0x8a4b3a, 0xc29a6a, 0xa86a4c], park: 0.05, lotArea: 520,  minW: 13, fl: [3, 6] },
-      { id: "canal", name: "Canal District",  a0: 92,  a1: 150, tones: [0xe0d6c2, 0xa7b4bd, 0xcbbfa8, 0x8fa2ad], park: 0.09, lotArea: 980,  minW: 17, fl: [4, 8] },
-      { id: "terr",  name: "Garden Terraces", a0: 150, a1: 208, tones: [0xeeeae0, 0xded5c0, 0xd2c8b0],             park: 0.18, lotArea: 960,  minW: 18, fl: [3, 7] },
+      { id: "gate",  name: "Gate Quarter",    a0: -30, a1: 30,  tones: [0xd6cbb6, 0xc9b79c, 0xe2dccf, 0xb8a58b], park: 0.10, lotArea: 1150, minW: 19, fl: [2, 5] },
+      { id: "old",   name: "Old Quarter",     a0: 30,  a1: 92,  tones: [0x9a5b44, 0xb07a52, 0x8a4b3a, 0xc29a6a, 0xa86a4c], park: 0.04, lotArea: 500,  minW: 12, fl: [3, 6] },
+      { id: "canal", name: "Canal District",  a0: 92,  a1: 150, tones: [0xe0d6c2, 0xa7b4bd, 0xcbbfa8, 0x8fa2ad], park: 0.08, lotArea: 980,  minW: 17, fl: [4, 8] },
+      { id: "terr",  name: "Garden Terraces", a0: 150, a1: 208, tones: [0xeeeae0, 0xded5c0, 0xd2c8b0],             park: 0.16, lotArea: 960,  minW: 18, fl: [3, 7] },
       { id: "works", name: "Engine Works",    a0: 208, a1: 266, tones: [0x5e5650, 0x6e4a3a, 0x4c5054, 0x7a6a5a], park: 0.02, lotArea: 2600, minW: 26, fl: [2, 4] },
       { id: "harb",  name: "Harbour",         a0: 266, a1: 306, tones: [0x6f7d88, 0x8a96a0, 0x5d6b78, 0xa0a8ae], park: 0.02, lotArea: 3000, minW: 28, fl: [2, 3] },
       { id: "park",  name: "Museum Park",     a0: 306, a1: 330, tones: [0xd6cbb6],                               park: 1.0,  lotArea: 2000, minW: 26, fl: [2, 3] },
@@ -183,84 +184,54 @@
       return [(Hbase(u + e, v) - Hbase(u - e, v)) / (2 * e), (Hbase(u, v + e) - Hbase(u, v - e)) / (2 * e)];
     };
 
-    // Neighbourhood Hearts (squares / local plazas that streets bend toward)
     const HEARTS = [
-      { id: "gateSq",    c: [915, 0],     r: 42,  pull: 240, w: 1.5 }, // Gate Square
-      { id: "oldCrown",  c: [485, 875],   r: 36,  pull: 240, w: 1.8 }, // Old Hill Crown Square
-      { id: "oldMarket", c: [640, 490],   r: 28,  pull: 190, w: 1.3 }, // Lower Old Market
-      { id: "canalSq",   c: [-260, 560],  r: 30,  pull: 180, w: 1.2 }, // Canal Quay Square
-      { id: "well",      c: WELL.c,       r: 205, pull: 330, w: 2.6 }, // Sky Well
-      { id: "clock",     c: HILL.c,       r: 72,  pull: 290, w: 2.2 }, // Clock Tower Hilltop
-      { id: "gardenT",   c: GTOWER.c,     r: 36,  pull: 170, w: 1.2 }, // Hanging Garden Tower
-      { id: "engine",    c: BOWL.c,       r: 175, pull: 310, w: 2.4 }, // Engine Core Bowl
-      { id: "foundry",   c: [-860, -640], r: 34,  pull: 200, w: 1.3 }, // Engine Works Foundry Sq
-      { id: "harbSq",    c: [280, -960],  r: 38,  pull: 210, w: 1.3 }, // Harbour Quay Square
-      { id: "museum",    c: MUSEUM.c,     r: 92,  pull: 230, w: 1.6 }, // Photo Museum Lawn
+      { id: "gateSq",    c: [915, 0],     r: 42,  pull: 240, w: 1.5 },
+      { id: "oldCrown",  c: [485, 875],   r: 36,  pull: 240, w: 1.8 },
+      { id: "oldMarket", c: [640, 490],   r: 28,  pull: 190, w: 1.3 },
+      { id: "canalSq",   c: [-260, 560],  r: 30,  pull: 180, w: 1.2 },
+      { id: "well",      c: WELL.c,       r: 205, pull: 330, w: 2.6 },
+      { id: "clock",     c: HILL.c,       r: 72,  pull: 290, w: 2.2 },
+      { id: "gardenT",   c: GTOWER.c,     r: 36,  pull: 170, w: 1.2 },
+      { id: "engine",    c: BOWL.c,       r: 175, pull: 310, w: 2.4 },
+      { id: "foundry",   c: [-860, -640], r: 34,  pull: 200, w: 1.3 },
+      { id: "harbSq",    c: [280, -960],  r: 38,  pull: 210, w: 1.3 },
+      { id: "museum",    c: MUSEUM.c,     r: 92,  pull: 230, w: 1.6 },
     ];
 
     // ---------- Tensor Field (Chen et al. 2008) ----------
-    // Symmetric traceless 2D tensor [a, b] = w * [cos(2*theta), sin(2*theta)].
-    // Returns normalized major & minor perpendicular eigenvectors.
     const tensorAt = (u, v) => {
       let a = 0, b = 0;
       const addT = (theta, w) => { a += w * Math.cos(2 * theta); b += w * Math.sin(2 * theta); };
       const r = Math.hypot(u, v), th = Math.atan2(v, u);
-
-      // 1) District grid character + organic low-frequency bend
       const nLow = (fbm2(u / 340 + 4.1, v / 340 - 2.3) - 0.5) * 2;
       const nMed = (fbm2(u / 160 - 7.3, v / 160 + 5.9) - 0.5) * 2;
       const dn = district(u, v);
-      if (dn === "down" || dn === "plaza") {
-        // Dense slightly curved monumental grid
-        addT(nLow * 0.22, 1.35);
-      } else if (dn === "old") {
-        // Organic medieval hill-town twist
-        addT(38 * DEG + nLow * 0.65 + nMed * 0.42, 1.15);
-      } else if (dn === "canal") {
-        // Aligned with Canal (115 deg) with gentle bends
-        addT(115 * DEG + nLow * 0.28, 1.25);
-      } else if (dn === "terr") {
-        // Sweeping hill-contour terraces
-        addT(172 * DEG + nLow * 0.35, 0.75);
-      } else if (dn === "works") {
-        // Heavy industrial orientation
-        addT(42 * DEG + nLow * 0.16, 1.3);
-      } else if (dn === "harb") {
-        // Long dockside grain parallel to the starship pads (v ~ -1160)
-        addT(-8 * DEG + nLow * 0.12, 1.55);
-      } else if (dn === "park") {
-        // Curving scenic park drives
-        addT(322 * DEG + nLow * 0.55, 1.0);
-      } else {
-        // Gate Quarter: formal avenue alignment warming gently toward Old & Park
-        addT(nLow * 0.24, 1.25);
-      }
 
-      // 2) Rim-parallel field near the glass edge (streets curve smoothly along the rim)
-      const rimW = sm((r - 1020) / 360) * 2.1;
+      if (dn === "down" || dn === "plaza") addT(nLow * 0.20, 1.4);
+      else if (dn === "old") addT(38 * DEG + nLow * 0.62 + nMed * 0.38, 1.15);
+      else if (dn === "canal") addT(115 * DEG + nLow * 0.25, 1.3);
+      else if (dn === "terr") addT(172 * DEG + nLow * 0.32, 0.8);
+      else if (dn === "works") addT(42 * DEG + nLow * 0.14, 1.35);
+      else if (dn === "harb") addT(-8 * DEG + nLow * 0.10, 1.6);
+      else if (dn === "park") addT(322 * DEG + nLow * 0.50, 1.0);
+      else addT(nLow * 0.22, 1.3);
+
+      const rimW = sm((r - 1040) / 340) * 2.0;
       if (rimW > 0.01) addT(th + Math.PI / 2, rimW);
+      if (r < 420) addT(th, Math.exp(-((r - 190) ** 2) / (2 * 130 * 130)) * 1.35);
 
-      // 3) Central Seven Spires radial pull near the core
-      if (r < 420) {
-        const cw = Math.exp(-((r - 190) ** 2) / (2 * 130 * 130)) * 1.4;
-        addT(th, cw);
-      }
-
-      // 4) Topographic contour field (strong on hillsides: Garden Terraces & Old Hill)
       const [gu, gv] = gradH(u, v);
       const slope = Math.hypot(gu, gv);
       if (slope > 0.025) {
         const contourAng = Math.atan2(-gu, gv);
-        const cw = Math.min(2.6, (slope - 0.025) * (dn === "terr" ? 18 : dn === "old" ? 11 : 7));
+        const cw = Math.min(2.5, (slope - 0.025) * (dn === "terr" ? 18 : dn === "old" ? 11 : 7));
         addT(contourAng, cw);
       }
 
-      // 5) Radial pulls around every Neighbourhood Heart / Landmark
       for (const H2 of HEARTS) {
         const du = u - H2.c[0], dv = v - H2.c[1], d = Math.hypot(du, dv);
         if (d < 1e-3 || d > H2.pull * 2.2) continue;
-        const w = H2.w * Math.exp(-(d * d) / (2 * H2.pull * H2.pull));
-        addT(Math.atan2(dv, du), w);
+        addT(Math.atan2(dv, du), H2.w * Math.exp(-(d * d) / (2 * H2.pull * H2.pull)));
       }
 
       const len = Math.hypot(a, b);
@@ -270,36 +241,31 @@
     };
 
     // ---------- Procedural Planar Road Graph (C.roads) ----------
-    // Built in 3 passes:
-    //   A) Backbone arterials & ring boulevards (continuous, readable from air)
-    //   B) Tensor-field streamlines (collectors 14 m -> locals 9 m -> Old Quarter alleys 5 m)
-    //   C) Exact segment planarization, intersection splitting & node welding
     const ROAD_CLS_RANK = { alley: 0, local: 1, collector: 2, arterial: 3 };
     const inForbidden = (u, v, margin = 0) => {
       const r = Math.hypot(u, v);
-      if (r < PLAZA - 8 - margin || r > RIM.r0 - 20 + margin) return true;
-      if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 28 - margin) return true;
-      if (Math.hypot(u - BOWL.c[0], v - BOWL.c[1]) < 155 - margin) return true;
-      if (Math.hypot(u - HILL.c[0], v - HILL.c[1]) < 52 - margin) return true;
-      if (Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) < 78 - margin) return true;
-      if (Math.hypot(u - GTOWER.c[0], v - GTOWER.c[1]) < 32 - margin) return true;
-      for (const p of PADS) if (Math.hypot(u - p[0], v - p[1]) < 58 - margin) return true;
+      if (r < PLAZA - 8 - margin || r > 1372 + margin) return true;
+      if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 30 - margin) return true;
+      if (Math.hypot(u - BOWL.c[0], v - BOWL.c[1]) < 168 - margin) return true;
+      if (Math.hypot(u - HILL.c[0], v - HILL.c[1]) < 62 - margin) return true;
+      if (Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) < 80 - margin) return true;
+      if (Math.hypot(u - GTOWER.c[0], v - GTOWER.c[1]) < 34 - margin) return true;
+      for (const p of PADS) if (Math.hypot(u - p[0], v - p[1]) < 60 - margin) return true;
       return false;
     };
 
     const roadGen = (() => {
       const r = rng(2026);
-      const rawSegs = []; // { ax, ay, bx, by, w, cls }
+      const rawSegs = []; // { ax, ay, bx, by, ux, uy, len, w, cls }
       const GCELL = 28;
       const segGrid = new Map();
       const gk = (ix, iy) => ix * 8192 + iy;
 
       const addRawSeg = (ax, ay, bx, by, w, cls) => {
-        const len = Math.hypot(bx - ax, by - ay);
+        const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
         if (len < 2) return -1;
         const id = rawSegs.length;
-        const s = { ax, ay, bx, by, w, cls };
-        rawSegs.push(s);
+        rawSegs.push({ ax, ay, bx, by, ux: dx / len, uy: dy / len, len, w, cls });
         const i0 = Math.floor((Math.min(ax, bx) - 2) / GCELL), i1 = Math.floor((Math.max(ax, bx) + 2) / GCELL);
         const j0 = Math.floor((Math.min(ay, by) - 2) / GCELL), j1 = Math.floor((Math.max(ay, by) + 2) / GCELL);
         for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -333,40 +299,31 @@
         return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
       });
 
-      // --- Pass A: Iconic Backbone Arterials & District Border Boulevards ---
-      // 1) Central Plaza Roundabout (r = 186)
+      // --- Pass A: Iconic Backbone Arterials, Rings & Border Boulevards ---
       addPolyline(circlePts(0, 0, PLAZA - 4, 48), 24, "arterial", true);
-      // 2) Downtown Ring Boulevard (border between Downtown & outer districts)
       addPolyline(Array.from({ length: 84 }, (_, i) => { const a = (i / 84) * Math.PI * 2; const rr = rD(a); return [Math.cos(a) * rr, Math.sin(a) * rr]; }), 22, "arterial", true);
-      // 3) Outer Scenic Ring Parkway (continuous panoramic loop through all districts)
       addPolyline(Array.from({ length: 120 }, (_, i) => { const a = (i / 120) * Math.PI * 2; const rr = rO(a); return [Math.cos(a) * rr, Math.sin(a) * rr]; }), 22, "arterial", true);
-      // 4) Inner Rim Collector (r = 1368, ties every outer street together inside the Rim)
       addPolyline(circlePts(0, 0, 1368, 128), 14, "collector", true);
 
-      // 5) Grand Avenue (24 m): Gate Ramp foot -> Gate Square -> Plaza Roundabout
+      // Grand Avenue & Gate Square
       addPolyline([[RIM.r0 - 2, 0], [1185, 0], [915, 0], [635, 0], [PLAZA - 4, 0]], 24, "arterial");
-      // Gate Square Roundabout
       addPolyline(circlePts(915, 0, 34, 24), 16, "collector", true);
 
-      // 6) Curving Arterial 1 — North Spine: Plaza -> Clock Tower Hill flank -> Garden Tower -> Rim J2 (169 deg)
+      // North Spine: Plaza -> Clock Tower Hill -> Garden Tower -> Rim J2
       addPolyline(sampleCurve(pol(174, PLAZA - 4), [-460, 50], [-740, 20], [-810, 185], 16), 24, "arterial");
       addPolyline(sampleCurve([-810, 185], [-920, 290], [-1080, 290], pol(169, RIM.r0 + 2), 16), 22, "arterial");
-      // Clock Tower Summit Loop + contour spur
       addPolyline(circlePts(HILL.c[0], HILL.c[1], 76, 30), 14, "collector", true);
       addPolyline(sampleCurve([-810, 185], [-820, 155], [-818, 132], [HILL.c[0] + 76, HILL.c[1]], 8), 14, "collector");
       addPolyline(sampleCurve([HILL.c[0] - 58, HILL.c[1] - 48], [-980, -30], [-1045, -120], pol(194, rO(194 * DEG)), 12), 14, "collector");
 
-      // 7) Curving Arterial 2 — Old Quarter Spine: Gate Square -> Lower Market -> Old Hill -> Rim J1 (47 deg)
+      // Old Quarter Spine: Gate Square -> Lower Market -> Old Hill -> Rim J1
       addPolyline(sampleCurve([915, 0], [820, 240], [720, 390], [640, 490], 12), 22, "arterial");
       addPolyline(sampleCurve([640, 490], [560, 620], [520, 740], [485, 875], 12), 20, "arterial");
       addPolyline(sampleCurve([485, 875], [640, 990], [800, 1080], pol(47, RIM.r0 + 2), 12), 20, "arterial");
-      // Diagonal from Plaza into Old Quarter (Old Quarter / Gate border boulevard)
       addPolyline(sampleCurve(pol(42, PLAZA - 4), [330, 280], [470, 395], [640, 490], 10), 18, "arterial");
-      // Old Hill Crown Square loop
       addPolyline(circlePts(485, 875, 32, 20), 12, "collector", true);
 
-      // 8) Curving Arterial 3 — Canal Boulevards & Sky Well Ring -> Rim
-      // Twin quay boulevards flanking the Canal polyline, plus Sky Well Ring
+      // Canal Quays & Sky Well Ring
       for (const sgn of [-1, 1]) {
         const qPts = CANAL.map((p, i) => {
           const prev = CANAL[Math.max(0, i - 1)], next = CANAL[Math.min(CANAL.length - 1, i + 1)];
@@ -375,43 +332,40 @@
         });
         addPolyline(qPts, 14, "collector");
       }
-      // Sky Well Ring Road (r = 205 around WELL.c) + connectors to Outer Ring & Rim
       addPolyline(circlePts(WELL.c[0], WELL.c[1], 205, 44), 16, "collector", true);
       addPolyline([[WELL.c[0] + Math.cos(122 * DEG) * 205, WELL.c[1] + Math.sin(122 * DEG) * 205], pol(122, 1368)], 16, "collector");
       addPolyline([[WELL.c[0] + Math.cos(96 * DEG) * 205, WELL.c[1] + Math.sin(96 * DEG) * 205], pol(100, rO(100 * DEG))], 14, "collector");
       addPolyline([[WELL.c[0] + Math.cos(146 * DEG) * 205, WELL.c[1] + Math.sin(146 * DEG) * 205], pol(144, rO(144 * DEG))], 14, "collector");
 
-      // 9) Curving Arterial 4 — Engine Canyon & Core Overlook Loop
+      // Engine Canyon & Core Overlook Loop
       addPolyline(sampleCurve(pol(232, PLAZA - 4), [-240, -290], [-300, -370], [-355, -455], 10), 20, "arterial");
       addPolyline(circlePts(BOWL.c[0], BOWL.c[1], 182, 40), 16, "collector", true);
       addPolyline(sampleCurve([BOWL.c[0] - 135, BOWL.c[1] - 122], [-720, -760], [-860, -640], pol(222, 1368), 14), 18, "arterial");
 
-      // 10) Curving Arterial 5 — Museum Park & Harbour Drive: Gate Square -> Museum -> Harbour -> Rim J3 (270 deg) & J4 (322 deg)
+      // Museum Park & Harbour Drive
       addPolyline(sampleCurve([915, 0], [920, -260], [875, -520], [895, -720], 14), 22, "arterial");
       addPolyline(sampleCurve([895, -720], [720, -860], [500, -960], [280, -960], 14), 22, "arterial");
       addPolyline(sampleCurve([280, -960], [160, -985], [60, -1080], pol(270, RIM.r0 + 2), 14), 22, "arterial");
-      // Branch from Museum Park to Rim J4 (322 deg) & sweeping Museum Forecourt Drive
       addPolyline(sampleCurve([895, -720], [980, -840], [1050, -890], pol(322, RIM.r0 + 2), 10), 18, "arterial");
       addPolyline(sampleCurve([915, -660], [965, -725], [965, -830], [840, -850], 10), 12, "collector");
-      // Plaza -> Harbour direct curving arterial
       addPolyline(sampleCurve(pol(286, PLAZA - 4), [130, -400], [220, -680], [280, -960], 14), 20, "arterial");
 
-      // 11) District Border Boulevards (real avenues along seams, never empty gaps!)
-      addPolyline(sampleCurve(pol(92, rD(92 * DEG)), [-20, 820], [-30, 1060], pol(92, 1368), 12), 16, "collector");  // Old / Canal seam
-      addPolyline(sampleCurve(pol(150, rD(150 * DEG)), [-710, 420], [-950, 540], pol(150, 1368), 12), 16, "collector"); // Canal / Terraces seam
-      addPolyline(sampleCurve(pol(208, rD(208 * DEG)), [-760, -370], [-990, -510], pol(208, 1368), 12), 16, "collector"); // Terraces / Works seam
-      addPolyline(sampleCurve(pol(266, rD(266 * DEG)), [-60, -830], [-75, -1080], pol(266, 1368), 12), 16, "collector"); // Works / Harbour seam
-      addPolyline(sampleCurve(pol(306, rD(306 * DEG)), [510, -680], [640, -880], pol(306, 1368), 12), 16, "collector"); // Harbour / Park seam
-      addPolyline(sampleCurve(pol(330, rD(330 * DEG)), [720, -400], [960, -540], pol(330, 1368), 12), 16, "collector"); // Park / Gate seam
+      // District Border Boulevards
+      addPolyline(sampleCurve(pol(92, rD(92 * DEG)), [-20, 820], [-30, 1060], pol(92, 1368), 12), 16, "collector");
+      addPolyline(sampleCurve(pol(150, rD(150 * DEG)), [-710, 420], [-950, 540], pol(150, 1368), 12), 16, "collector");
+      addPolyline(sampleCurve(pol(208, rD(208 * DEG)), [-760, -370], [-990, -510], pol(208, 1368), 12), 16, "collector");
+      addPolyline(sampleCurve(pol(266, rD(266 * DEG)), [-60, -830], [-75, -1080], pol(266, 1368), 12), 16, "collector");
+      addPolyline(sampleCurve(pol(306, rD(306 * DEG)), [510, -680], [640, -880], pol(306, 1368), 12), 16, "collector");
+      addPolyline(sampleCurve(pol(330, rD(330 * DEG)), [720, -400], [960, -540], pol(330, 1368), 12), 16, "collector");
 
-      // --- Pass B: Tensor-Field Streamline Tracing (Collectors -> Locals -> Old Quarter Alleys) ---
+      // --- Pass B: Connected Road-Seeded Streamlines (Angle-Aware Separation!) ---
       const distToSeg = (px, py, s) => {
         const dx = s.bx - s.ax, dy = s.by - s.ay, d2 = dx * dx + dy * dy;
         const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((px - s.ax) * dx + (py - s.ay) * dy) / d2)) : 0;
         const qx = s.ax + dx * k, qy = s.ay + dy * k;
         return { d: Math.hypot(px - qx, py - qy), qx, qy, k };
       };
-      const nearestRoad = (px, py, maxD, skipSet) => {
+      const nearestRoad = (px, py, maxD, skipId, ignoreNear, ignoreR) => {
         const rad = Math.ceil(maxD / GCELL);
         const cx = Math.floor(px / GCELL), cy = Math.floor(py / GCELL);
         let best = { d: Infinity, id: -1, qx: px, qy: py };
@@ -419,14 +373,37 @@
           const arr = segGrid.get(gk(i, j));
           if (!arr) continue;
           for (const id of arr) {
-            if (skipSet && skipSet.has(id)) continue;
-            const res = distToSeg(px, py, rawSegs[id]);
+            if (id === skipId) continue;
+            const s = rawSegs[id];
+            if (ignoreNear && distToSeg(ignoreNear[0], ignoreNear[1], s).d < ignoreR) continue;
+            const res = distToSeg(px, py, s);
             if (res.d < best.d) best = { d: res.d, id, qx: res.qx, qy: res.qy };
           }
         }
         return best;
       };
-      const crossesExisting = (ax, ay, bx, by, skipSet) => {
+      // Angle-aware separation: ONLY rejects roads that run nearly PARALLEL
+      // (|dot| > 0.56). Perpendicular/crossing roads ahead are NEVER blocked here
+      // so streamlines run all the way onto them to form real T-junctions!
+      const parallelTooClose = (px, py, dx, dy, dSep, skipId, startPt, skipStartR) => {
+        const maxD = dSep * 0.66;
+        const rad = Math.ceil(maxD / GCELL);
+        const cx = Math.floor(px / GCELL), cy = Math.floor(py / GCELL);
+        for (let i = cx - rad; i <= cx + rad; i++) for (let j = cy - rad; j <= cy + rad; j++) {
+          const arr = segGrid.get(gk(i, j));
+          if (!arr) continue;
+          for (const id of arr) {
+            if (id === skipId) continue;
+            const s = rawSegs[id];
+            if (startPt && skipStartR > 0 && distToSeg(startPt[0], startPt[1], s).d < skipStartR) continue;
+            const align = Math.abs(dx * s.ux + dy * s.uy);
+            if (align < 0.56) continue;
+            if (distToSeg(px, py, s).d < maxD) return true;
+          }
+        }
+        return false;
+      };
+      const crossesExisting = (ax, ay, bx, by, skipId, ignoreNear, ignoreR) => {
         const i0 = Math.floor((Math.min(ax, bx) - 2) / GCELL), i1 = Math.floor((Math.max(ax, bx) + 2) / GCELL);
         const j0 = Math.floor((Math.min(ay, by) - 2) / GCELL), j1 = Math.floor((Math.max(ay, by) + 2) / GCELL);
         let bestT = 2, hit = null;
@@ -435,15 +412,16 @@
           const arr = segGrid.get(gk(i, j));
           if (!arr) continue;
           for (const id of arr) {
-            if (skipSet && skipSet.has(id)) continue;
+            if (id === skipId) continue;
             const s = rawSegs[id];
+            if (ignoreNear && distToSeg(ignoreNear[0], ignoreNear[1], s).d < ignoreR) continue;
             const s1x = s.bx - s.ax, s1y = s.by - s.ay;
             const den = r1x * s1y - r1y * s1x;
             if (Math.abs(den) < 1e-6) continue;
             const qpx = s.ax - ax, qpy = s.ay - ay;
             const t = (qpx * s1y - qpy * s1x) / den;
             const u = (qpx * r1y - qpy * r1x) / den;
-            if (t > 0.01 && t <= 1.0 && u >= -0.02 && u <= 1.02 && t < bestT) {
+            if (t > 0.01 && t <= 1.0 && u >= -0.03 && u <= 1.03 && t < bestT) {
               bestT = t;
               hit = [ax + r1x * t, ay + r1y * t];
             }
@@ -454,147 +432,173 @@
 
       const dSepFor = (u, v, cls) => {
         const dn = district(u, v);
-        if (cls === "collector") return dn === "old" ? 115 : dn === "park" ? 210 : dn === "works" || dn === "harb" ? 185 : 155;
+        if (cls === "collector") return dn === "old" ? 120 : dn === "park" ? 210 : dn === "works" || dn === "harb" ? 195 : 160;
         if (cls === "alley") return 34;
-        // local
         if (dn === "down") return 88;
-        if (dn === "old") return 54;
+        if (dn === "old") return 50;
         if (dn === "canal") return 76;
         if (dn === "terr") return 78;
-        if (dn === "works") return 118;
-        if (dn === "harb") return 126;
-        if (dn === "park") return 9999; // Museum Park stays open lawn + scenic collector drives
-        return 82; // gate
+        if (dn === "works") return 120;
+        if (dn === "harb") return 130;
+        if (dn === "park") return 9999;
+        return 82;
       };
 
-      const pickDir = (u, v, useMajor, prevDx, prevDy) => {
+      const pickDir = (u, v, prevDx, prevDy) => {
         const tf = tensorAt(u, v);
-        let dx = useMajor ? tf.mx : tf.nx;
-        let dy = useMajor ? tf.my : tf.ny;
-        if (prevDx !== 0 || prevDy !== 0) {
-          // Pick eigenvector closest to current heading so streamlines never snap 90 deg unexpectedly
-          const dMaj = Math.abs(tf.mx * prevDx + tf.my * prevDy);
-          const dMin = Math.abs(tf.nx * prevDx + tf.ny * prevDy);
-          if (dMin > dMaj) { dx = tf.nx; dy = tf.ny; } else { dx = tf.mx; dy = tf.my; }
-          if (dx * prevDx + dy * prevDy < 0) { dx = -dx; dy = -dy; }
-        }
+        const dMaj = Math.abs(tf.mx * prevDx + tf.my * prevDy);
+        const dMin = Math.abs(tf.nx * prevDx + tf.ny * prevDy);
+        let dx = dMin > dMaj ? tf.nx : tf.mx;
+        let dy = dMin > dMaj ? tf.ny : tf.my;
+        if (dx * prevDx + dy * prevDy < 0) { dx = -dx; dy = -dy; }
         return [dx, dy];
       };
 
-      const traceStreamline = (su, sv, useMajor, sign, cls, width, maxSteps, allowDeadEnd) => {
-        if (inForbidden(su, sv)) return;
-        const dSep0 = dSepFor(su, sv, cls);
-        if (dSep0 > 1000) return;
-        if (cls === "alley" && district(su, sv) !== "old") return;
-        const n0 = nearestRoad(su, sv, dSep0 * 0.72);
-        if (n0.d < dSep0 * 0.55) return;
+      // Trace one connected street starting directly ON a parent road until it hits another road
+      const traceFromRoad = (su, sv, initDx, initDy, cls, width, maxSteps, parentId, deadEndChance) => {
+        const dSep0 = dSepFor(su + initDx * 14, sv + initDy * 14, cls);
+        if (dSep0 > 1000) return false;
+        if (cls === "alley" && district(su + initDx * 10, sv + initDy * 10) !== "old") return false;
+        if (inForbidden(su + initDx * 14, sv + initDy * 14)) return false;
 
-        const own = new Set();
+        const step = cls === "alley" ? 11 : cls === "local" ? 16 : 22;
+        const startPt = [su, sv];
+        // Check we're not launching right alongside an existing parallel street
+        if (parallelTooClose(su + initDx * step * 1.1, sv + initDy * step * 1.1, initDx, initDy, dSep0, parentId, startPt, 8)) return false;
+
         const pts = [[su, sv]];
-        let [dx, dy] = pickDir(su, sv, useMajor, 0, 0);
-        dx *= sign; dy *= sign;
-        let u = su, v = sv;
-        const step = cls === "alley" ? 13 : cls === "local" ? 18 : 24;
-
-        // If seed is close to an existing road behind it, anchor the start cleanly onto that road
-        const backHit = crossesExisting(u, v, u - dx * (step * 1.4), v - dy * (step * 1.4), own);
-        if (backHit) pts.unshift(backHit);
+        let u = su, v = sv, dx = initDx, dy = initDy;
+        let totalL = 0, hitRoad = false;
 
         for (let k = 0; k < maxSteps; k++) {
-          const [d1x, d1y] = pickDir(u, v, useMajor, dx, dy);
-          const midU = u + d1x * (step * 0.5), midV = v + d1y * (step * 0.5);
-          const [d2x, d2y] = pickDir(midU, midV, useMajor, d1x, d1y);
+          let d2x, d2y;
+          if (k === 0) {
+            // First step leaves the parent road cleanly at a proper T-junction angle
+            d2x = dx; d2y = dy;
+          } else {
+            const [d1x, d1y] = pickDir(u, v, dx, dy);
+            const [mx, my] = pickDir(u + d1x * step * 0.5, v + d1y * step * 0.5, d1x, d1y);
+            d2x = mx; d2y = my;
+          }
           const nu = u + d2x * step, nv = v + d2y * step;
           dx = d2x; dy = d2y;
 
-          if (cls === "alley" && district(nu, nv) !== "old") break;
-          if (district(nu, nv) === "park" && cls === "local") break;
+          const skipNear = k < 2 ? startPt : null;
+          const skipR = step * 1.35;
 
-          // Check intersection with existing road -> clean T-junction!
-          const hit = crossesExisting(u, v, nu, nv, own);
-          if (hit) { pts.push(hit); break; }
-
-          // Avoid running into Canal water unless crossing cleanly (allow collectors/locals to bridge occasionally)
-          if (segDist(nu, nv, CANAL) < CANAL_W + 4 && cls === "alley") break;
-
-          if (inForbidden(nu, nv)) {
-            // Try snapping cleanly to nearby boundary road (e.g. Plaza Roundabout, Sky Well Ring)
-            const snap = nearestRoad(u, v, step * 1.6, own);
-            if (snap.d < step * 1.5) pts.push([snap.qx, snap.qy]);
+          // 1) Did we hit another road? -> Clean T-junction!
+          const hit = crossesExisting(u, v, nu, nv, k < 2 ? parentId : -1, skipNear, skipR);
+          if (hit) {
+            const segL = Math.hypot(hit[0] - u, hit[1] - v);
+            pts.push(hit);
+            totalL += segL;
+            hitRoad = true;
             break;
           }
 
-          // Separation test against other roads
-          const dSep = dSepFor(nu, nv, cls);
-          const near = nearestRoad(nu, nv, dSep * 0.85, own);
-          if (near.d < dSep * 0.62) {
-            // Snap to form a clean T-junction unless intentionally stopping as a quiet dead-end lane
-            if (!allowDeadEnd || r() > 0.35) {
-              const exHit = crossesExisting(u, v, nu + dx * (step * 1.5), nv + dy * (step * 1.5), own);
-              if (exHit) pts.push(exHit);
-              else if (near.d < step * 1.45) pts.push([near.qx, near.qy]);
+          // 2) Self-intersection guard
+          let selfHit = false;
+          for (let j = 0; j + 3 < pts.length; j++) {
+            if (Math.hypot(nu - pts[j][0], nv - pts[j][1]) < step * 1.1) { selfHit = true; break; }
+          }
+          if (selfHit) break;
+
+          // 3) District / Canal / Forbidden boundary checks -> try snapping onto nearest road
+          const leavingDomain = (cls === "alley" && district(nu, nv) !== "old")
+            || (cls === "local" && district(nu, nv) === "park")
+            || (cls === "alley" && segDist(nu, nv, CANAL) < CANAL_W + 4)
+            || inForbidden(nu, nv);
+          if (leavingDomain) {
+            const rayHit = crossesExisting(u, v, nu + dx * step * 0.8, nv + dy * step * 0.8, parentId, skipNear, skipR);
+            if (rayHit) { pts.push(rayHit); totalL += Math.hypot(rayHit[0] - u, rayHit[1] - v); hitRoad = true; }
+            else {
+              const snap = nearestRoad(u, v, step * 1.8, parentId, startPt, step * 1.5);
+              if (snap.id >= 0 && snap.d < step * 1.75) { pts.push([snap.qx, snap.qy]); totalL += Math.hypot(snap.qx - u, snap.qy - v); hitRoad = true; }
             }
             break;
           }
 
+          // 4) Parallel separation check (ignores parent road near start, ignores perpendicular crossing roads!)
+          const dSep = dSepFor(nu, nv, cls);
+          if (k >= 1 && parallelTooClose(nu, nv, dx, dy, dSep, parentId, startPt, k < 3 ? step * 1.6 : 0)) {
+            // Before stopping, see if we can finish cleanly onto a crossing road right ahead
+            const ahead = crossesExisting(u, v, nu + dx * step * 1.6, nv + dy * step * 1.6, parentId, skipNear, skipR);
+            if (ahead) { pts.push(ahead); totalL += Math.hypot(ahead[0] - u, ahead[1] - v); hitRoad = true; }
+            break;
+          }
+
           pts.push([nu, nv]);
+          totalL += step;
           u = nu; v = nv;
         }
 
-        // Discard very short stubs
-        let totalL = 0;
-        for (let i = 1; i < pts.length; i++) totalL += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        if (totalL < (cls === "alley" ? 26 : 36)) return;
-
-        for (let i = 1; i < pts.length; i++) {
-          const id = addRawSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], width, cls);
-          if (id >= 0) own.add(id);
-        }
-      };
-
-      // Generate seeds along existing roads & in district rings, tracing both major & minor streamlines
-      const runTier = (cls, width, seedStep, maxSteps, allowDeadEnd) => {
-        const seeds = [];
-        const snapshot = rawSegs.length;
-        for (let i = 0; i < snapshot; i++) {
-          const s = rawSegs[i];
-          const len = Math.hypot(s.bx - s.ax, s.by - s.ay);
-          const n = Math.max(1, Math.floor(len / seedStep));
-          const nx = -(s.by - s.ay) / len, ny = (s.bx - s.ax) / len;
-          for (let k = 0; k < n; k++) {
-            const t = (k + 0.5) / n;
-            const mu = s.ax + (s.bx - s.ax) * t, mv = s.ay + (s.by - s.ay) * t;
-            const off = Math.max(14, dSepFor(mu, mv, cls) * 0.72);
-            if (off > 1000) continue;
-            seeds.push([mu + nx * off, mv + ny * off], [mu - nx * off, mv - ny * off]);
+        // If loop ended near another road, snap cleanly to finish the T-junction
+        if (!hitRoad && pts.length >= 2) {
+          const ahead = crossesExisting(u, v, u + dx * step * 1.8, v + dy * step * 1.8, parentId, startPt, step * 1.5);
+          if (ahead) { pts.push(ahead); totalL += Math.hypot(ahead[0] - u, ahead[1] - v); hitRoad = true; }
+          else {
+            const snap = nearestRoad(u, v, step * 1.5, parentId, startPt, step * 1.6);
+            if (snap.id >= 0 && snap.d < step * 1.45) { pts.push([snap.qx, snap.qy]); totalL += Math.hypot(snap.qx - u, snap.qy - v); hitRoad = true; }
           }
         }
-        // Extra interior grid seeds so every pocket fills organically
-        const gridStep = cls === "collector" ? 175 : cls === "alley" ? 46 : 86;
-        for (let u = -1340; u <= 1340; u += gridStep) for (let v = -1340; v <= 1340; v += gridStep) {
-          if (u * u + v * v > 1345 * 1345) continue;
-          const ju = u + (r() - 0.5) * gridStep * 0.55, jv = v + (r() - 0.5) * gridStep * 0.55;
-          if (cls === "alley" && district(ju, jv) !== "old") continue;
-          seeds.push([ju, jv]);
+
+        const minConnL = cls === "alley" ? 26 : 36;
+        const minDeadL = cls === "alley" ? 42 : 65;
+        if (hitRoad) {
+          if (totalL < minConnL) return false;
+        } else {
+          if (deadEndChance <= 0 || totalL < minDeadL || r() > deadEndChance) return false;
         }
-        // Deterministic Fisher-Yates shuffle for balanced, organic growth
-        for (let i = seeds.length - 1; i > 0; i--) {
+
+        for (let i = 1; i < pts.length; i++) addRawSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], width, cls);
+        return true;
+      };
+
+      // Grow a connected wave of streets seeded directly along existing roads
+      const growWave = (sourceFilter, cls, width, maxSteps, deadEndChance, onlyDistrict = null) => {
+        const snapshot = rawSegs.length;
+        const candidates = [];
+        for (let i = 0; i < snapshot; i++) {
+          const s = rawSegs[i];
+          if (!sourceFilter(s)) continue;
+          const mu = (s.ax + s.bx) * 0.5, mv = (s.ay + s.by) * 0.5;
+          if (onlyDistrict && district(mu, mv) !== onlyDistrict) continue;
+          const dSep = dSepFor(mu, mv, cls);
+          if (dSep > 1000) continue;
+          const n = Math.max(1, Math.round(s.len / Math.max(24, dSep * 0.8)));
+          for (let k = 0; k < n; k++) {
+            const t = (k + 0.5 + (r() - 0.5) * 0.35) / n;
+            const su = s.ax + (s.bx - s.ax) * t, sv = s.ay + (s.by - s.ay) * t;
+            candidates.push({ sid: i, su, sv, nx: -s.uy, ny: s.ux });
+          }
+        }
+        // Deterministic shuffle so growth spreads organically across every district
+        for (let i = candidates.length - 1; i > 0; i--) {
           const j = Math.floor(r() * (i + 1));
-          const tmp = seeds[i]; seeds[i] = seeds[j]; seeds[j] = tmp;
+          const tmp = candidates[i]; candidates[i] = candidates[j]; candidates[j] = tmp;
         }
-        for (const [su, sv] of seeds) {
-          const maj = r() < 0.5;
-          traceStreamline(su, sv, maj, 1, cls, width, maxSteps, allowDeadEnd);
-          traceStreamline(su, sv, maj, -1, cls, width, maxSteps, allowDeadEnd);
-          traceStreamline(su, sv, !maj, 1, cls, width, Math.round(maxSteps * 0.7), allowDeadEnd);
+        for (const c of candidates) {
+          for (const sgn of [1, -1]) {
+            const ndx = c.nx * sgn, ndy = c.ny * sgn;
+            const [tdx, tdy] = pickDir(c.su + ndx * 12, c.sv + ndy * 12, ndx, ndy);
+            // Keep initial departure reasonably perpendicular to the parent road
+            const dot = tdx * ndx + tdy * ndy;
+            const ix = dot > 0.45 ? tdx : ndx, iy = dot > 0.45 ? tdy : ndy;
+            traceFromRoad(c.su, c.sv, ix, iy, cls, width, maxSteps, c.sid, deadEndChance);
+          }
         }
       };
 
-      runTier("collector", 14, 150, 26, false);
-      runTier("local", 9, 78, 18, true);
-      runTier("alley", 5, 38, 10, true);
+      // Wave 1: Curving 14 m collectors connecting arterial-to-arterial across every superblock
+      growWave((s) => s.cls === "arterial" || s.cls === "collector", "collector", 14, 48, 0);
+      // Wave 2: Primary 9 m local streets spanning between arterials & collectors
+      growWave((s) => s.cls === "arterial" || s.cls === "collector", "local", 9, 38, 0);
+      // Wave 3: Perpendicular 9 m cross-streets seeded from Wave 2 locals (creates true 2D block networks!)
+      growWave((s) => s.cls === "local" || s.cls === "collector", "local", 9, 32, 0.06);
+      // Wave 4: Intimate 5 m Old Quarter alleys & occasional quiet dead-end mews
+      growWave((s) => s.cls === "local" || s.cls === "collector", "alley", 5, 16, 0.25, "old");
 
-      // --- Pass C: Exact Planarization (split crossings + weld nearby nodes) ---
+      // --- Pass C: Exact Planarization (split crossings + weld nodes) ---
       const splits = Array.from({ length: rawSegs.length }, () => [0, 1]);
       const pGrid = new Map();
       const PCELL = 45;
@@ -614,7 +618,7 @@
         for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) {
           const i = arr[a] < arr[b] ? arr[a] : arr[b];
           const j = arr[a] < arr[b] ? arr[b] : arr[a];
-          const pairK = i * 65536 + j;
+          const pairK = i * 131072 + j;
           if (tested.has(pairK)) continue;
           tested.add(pairK);
           const s1 = rawSegs[i], s2 = rawSegs[j];
@@ -626,25 +630,23 @@
             const t = (qpx * r2y - qpy * r2x) / den;
             const u = (qpx * r1y - qpy * r1x) / den;
             if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
-              if (t > 0.01 && t < 0.99) splits[i].push(t);
-              if (u > 0.01 && u < 0.99) splits[j].push(u);
+              if (t > 0.008 && t < 0.992) splits[i].push(t);
+              if (u > 0.008 && u < 0.992) splits[j].push(u);
             }
           }
-          // Snap endpoints that fall within 7 m of another segment's interior
           for (const [px, py] of [[s1.ax, s1.ay], [s1.bx, s1.by]]) {
             const res = distToSeg(px, py, s2);
-            if (res.d < 7 && res.k > 0.03 && res.k < 0.97) splits[j].push(res.k);
+            if (res.d < 7.5 && res.k > 0.02 && res.k < 0.98) splits[j].push(res.k);
           }
           for (const [px, py] of [[s2.ax, s2.ay], [s2.bx, s2.by]]) {
             const res = distToSeg(px, py, s1);
-            if (res.d < 7 && res.k > 0.03 && res.k < 0.97) splits[i].push(res.k);
+            if (res.d < 7.5 && res.k > 0.02 && res.k < 0.98) splits[i].push(res.k);
           }
         }
       }
 
-      // Weld nodes within WELD_R into clean intersection vertices
       const WELD_R = 8.5, WCELL = 12;
-      const nodes = [], nodeGrid = new Map();
+      const nodes0 = [], nodeGrid = new Map();
       const getNode = (u, v) => {
         const cx = Math.floor(u / WCELL), cy = Math.floor(v / WCELL);
         let best = -1, bestD = WELD_R;
@@ -652,13 +654,13 @@
           const arr = nodeGrid.get(pk(i, j));
           if (!arr) continue;
           for (const id of arr) {
-            const d = Math.hypot(nodes[id][0] - u, nodes[id][1] - v);
+            const d = Math.hypot(nodes0[id][0] - u, nodes0[id][1] - v);
             if (d < bestD) { bestD = d; best = id; }
           }
         }
         if (best >= 0) return best;
-        const id = nodes.length;
-        nodes.push([u, v]);
+        const id = nodes0.length;
+        nodes0.push([u, v]);
         const k = pk(cx, cy);
         let arr = nodeGrid.get(k);
         if (!arr) nodeGrid.set(k, (arr = []));
@@ -677,14 +679,150 @@
           const na = getNode(au, av), nb = getNode(bu, bv);
           if (na === nb) continue;
           const lo = na < nb ? na : nb, hi = na < nb ? nb : na;
-          const ek = lo * 65536 + hi;
+          const ek = lo * 131072 + hi;
           const prev = edgeMap.get(ek);
           if (!prev || ROAD_CLS_RANK[s.cls] > ROAD_CLS_RANK[prev[3]] || s.w > prev[2]) {
             edgeMap.set(ek, [lo, hi, s.w, s.cls]);
           }
         }
       }
-      const edges = [...edgeMap.values()];
+      let edges0 = [...edgeMap.values()];
+
+      // --- Pass D: Post-Planarization Cleanup (snap near-misses, keep main component, prune stubs < 60 m) ---
+      const buildAdj = (nCount, eList) => {
+        const adj = Array.from({ length: nCount }, () => []);
+        eList.forEach(([a, b], ei) => { adj[a].push([b, ei]); adj[b].push([a, ei]); });
+        return adj;
+      };
+      // 1) Snap degree-1 nodes within 26 m of another existing node to form clean T-junctions
+      {
+        const adj = buildAdj(nodes0.length, edges0);
+        const snapGrid = new Map(), SCELL = 28;
+        nodes0.forEach(([u, v], id) => {
+          const k = pk(Math.floor(u / SCELL), Math.floor(v / SCELL));
+          let arr = snapGrid.get(k);
+          if (!arr) snapGrid.set(k, (arr = []));
+          arr.push(id);
+        });
+        for (let u = 0; u < nodes0.length; u++) {
+          if (adj[u].length !== 1) continue;
+          const [nb, ei] = adj[u][0];
+          const [pu, pv] = nodes0[u];
+          const cx = Math.floor(pu / SCELL), cy = Math.floor(pv / SCELL);
+          let best = -1, bestD = 26;
+          for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
+            const arr = snapGrid.get(pk(i, j));
+            if (!arr) continue;
+            for (const v of arr) {
+              if (v === u || v === nb) continue;
+              const d = Math.hypot(nodes0[v][0] - pu, nodes0[v][1] - pv);
+              if (d < bestD && segDist((pu + nodes0[v][0]) * 0.5, (pv + nodes0[v][1]) * 0.5, CANAL) > CANAL_W + 2) {
+                bestD = d; best = v;
+              }
+            }
+          }
+          if (best >= 0) {
+            const lo = u < best ? u : best, hi = u < best ? best : u;
+            const ek = lo * 131072 + hi;
+            if (!edgeMap.has(ek)) {
+              const eNew = [lo, hi, edges0[ei][2], edges0[ei][3]];
+              edgeMap.set(ek, eNew);
+              edges0.push(eNew);
+              adj[u].push([best, edges0.length - 1]);
+              adj[best].push([u, edges0.length - 1]);
+            }
+          }
+        }
+      }
+
+      // 2) Keep only the main connected component + prune stubs < 60 m (and cap dead ends < 8.5%)
+      const keepE = new Uint8Array(edges0.length).fill(1);
+      {
+        const adj = buildAdj(nodes0.length, edges0);
+        // BFS from node 0 (Plaza Roundabout) to drop any floating disconnected fragments
+        const seen = new Uint8Array(nodes0.length);
+        const q = [0]; seen[0] = 1;
+        for (let qi = 0; qi < q.length; qi++) {
+          for (const [nb] of adj[q[qi]]) if (!seen[nb]) { seen[nb] = 1; q.push(nb); }
+        }
+        edges0.forEach(([a, b], i) => { if (!seen[a] || !seen[b]) keepE[i] = 0; });
+
+        // Iteratively prune dangling degree-1 chains shorter than 60 m (38 m for Old Quarter alleys)
+        const deg = new Int32Array(nodes0.length);
+        edges0.forEach(([a, b], i) => { if (keepE[i]) { deg[a]++; deg[b]++; } });
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (let u = 0; u < nodes0.length; u++) {
+            if (deg[u] !== 1) continue;
+            // Trace chain back from dead end u to first junction (deg >= 3)
+            const chainE = [];
+            let cur = u, prev = -1, len = 0, cls = "local";
+            while (cur >= 0) {
+              let nextE = -1, nextN = -1;
+              for (const [nb, ei] of adj[cur]) if (keepE[ei] && nb !== prev) { nextE = ei; nextN = nb; break; }
+              if (nextE < 0) break;
+              chainE.push(nextE);
+              cls = edges0[nextE][3];
+              len += Math.hypot(nodes0[nextN][0] - nodes0[cur][0], nodes0[nextN][1] - nodes0[cur][1]);
+              prev = cur; cur = nextN;
+              if (deg[cur] >= 3) break;
+            }
+            const minKeep = cls === "alley" ? 40 : 62;
+            const mustDrop = cls === "arterial" || cls === "collector" || len < minKeep;
+            if (mustDrop && chainE.length) {
+              for (const ei of chainE) if (keepE[ei]) {
+                keepE[ei] = 0;
+                deg[edges0[ei][0]]--;
+                deg[edges0[ei][1]]--;
+              }
+              changed = true;
+            }
+          }
+        }
+
+        // Safety cap: if degree-1 nodes still exceed 8.5%, prune shortest dead-end chains first
+        const deadChains = [];
+        for (let u = 0; u < nodes0.length; u++) {
+          if (deg[u] !== 1) continue;
+          const chainE = [];
+          let cur = u, prev = -1, len = 0;
+          while (cur >= 0) {
+            let nextE = -1, nextN = -1;
+            for (const [nb, ei] of adj[cur]) if (keepE[ei] && nb !== prev) { nextE = ei; nextN = nb; break; }
+            if (nextE < 0) break;
+            chainE.push(nextE);
+            len += Math.hypot(nodes0[nextN][0] - nodes0[cur][0], nodes0[nextN][1] - nodes0[cur][1]);
+            prev = cur; cur = nextN;
+            if (deg[cur] >= 3) break;
+          }
+          deadChains.push({ len, chainE });
+        }
+        let activeNodes = 0;
+        for (let i = 0; i < nodes0.length; i++) if (deg[i] > 0) activeNodes++;
+        const maxDead = Math.floor(activeNodes * 0.08);
+        if (deadChains.length > maxDead) {
+          deadChains.sort((a, b) => a.len - b.len);
+          for (let i = 0; i < deadChains.length - maxDead; i++) {
+            for (const ei of deadChains[i].chainE) if (keepE[ei]) {
+              keepE[ei] = 0;
+              deg[edges0[ei][0]]--;
+              deg[edges0[ei][1]]--;
+            }
+          }
+        }
+      }
+
+      // 3) Compact node table so there are zero degree-0 orphan nodes
+      const remap = new Int32Array(nodes0.length).fill(-1);
+      const nodes = [], edges = [];
+      for (let i = 0; i < edges0.length; i++) {
+        if (!keepE[i]) continue;
+        const [a, b, w, cls] = edges0[i];
+        if (remap[a] < 0) { remap[a] = nodes.length; nodes.push(nodes0[a]); }
+        if (remap[b] < 0) { remap[b] = nodes.length; nodes.push(nodes0[b]); }
+        edges.push([remap[a], remap[b], w, cls]);
+      }
       return { nodes, edges };
     })();
 
@@ -721,12 +859,10 @@
     C.onRoad = onRoad;
 
     // ---------- Road-Smoothed Elevations & Graded Terrain H(u, v) ----------
-    // Smooth node elevations along arterials/collectors so longitudinal grades
-    // are gentle, then grade H(u, v) laterally across road widths for 0% off-camber tilt.
     const nodeY = C.roads.nodes.map(([u, v]) => Hbase(u, v));
     {
       const adj = Array.from({ length: C.roads.nodes.length }, () => []);
-      for (const [a, b, w, cls] of C.roads.edges) {
+      for (const [a, b, , cls] of C.roads.edges) {
         const wt = cls === "arterial" ? 4 : cls === "collector" ? 2 : 0.6;
         adj[a].push([b, wt]); adj[b].push([a, wt]);
       }
@@ -735,7 +871,6 @@
         for (let i = 0; i < nodeY.length; i++) {
           const [u, v] = C.roads.nodes[i];
           const r = Math.hypot(u, v);
-          // Pin flat zones (Downtown, Plaza, Sky Well, Rim)
           if (r < 540 || r > 1340 || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 65) continue;
           let ws = 1.5, hs = nodeY[i] * 1.5;
           for (const [nb, wt] of adj[i]) { ws += wt; hs += nodeY[nb] * wt; }
@@ -796,6 +931,7 @@
       return inside;
     };
     // Offset CCW polygon edges inward by per-edge distances `dists`
+    // Properly handles curved/nearly-collinear vertices along curved arterials!
     const insetPoly = (pts, dists) => {
       const n = pts.length;
       if (n < 3) return null;
@@ -806,7 +942,7 @@
         if (l < 0.2) return null;
         const ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
         const d = dists[i];
-        lines.push({ px: a[0] + nx * d, py: a[1] + ny * d, ux, uy, d });
+        lines.push({ px: a[0] + nx * d, py: a[1] + ny * d, ux, uy, nx, ny, d });
       }
       const out = [];
       for (let i = 0; i < n; i++) {
@@ -814,27 +950,24 @@
         const den = L1.ux * L2.uy - L1.uy * L2.ux;
         let x, y;
         if (Math.abs(den) < 0.08) {
-          x = (L1.px + L2.px) * 0.5; y = (L1.py + L2.py) * 0.5;
+          // Nearly collinear vertex along a curve: offset pts[i] along averaged inward normal
+          const ax = L1.nx + L2.nx, ay = L1.ny + L2.ny, al = Math.hypot(ax, ay) || 1;
+          const dm = (L1.d + L2.d) * 0.5;
+          x = pts[i][0] + (ax / al) * dm;
+          y = pts[i][1] + (ay / al) * dm;
         } else {
           const t = ((L2.px - L1.px) * L2.uy - (L2.py - L1.py) * L2.ux) / den;
           x = L1.px + L1.ux * t; y = L1.py + L1.uy * t;
         }
-        // Clamp extreme sharp-corner miters
-        const maxM = Math.max(L1.d, L2.d) * 2.4;
+        const maxM = Math.max(L1.d, L2.d) * 2.2;
         const mvx = x - pts[i][0], mvy = y - pts[i][1], ml = Math.hypot(mvx, mvy);
         if (ml > maxM) { x = pts[i][0] + (mvx / ml) * maxM; y = pts[i][1] + (mvy / ml) * maxM; }
         out.push([x, y]);
       }
       const origA = polyArea(pts), newA = polyArea(out);
-      if (newA < 85 || newA >= origA * 0.98) return null;
-      // Verify vertices didn't invert across the polygon
+      if (newA < 80 || newA >= origA * 0.99) return null;
       const c = polyCenter(out);
       if (!pointInPoly(c, pts)) return null;
-      for (let i = 0; i < out.length; i++) {
-        const a = out[i], b = out[(i + 1) % out.length];
-        const oa = pts[i], ob = pts[(i + 1) % pts.length];
-        if ((b[0] - a[0]) * (ob[0] - oa[0]) + (b[1] - a[1]) * (ob[1] - oa[1]) < -0.5) return null;
-      }
       return out;
     };
     const clipHalfPlane = (poly, pu, pv, nx, ny) => {
@@ -873,13 +1006,12 @@
       return best;
     };
 
-    const faces = []; // { outer, walk, inner, dd, park, area, center, obb }
+    const faces = [];
     const blocks = [], lots = [], polyLots = [];
     C.solid = [];
     {
       const r = rng(908);
       const N = C.roads.nodes.length, E = C.roads.edges.length;
-      // Strip degree-1 dead-end twigs iteratively for clean cycle extraction
       const deg = new Int32Array(N);
       const alive = new Uint8Array(E).fill(1);
       const inc = Array.from({ length: N }, () => []);
@@ -896,7 +1028,6 @@
         }
       }
 
-      // Build sorted outgoing half-edges at each node
       const outHE = Array.from({ length: N }, () => []);
       for (let ei = 0; ei < E; ei++) if (alive[ei]) {
         const [a, b] = C.roads.edges[ei];
@@ -914,63 +1045,80 @@
       for (let start = 0; start < E * 2; start++) {
         const ei0 = start >> 1;
         if (!alive[ei0] || visited[start]) continue;
-        const pts = [], widths = [], classes = [];
+        const rawPts = [], rawW = [], rawCls = [];
         let cur = start, steps = 0, closed = false;
-        while (steps++ < 900) { // (Claude 12-05: was 56; curved blocks have hundreds of edges)
+        while (steps++ < 900) {
           if (visited[cur]) { closed = cur === start; break; }
           visited[cur] = 1;
           const ei = cur >> 1, dir = cur & 1;
           const [a, b, w, cls] = C.roads.edges[ei];
           const u = dir ? b : a, v = dir ? a : b;
-          pts.push(C.roads.nodes[u]);
-          widths.push(w);
-          classes.push(cls);
+          rawPts.push(C.roads.nodes[u]);
+          rawW.push(w);
+          rawCls.push(cls);
           const twin = cur ^ 1;
           const list = outHE[v], idx = heIndex.get(twin);
           if (idx == null || !list.length) break;
           cur = list[(idx - 1 + list.length) % list.length].he;
         }
-        if (!closed || pts.length < 3) continue;
+        if (!closed || rawPts.length < 3) continue;
+
+        // Clean micro-edges (< 2.5 m) so miters stay crisp
+        const pts = [], widths = [], classes = [];
+        for (let i = 0; i < rawPts.length; i++) {
+          const prev = pts.length ? pts[pts.length - 1] : null;
+          if (!prev || Math.hypot(rawPts[i][0] - prev[0], rawPts[i][1] - prev[1]) >= 2.5) {
+            pts.push(rawPts[i]); widths.push(rawW[i]); classes.push(rawCls[i]);
+          }
+        }
+        if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 2.5) {
+          pts.pop(); widths.pop(); classes.pop();
+        }
+        if (pts.length < 3) continue;
+
         const area = polyArea(pts);
-        if (area < 320 || area > 600000) continue; // (Claude: was 95000)
+        if (area < 280 || area > 600000) continue;
         const center = polyCenter(pts);
         const rc = Math.hypot(center[0], center[1]);
-        if (rc < PLAZA + 8 || rc > 1365) continue;
-        if (Math.hypot(center[0] - WELL.c[0], center[1] - WELL.c[1]) < WELL.ro + 40) continue;
-        if (Math.hypot(center[0] - BOWL.c[0], center[1] - BOWL.c[1]) < 180) continue;
-        if (Math.hypot(center[0] - HILL.c[0], center[1] - HILL.c[1]) < 78) continue;
-        if (Math.hypot(center[0] - MUSEUM.c[0], center[1] - MUSEUM.c[1]) < 92) continue;
-        if (Math.hypot(center[0] - GTOWER.c[0], center[1] - GTOWER.c[1]) < 42) continue;
-        if (PADS.some((p) => Math.hypot(center[0] - p[0], center[1] - p[1]) < 68)) continue;
-        if (segDist(center[0], center[1], CANAL) < CANAL_W + 10) continue;
-        // Skip Arrival Forecourt & Gate Square island
-        if (Math.hypot(center[0] - 915, center[1]) < 38) continue;
-        if (Math.hypot(center[0] - 485, center[1] - 875) < 35) continue;
+        if (rc < PLAZA + 6 || rc > 1368) continue;
+        if (Math.hypot(center[0] - WELL.c[0], center[1] - WELL.c[1]) < WELL.ro + 38) continue;
+        if (Math.hypot(center[0] - BOWL.c[0], center[1] - BOWL.c[1]) < 178) continue;
+        if (Math.hypot(center[0] - HILL.c[0], center[1] - HILL.c[1]) < 74) continue;
+        if (Math.hypot(center[0] - MUSEUM.c[0], center[1] - MUSEUM.c[1]) < 88) continue;
+        if (Math.hypot(center[0] - GTOWER.c[0], center[1] - GTOWER.c[1]) < 38) continue;
+        if (PADS.some((p) => Math.hypot(center[0] - p[0], center[1] - p[1]) < 64)) continue;
+        if (segDist(center[0], center[1], CANAL) < CANAL_W + 9) continue;
+        if (Math.hypot(center[0] - 915, center[1]) < 36) continue;
+        if (Math.hypot(center[0] - 485, center[1] - 875) < 34) continue;
 
         const dn = district(center[0], center[1]);
         const dd = DIST_BY_ID[dn] || DOWN;
         const walkD = widths.map((w) => w * 0.5 + 0.3);
-        const buildD = widths.map((w, i) => w * 0.5 + (classes[i] === "alley" ? 1.4 : classes[i] === "local" ? 2.6 : 3.4));
+        const buildD = widths.map((w, i) => w * 0.5 + (classes[i] === "alley" ? 1.4 : classes[i] === "local" ? 2.5 : 3.3));
         const walkPoly = insetPoly(pts, walkD);
         const innerPoly = insetPoly(pts, buildD);
         if (!walkPoly) continue;
-        const isPark = dn === "park" || !innerPoly || polyArea(innerPoly) < 280 || r() < dd.park;
+        const isPark = dn === "park" || !innerPoly || polyArea(innerPoly) < 240 || r() < dd.park;
         const obb = minOBB(innerPoly || walkPoly);
         const face = { outer: pts, walk: walkPoly, inner: innerPoly, dd, park: isPark, area, center, obb };
         faces.push(face);
         blocks.push({ dd, u: center[0], v: center[1], a: obb.ang, hx: obb.w * 0.5, hy: obb.h * 0.5, park: isPark, poly: walkPoly });
         if (isPark || !innerPoly) continue;
 
-        // Recursive OBB lot splitting
         const splitLot = (poly, depth) => {
           const a2 = polyArea(poly);
-          if (a2 < 95) return;
+          if (a2 < 90) return;
           const ob = minOBB(poly);
           if (depth >= 10 || a2 <= dd.lotArea * (0.75 + r() * 0.55) || Math.min(ob.w, ob.h) < dd.minW) {
             const lc = polyCenter(poly);
-            if (onRoad(lc[0], lc[1], 3.0) || segDist(lc[0], lc[1], CANAL) < CANAL_W + 6) return;
-            // Small chance of an empty courtyard / pocket garden inside large blocks
-            if (depth >= 2 && r() < 0.06) return;
+            if (onRoad(lc[0], lc[1], 2.5) || segDist(lc[0], lc[1], CANAL) < CANAL_W + 5) return;
+            if (Math.hypot(lc[0] - WELL.c[0], lc[1] - WELL.c[1]) < WELL.ro + 34) return;
+            if (Math.hypot(lc[0] - BOWL.c[0], lc[1] - BOWL.c[1]) < 172) return;
+            if (Math.hypot(lc[0] - HILL.c[0], lc[1] - HILL.c[1]) < 68) return;
+            if (Math.hypot(lc[0] - MUSEUM.c[0], lc[1] - MUSEUM.c[1]) < 84) return;
+            if (Math.hypot(lc[0] - GTOWER.c[0], lc[1] - GTOWER.c[1]) < 36) return;
+            if (PADS.some((p) => Math.hypot(lc[0] - p[0], lc[1] - p[1]) < 62)) return;
+            if (depth >= 2 && r() < 0.05) return; // occasional empty courtyard / garden
             let h;
             if (dd.id === "down") {
               const d = Math.hypot(lc[0], lc[1]);
@@ -984,7 +1132,7 @@
             const [f1, f2] = [e1(ob.ang), e2(ob.ang)];
             const lhx = Math.max(4, ob.w * 0.5 - 0.8), lhy = Math.max(4, ob.h * 0.5 - 0.8);
             const rectC = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [ob.cu + f1[0] * lhx * sx + f2[0] * lhy * sy, ob.cv + f1[1] * lhx * sx + f2[1] * lhy * sy]);
-            const rectFits = fillRatio > 0.78 && rectC.every((pt) => pointInPoly(pt, poly) && !onRoad(pt[0], pt[1], 1.2));
+            const rectFits = fillRatio > 0.78 && rectC.every((pt) => pointInPoly(pt, poly) && !onRoad(pt[0], pt[1], 1.0));
 
             if (rectFits) {
               const b = Math.min(...rectC.map(([pu, pv]) => H(pu, pv))) - 1.5;
@@ -993,10 +1141,9 @@
               lots.push(lot);
               C.solid.push({ c: rectC, b, t });
             } else {
-              // True irregular footprint (Flatiron triangles, curved Parisian wedges, trapezoids!)
-              const foot = insetPoly(poly, poly.map(() => 0.9)) || poly;
-              if (polyArea(foot) < 75) return;
-              if (foot.some((pt) => onRoad(pt[0], pt[1], 0.8))) return;
+              const foot = insetPoly(poly, poly.map(() => 0.85)) || poly;
+              if (polyArea(foot) < 70) return;
+              if (foot.some((pt) => onRoad(pt[0], pt[1], 0.7))) return;
               const b = Math.min(...foot.map(([pu, pv]) => H(pu, pv))) - 1.5;
               const gy = H(lc[0], lc[1]);
               const t = gy + h;
@@ -1026,6 +1173,21 @@
     C.onBlocks = (u, v) => faces.some((f) => Math.hypot(u - f.center[0], v - f.center[1]) < Math.max(f.obb.w, f.obb.h) * 0.65 && pointInPoly([u, v], f.walk));
     C.layout = { rD, rO, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL, HEARTS };
     C.carSpawn = [1148, -9];
+
+    // Console diagnostics: node degrees, faces, lots, polyLots & build time
+    {
+      const nDeg = new Int32Array(C.roads.nodes.length);
+      for (const [a, b] of C.roads.edges) { nDeg[a]++; nDeg[b]++; }
+      const dh = [0, 0, 0, 0, 0];
+      for (let i = 0; i < nDeg.length; i++) dh[Math.min(4, nDeg[i])]++;
+      const deadPct = (100 * dh[1] / Math.max(1, nDeg.length)).toFixed(1);
+      console.info(
+        `[SkyCity] nodes=${C.roads.nodes.length} edges=${C.roads.edges.length} ` +
+        `deg(0:${dh[0]}, 1:${dh[1]} [${deadPct}%], 2:${dh[2]}, 3:${dh[3]}, 4+:${dh[4]}) | ` +
+        `faces=${faces.length} lots=${lots.length} polyLots=${polyLots.length} | ` +
+        `gen=${(performance.now() - tBuild0).toFixed(0)}ms`
+      );
+    }
 // ---------- Buildings (Instanced Towers/Houses + True Extruded Irregular Lots) ----------
     const boxes = []; // { u, v, a, sx, sz, y0, y1, tone, style, top, gy, roof }
     const styleOf = (id, tall) => (id === "down" ? (tall ? 4 : 0) : id === "old" ? 2 : id === "works" || id === "harb" ? 3 : id === "terr" ? 5 : 1);

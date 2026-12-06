@@ -26,10 +26,19 @@ const list = await (await fetch("props/index.json")).json();
 const W = 600, H = 460;
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.setSize(W, H);
+// ?night=1 shows the props at night (are the lights any good?). A 1.8 m person
+// stands beside each prop for scale.
+const NIGHT = q.get("night") === "1";
+function person() {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0xd04a3a, roughness: 0.8 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 1.45, 10), m); body.position.y = 0.72; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), m); head.position.y = 1.65; g.add(head);
+  return g;
+}
 function stage() {
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb8c6d4);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x667755, 1.4));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(20, 30, 15); scene.add(sun);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(NIGHT ? 0x0d1424 : 0xb8c6d4);
+  scene.add(new THREE.HemisphereLight(NIGHT ? 0x3a4a70 : 0xffffff, 0x202830, NIGHT ? 0.35 : 1.4));
+  const sun = new THREE.DirectionalLight(NIGHT ? 0x8090c0 : 0xffffff, NIGHT ? 0.25 : 2.2); sun.position.set(20, 30, 15); scene.add(sun);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x8a8d88 }));
   ground.rotation.x = -Math.PI / 2; scene.add(ground);
   return scene;
@@ -60,6 +69,10 @@ for (const p of list) {
   try {
     const g = await load(p); scene.add(g);
     const { size } = frame(cam, g, W / H);
+    const bb = new THREE.Box3().setFromObject(g), man = person();
+    man.position.set(bb.max.x + 0.8, 0, bb.max.z * 0.5 + bb.min.z * 0.5 + 0.5); scene.add(man);
+    if (NIGHT) g.traverse(o => { if (o.isMesh && o.material.emissive && o.material.emissiveIntensity > 0.5 && o.material.emissive.getHex()) {
+      const L = new THREE.PointLight(o.material.emissive, 6, 12); o.getWorldPosition(L.position); scene.add(L); } });
     let meshes = 0; g.traverse(o => { if (o.isMesh) meshes++; });
     r.render(scene, cam); img.src = r.domElement.toDataURL("image/jpeg", 0.85);
     cap.innerHTML += `<br><small>${size.toArray().map(v => v.toFixed(1)).join(" × ")} m · ${meshes} meshes</small>`;

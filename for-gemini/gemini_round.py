@@ -30,16 +30,52 @@ CONTINUE = ("You were cut off at the output limit. Do not resend anything that a
             "Finish with the summary and the END OF ROUND line.")
 
 
+PARTIAL = None  # file the streamed reply is written to as it arrives
+
+
+def stream(r):
+    """Read a streamGenerateContent?alt=sse response; return it shaped like a generateContent reply.
+    The text is saved to PARTIAL as it arrives, so a dropped connection keeps what came."""
+    text, fin, usage, f = [], "?", {}, open(PARTIAL, "w", encoding="utf-8") if PARTIAL else None
+    try:
+        for raw in r:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            chunk = json.loads(line[5:])
+            usage = chunk.get("usageMetadata", usage)
+            cand = (chunk.get("candidates") or [{}])[0]
+            fin = cand.get("finishReason", fin)
+            for p in cand.get("content", {}).get("parts", []):
+                if p.get("text") and not p.get("thought"):
+                    text.append(p["text"])
+                    if f:
+                        f.write(p["text"]); f.flush()
+    except (TimeoutError, OSError) as e:  # dropped mid-reply: keep what came, let main() ask to continue
+        print(f"  stream dropped ({e}); keeping {sum(map(len, text)):,} chars")
+        fin = "DROPPED"
+    finally:
+        if f:
+            f.close()
+    full = "".join(text)
+    return {"candidates": [{"content": {"role": "model", "parts": [{"text": full}]}, "finishReason": fin}],
+            "usageMetadata": usage}
+
+
 def call(model, key, contents, max_out, thinking):
     body = {"contents": contents, "generationConfig": {"maxOutputTokens": max_out}}
     if thinking:
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
-    req = urllib.request.Request(API.format(model=model), data=json.dumps(body).encode(),
+    url = API.format(model=model).replace(":generateContent", ":streamGenerateContent") + "?alt=sse"
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "x-goog-api-key": key})
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req, timeout=1800) as r:
-                return json.load(r)
+            # timeout = longest silence allowed between chunks (thinking can be quiet for a long time)
+            with urllib.request.urlopen(req, timeout=1500) as r:
+                return stream(r)
+        except TimeoutError:
+            sys.exit("no response at all within 25 min (timed out before any data)")
         except urllib.error.HTTPError as e:
             msg = e.read().decode(errors="replace")[:800]
             if e.code == 400 and thinking and "thinking" in msg.lower():
@@ -96,7 +132,7 @@ def main():
                  "and open a new terminal.")
 
     if a.test:
-        resp = call(a.model, key, [{"role": "user", "parts": [{"text": "Reply with just: OK"}]}], 64, None)
+        resp = call(a.model, key, [{"role": "user", "parts": [{"text": "Reply with just: OK"}]}], 1024, None)
         text, fin, _ = reply_text(resp)
         print(f"model {a.model}: {text.strip()!r} (finish {fin}); usage {resp.get('usageMetadata', {})}")
         return
@@ -116,6 +152,8 @@ def main():
     for n in range(1, a.turns + 1):
         t0 = time.time()
         print(f"turn {n}: waiting for {a.model} ...", flush=True)
+        global PARTIAL
+        PARTIAL = out / f"turn{n}.partial.md"
         resp = call(a.model, key, contents, a.max_out, a.thinking or None)
         text, fin, content = reply_text(resp)
         u = resp.get("usageMetadata", {})

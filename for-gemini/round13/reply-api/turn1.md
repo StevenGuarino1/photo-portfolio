@@ -1,0 +1,1188 @@
+FILE: 33w-skywell.js (NEW)
+```js
+// Round 13: The Sky Well District — organic canyon mouth, terraced rim promenades,
+// cafés & balconies, 3 walkable bridges (incl. glass skybridge), cantilevered viewing
+// platform, multi-tier shaft homes/hanging gardens/stairs/cable lifts/waterfall+mist/birds/
+// walkers, and the landmark Well Tower with a walkable high-altitude Viewing Apartment.
+function buildSkyWell(ctx) {
+  const {
+    C, add, farLayer, kU, cityU, toXZ, D, P, H, e1, e2, rotFor,
+    WELL, wellR, wellRo, wellMargin, wellPtUV, wellGLSL,
+    coneY, coneGLSL, hullClip, seeThrough, put, ring, rect,
+    stoneM, metalM, whiteM, greenM, glowM, CANAL, landmarks,
+  } = ctx;
+
+  const DEG = Math.PI / 180;
+  const [wx, wz] = toXZ(...WELL.c);
+  const SHAFT_OFF = -20; // sheer vertical shaft wall at wellR(a) - 20
+  const BOT = -460;
+  const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  const wellPtXZ = (a, off = 0) => toXZ(...wellPtUV(a, off));
+  const shaftR = (a) => wellR(a) + SHAFT_OFF;
+
+  // Tangent & inward-normal of the organic curve at angle a (in city u,v space)
+  const wellFrame = (a) => {
+    const eps = 0.002;
+    const p0 = wellPtUV(a - eps, 0), p1 = wellPtUV(a + eps, 0);
+    const tx = p1[0] - p0[0], ty = p1[1] - p0[1], tl = Math.hypot(tx, ty) || 1;
+    const tu = tx / tl, tv = ty / tl; // CCW tangent
+    const inU = -tv, inV = tu;        // inward normal (toward WELL.c)
+    return { tu, tv, inU, inV };
+  };
+
+  // Safe BufferGeometry merger (normalizes indexed/non-indexed & matching attributes)
+  const safeMerge = (geos) => {
+    if (!geos.length) return null;
+    const list = [];
+    let hasUV = true, hasCol = true;
+    for (const g0 of geos) {
+      const g = g0.index ? g0.toNonIndexed() : g0.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) hasUV = false;
+      if (!g.attributes.color) hasCol = false;
+      list.push(g);
+    }
+    for (const g of list) {
+      for (const k of Object.keys(g.attributes)) {
+        if (k === "position" || k === "normal") continue;
+        if (k === "uv" && hasUV) continue;
+        if (k === "color" && hasCol) continue;
+        g.deleteAttribute(k);
+      }
+    }
+    return mergeGeometries(list);
+  };
+
+  // Helper to build quad ribbons/surfaces in city-local (x, y, z)
+  const stripMeshGeo = (rows, flip = false) => {
+    const pos = [], uv = [], idx = [];
+    const k = rows[0].length;
+    rows.forEach((row, i) => {
+      for (const p of row) { pos.push(p[0], p[1], p[2]); uv.push(p[3] ?? 0, p[4] ?? 0); }
+      if (i) for (let j = 0; j + 1 < k; j++) {
+        const p0 = (i - 1) * k + j, p1 = i * k + j;
+        if (flip) idx.push(p0, p0 + 1, p1, p0 + 1, p1 + 1, p1);
+        else idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+
+  // Helper to add a 3D oriented box between two city (u,v,y) points into a geometry array
+  const segBox = (out, u0, v0, y0, u1, v1, y1, w, h) => {
+    const [xa, za] = toXZ(u0, v0), [xb, zb] = toXZ(u1, v1);
+    const len = Math.hypot(xb - xa, y1 - y0, zb - za);
+    if (len < 0.05) return;
+    const o = new THREE.Object3D();
+    o.position.set((xa + xb) * 0.5, (y0 + y1) * 0.5, (za + zb) * 0.5);
+    o.lookAt(xb, y1, zb);
+    o.updateMatrix();
+    out.push(new THREE.BoxGeometry(w, h, len + 0.06).applyMatrix4(o.matrix));
+  };
+
+  // Materials (shared, farLayer + kU)
+  const pavM = farLayer(new THREE.MeshStandardMaterial({ color: 0xc8bfb0, roughness: 0.86, metalness: 0.04 }), "wellPav", kU);
+  const deckWoodM = farLayer(new THREE.MeshStandardMaterial({ color: 0x9b7754, roughness: 0.78, metalness: 0.05 }), "wellWood", kU);
+  const darkSteelM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c323a, roughness: 0.36, metalness: 0.82 }), "wellSteel", kU);
+  const bronzeM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8f7450, roughness: 0.32, metalness: 0.78 }), "wellBronze", kU);
+  const railGlassM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe2f2, opacity: 0.22, side: THREE.DoubleSide }), "wellRailGlass", kU));
+  const walkGlassM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xcce9f7, opacity: 0.28, side: THREE.DoubleSide }), "wellWalkGlass", kU));
+  const aptGlassM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xd0ebf8, opacity: 0.11, side: THREE.DoubleSide }), "wellAptGlass", kU));
+  const warmGlowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe0ad }), "wellWarmGlow", kU);
+  const trimGlowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffd28c, side: THREE.DoubleSide }), "wellTrimGlow", kU);
+  const canopyGlowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff0cc }), "wellCanopyGlow", kU);
+
+  // LOD groups for close/mid detail (toggled smoothly in update())
+  const detailGroup = new THREE.Group();
+  const interiorGroup = new THREE.Group();
+  const addTo = (grp, mesh, order) => {
+    mesh.frustumCulled = false;
+    mesh.userData.order = order;
+    grp.add(mesh);
+    return mesh;
+  };
+  add(detailGroup, 0);
+  add(interiorGroup, 0);
+
+  // Key landmark angles around WELL.c
+  const [cLastU, cLastV] = CANAL[CANAL.length - 1];
+  const canalA = Math.atan2(cLastV - WELL.c[1], cLastU - WELL.c[0]); // ~ -41.7 deg
+  const TOWER_A = 126 * DEG;
+  const PIER_A = 98 * DEG;
+  const STAIRS = [4, 52, 112, 142, 196, 266].map((d) => d * DEG);
+  const BRIDGES_DEF = [
+    { name: "Glass Skybridge",       a0: 158 * DEG, a1: 236 * DEG, off: -2.0,  y0: 0.12,  arch: 11.2, width: 7.4, glass: true,  tier: 0 },
+    { name: "Canal Overlook Bridge", a0: -70 * DEG, a1: -12 * DEG, off: -2.0,  y0: 0.15,  arch: 1.8,  width: 6.4, glass: false, tier: 0 },
+    { name: "Lower Canyon Bridge",   a0:  20 * DEG, a1:  84 * DEG, off: -19.5, y0: -7.15, arch: 1.4,  width: 5.8, glass: false, tier: 2 },
+  ];
+
+  C.wellSurfs = [];
+  const wellWalkers = [];
+
+  // ============================================================================
+  // 1. ORGANIC CANYON SHAFT WALL + BOTTOM ATMOSPHERIC GLASS SEAL
+  // ============================================================================
+  {
+    const N = 180;
+    const topY = -7.2;
+    const pos = [], nrm = [], arc = [], idx = [];
+    let accArc = 0, prevU = 0, prevV = 0;
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const [u, v] = wellPtUV(a, SHAFT_OFF);
+      if (i > 0) accArc += Math.hypot(u - prevU, v - prevV);
+      prevU = u; prevV = v;
+      const [x, z] = toXZ(u, v);
+      const { inU, inV } = wellFrame(a);
+      const [nx, nz] = toXZ(inU, inV);
+      // Two vertices per column (topY and BOT)
+      pos.push(x, topY, z, x, BOT, z);
+      nrm.push(nx, 0, nz, nx, 0, nz);
+      arc.push(accArc, accArc);
+      if (i > 0) {
+        const b = (i - 1) * 2;
+        idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+      }
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    sg.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    sg.setAttribute("aArc", new THREE.Float32BufferAttribute(arc, 1));
+    sg.setIndex(idx);
+
+    const shaftMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.06, side: THREE.DoubleSide }), "cityShaftHomesOrg", kU);
+    const prevC = shaftMat.onBeforeCompile;
+    shaftMat.onBeforeCompile = (sh, rr) => {
+      prevC(sh, rr);
+      Object.assign(sh.uniforms, cityU);
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aArc;\nvarying vec3 vHW;\nvarying float vArc;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHW = transformed;\nvArc = aArc;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec3 vHW;
+varying float vArc;
+uniform float uNight;
+${coneGLSL}
+float hH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
+        .replace("#include <clipping_planes_fragment>", `if (vHW.y < coneY(length(vHW.xz))) discard;
+#include <clipping_planes_fragment>`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+float fl = (vHW.y - (${topY.toFixed(2)})) / 3.6, bay = vArc / 3.0;
+float fy = fract(fl), fx = fract(bay);
+float tier = floor((${topY.toFixed(2)} - vHW.y) / 18.0);
+float hw = 2.0 + floor(hH(vec3(floor(bay / 3.0), tier, 1.0)) * 3.0);
+float hid = floor(bay / hw);
+float tone = hH(vec3(hid, tier, 2.0));
+vec3 wallC = mix(mix(vec3(0.86, 0.79, 0.68), vec3(0.73, 0.50, 0.37), step(0.45, tone)), vec3(0.60, 0.68, 0.73), step(0.80, tone));
+float seam = 1.0 - step(0.045, fract(bay / hw));
+float win = step(0.20, fx) * step(fx, 0.80) * step(0.26, fy) * step(fy, 0.82);
+float slab = 1.0 - step(0.08, fy);
+float walkBand = 1.0 - step(0.18, fract((${topY.toFixed(2)} - vHW.y) / 18.0));
+float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.18, 0.0, 1.0);
+win = mix(win, 0.42, aa);
+slab = mix(slab, 0.08, aa);
+float depthAO = 0.68 + 0.32 * smoothstep(-340.0, -10.0, vHW.y);
+diffuseColor.rgb = wallC * depthAO;
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), win);
+diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.48 * depthAO, max(slab, seam * (1.0 - aa)));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.30, 0.28), walkBand * 0.35);
+float lit = step(hH(vec3(floor(bay), floor(fl), 5.0)), 0.32 + 0.52 * uNight);
+vec3 glow = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.88, 0.64), hH(vec3(floor(bay), floor(fl), 6.0)));
+vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.14, win);")
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += hEm;");
+    };
+    shaftMat.customProgramCacheKey = () => "cityShaftHomesOrg1";
+    add(new THREE.Mesh(sg, shaftMat), 0);
+
+    // Subtle organic glass pressure-membrane at the bottom hull mouth (follows coneY + organic outline)
+    const capPos = [], capIdx = [];
+    const cY0 = coneY(Math.hypot(wx, wz)) + 1.2;
+    capPos.push(wx, cY0, wz);
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const [x, z] = wellPtXZ(a, SHAFT_OFF + 1);
+      capPos.push(x, coneY(Math.hypot(x, z)) + 1.2, z);
+      if (i > 0) capIdx.push(0, i + 1, i);
+    }
+    const cg = new THREE.BufferGeometry();
+    cg.setAttribute("position", new THREE.Float32BufferAttribute(capPos, 3));
+    cg.setIndex(capIdx);
+    cg.computeVertexNormals();
+    add(new THREE.Mesh(cg, seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.06, side: THREE.DoubleSide }), "cityWellGlassOrg", kU))), 1);
+  }
+
+  // ============================================================================
+  // 2. TERRACED RIM PROMENADES (3 WALKABLE TIERS + 6 GRAND STAIRS + RAILINGS)
+  // ============================================================================
+  const TIERS = [
+    { y: 0.05,  oOut: 3.5,   oIn: -4.0,  wallBot: -3.8 }, // Tier 0: Upper Rim Deck (overlaps ground at wellRo = +3.5)
+    { y: -3.6,  oOut: -4.0,  oIn: -12.0, wallBot: -7.4 }, // Tier 1: Middle Café Terrace
+    { y: -7.2,  oOut: -12.0, oIn: -20.0, wallBot: -9.0 }, // Tier 2: Lower Abyss Overlook (inner lip = SHAFT_OFF)
+  ];
+  {
+    const N = 180;
+    const deckGeos = [], woodGeos = [], wallGeos = [], railMetalG = [], railGlassG = [], glowStripG = [];
+
+    const hasGap = (tierIdx, a) => {
+      if (Math.abs(angDiff(a, canalA)) < 0.055) return true;
+      for (const b of BRIDGES_DEF) {
+        if (b.tier === tierIdx && (Math.abs(angDiff(a, b.a0)) < 0.022 || Math.abs(angDiff(a, b.a1)) < 0.022)) return true;
+      }
+      if (tierIdx === 0 && Math.abs(angDiff(a, PIER_A)) < 0.026) return true;
+      if (tierIdx === 0) {
+        for (const sa of STAIRS) if (Math.abs(angDiff(a, sa)) < 0.032) return true;
+      }
+      if (tierIdx === 1) {
+        for (const sa of STAIRS) if (Math.abs(angDiff(a, sa + 0.068)) < 0.032) return true;
+      }
+      return false;
+    };
+
+    TIERS.forEach((tr, ti) => {
+      const topRows = [], faceRows = [], glowRows = [];
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const [xo, zo] = wellPtXZ(a, tr.oOut);
+        const [xi, zi] = wellPtXZ(a, tr.oIn);
+        const [xg, zg] = wellPtXZ(a, tr.oIn + 0.35);
+        topRows.push([[xo, tr.y, zo, i * 0.4, 0], [xi, tr.y, zi, i * 0.4, 1]]);
+        faceRows.push([[xi, tr.y, zi, i * 0.4, 0], [xi, tr.wallBot, zi, i * 0.4, 1]]);
+        glowRows.push([[xi, tr.y - 0.14, zi, 0, 0], [xg, tr.y - 0.24, zg, 1, 0]]);
+      }
+      (ti === 1 ? woodGeos : deckGeos).push(stripMeshGeo(topRows, true));
+      wallGeos.push(stripMeshGeo(faceRows, true));
+      glowStripG.push(stripMeshGeo(glowRows, true));
+
+      // Clear glass railing + steel top bar & posts + C.lines collision along every drop edge
+      for (let i = 0; i < N; i++) {
+        const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
+        const am = (a0 + a1) * 0.5;
+        if (hasGap(ti, am)) continue;
+        const rOff = tr.oIn + 0.25;
+        const [u0, v0] = wellPtUV(a0, rOff), [u1, v1] = wellPtUV(a1, rOff);
+        C.lines.push([u0, v0, u1, v1, tr.y - 1.2, tr.y + 1.5]);
+        segBox(railMetalG, u0, v0, tr.y + 1.12, u1, v1, tr.y + 1.12, 0.09, 0.07);
+        segBox(railMetalG, u0, v0, tr.y + 0.07, u1, v1, tr.y + 0.07, 0.14, 0.14);
+        segBox(railGlassG, u0, v0, tr.y + 0.60, u1, v1, tr.y + 0.60, 0.04, 0.96);
+        if (i % 2 === 0) {
+          const [px, pz] = toXZ(u0, v0);
+          railMetalG.push(new THREE.BoxGeometry(0.08, 1.14, 0.08).translate(px, tr.y + 0.57, pz));
+        }
+      }
+    });
+
+    // 6 Grand Curved Staircases connecting Tier 0 -> Tier 1 -> Tier 2
+    const stairDefs = [];
+    for (const sa of STAIRS) {
+      for (const fl of [
+        { aStart: sa - 0.026, aEnd: sa + 0.026, yStart: 0.05, yEnd: -3.6, oIn: -7.5, oOut: -3.7 },
+        { aStart: sa + 0.042, aEnd: sa + 0.094, yStart: -3.6, yEnd: -7.2, oIn: -15.5, oOut: -11.7 },
+      ]) {
+        stairDefs.push(fl);
+        const steps = 14;
+        for (let k = 0; k < steps; k++) {
+          const t0 = k / steps, t1 = (k + 1) / steps;
+          const aa = fl.aStart + (fl.aEnd - fl.aStart) * t0;
+          const ab = fl.aStart + (fl.aEnd - fl.aStart) * t1;
+          const ya = fl.yStart + (fl.yEnd - fl.yStart) * t0;
+          const yb = fl.yStart + (fl.yEnd - fl.yStart) * t1;
+          const p00 = wellPtXZ(aa, fl.oOut), p01 = wellPtXZ(aa, fl.oIn);
+          const p10 = wellPtXZ(ab, fl.oOut), p11 = wellPtXZ(ab, fl.oIn);
+          deckGeos.push(stripMeshGeo([
+            [[p00[0], ya, p00[1], 0, 0], [p01[0], ya, p01[1], 1, 0]],
+            [[p10[0], yb, p10[1], 0, 1], [p11[0], yb, p11[1], 1, 1]],
+          ], true));
+          // Inner handrail along the staircase drop side
+          const [ru0, rv0] = wellPtUV(aa, fl.oIn + 0.15), [ru1, rv1] = wellPtUV(ab, fl.oIn + 0.15);
+          segBox(railMetalG, ru0, rv0, ya + 1.05, ru1, rv1, yb + 1.05, 0.08, 0.07);
+          C.lines.push([ru0, rv0, ru1, rv1, Math.min(ya, yb) - 0.6, Math.max(ya, yb) + 1.3]);
+        }
+      }
+    }
+
+    add(new THREE.Mesh(safeMerge(deckGeos), pavM), 0);
+    add(new THREE.Mesh(safeMerge(woodGeos), deckWoodM), 0);
+    add(new THREE.Mesh(safeMerge(wallGeos), stoneM), 0);
+    add(new THREE.Mesh(safeMerge(railMetalG), darkSteelM), 0);
+    add(new THREE.Mesh(safeMerge(railGlassG), railGlassM), 1);
+    add(new THREE.Mesh(safeMerge(glowStripG), trimGlowM), 0);
+
+    // Walkable SURF functions for the 3 terraced rim promenades + grand staircases
+    const stairSurf = (tierFilter) => (u, v) => {
+      const du = u - WELL.c[0], dv = v - WELL.c[1];
+      const a = Math.atan2(dv, du), off = Math.hypot(du, dv) - wellR(a);
+      for (const fl of stairDefs) {
+        if (tierFilter === 0 && fl.yStart < -1) continue;
+        if (tierFilter === 1 && fl.yStart > -1) continue;
+        if (off >= fl.oIn - 0.4 && off <= fl.oOut + 0.4) {
+          const da = angDiff(a, fl.aStart), span = fl.aEnd - fl.aStart;
+          if (da >= -0.004 && da <= span + 0.004) {
+            const t = Math.min(1, Math.max(0, da / span));
+            return fl.yStart + (fl.yEnd - fl.yStart) * t;
+          }
+        }
+      }
+      return null;
+    };
+    C.wellSurfs.push((u, v) => {
+      const sy = stairSurf(0)(u, v);
+      if (sy != null) return sy;
+      const du = u - WELL.c[0], dv = v - WELL.c[1], a = Math.atan2(dv, du);
+      const off = Math.hypot(du, dv) - wellR(a);
+      return off >= -4.2 && off <= 4.0 ? 0.05 : null;
+    });
+    C.wellSurfs.push((u, v) => {
+      const sy = stairSurf(1)(u, v);
+      if (sy != null) return sy;
+      const du = u - WELL.c[0], dv = v - WELL.c[1], a = Math.atan2(dv, du);
+      const off = Math.hypot(du, dv) - wellR(a);
+      return off >= -12.2 && off <= -3.8 ? -3.6 : null;
+    });
+    C.wellSurfs.push((u, v) => {
+      const du = u - WELL.c[0], dv = v - WELL.c[1], a = Math.atan2(dv, du);
+      const off = Math.hypot(du, dv) - wellR(a);
+      return off >= -20.2 && off <= -11.8 ? -7.2 : null;
+    });
+
+    // Walkers along all 3 terraced rim promenades
+    const rW = rng(1301);
+    for (const [oMid, wy, cnt] of [[-1.5, 0.05, 95], [-8.0, -3.6, 85], [-16.0, -7.2, 80]]) {
+      for (let k = 0; k < cnt; k++) {
+        const a0 = (k / cnt) * Math.PI * 2 + rW() * 0.03;
+        if (Math.abs(angDiff(a0, canalA)) < 0.07) continue;
+        const da = 18 / wellR(a0);
+        const A = wellPtUV(a0, oMid + (rW() - 0.5) * 3.0);
+        const B = wellPtUV(a0 + da, oMid + (rW() - 0.5) * 3.0);
+        const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        const sgn = rW() < 0.5 ? 1 : -1;
+        const [su, sv] = sgn > 0 ? A : B;
+        wellWalkers.push({ u: su, v: sv, du: ((B[0] - A[0]) / len) * sgn, dv: ((B[1] - A[1]) / len) * sgn, y: wy, len, sp: 0.9 + rW() * 0.55, ph: rW() * 200, c: rW() });
+      }
+    }
+  }
+
+  // ============================================================================
+  // 3. THREE WALKABLE BRIDGES (INCL. GLASS SKYBRIDGE) + CANTILEVERED VIEWING PIER
+  // ============================================================================
+  {
+    const bSolidG = [], bSteelG = [], bGlassDeckG = [], bGlassRailG = [], bGlowG = [];
+    const rB = rng(1307);
+
+    for (const b of BRIDGES_DEF) {
+      const A = wellPtUV(b.a0, b.off), B = wellPtUV(b.a1, b.off);
+      const du = B[0] - A[0], dv = B[1] - A[1], span = Math.hypot(du, dv);
+      const midU = (A[0] + B[0]) * 0.5, midV = (A[1] + B[1]) * 0.5;
+      const ang = Math.atan2(dv, du);
+      const [f1, f2] = [e1(ang), e2(ang)];
+      const hw = b.width * 0.5;
+      const SEGS = 28;
+      const yAt = (t) => b.y0 + Math.sin(Math.PI * t) * b.arch;
+      const pt = (lx, lz) => [midU + f1[0] * lx + f2[0] * lz, midV + f1[1] * lx + f2[1] * lz];
+
+      const deckRows = [];
+      for (let i = 0; i <= SEGS; i++) {
+        const t = i / SEGS, lx = (t - 0.5) * (span + 4.0);
+        const y = yAt(Math.min(1, Math.max(0, t)));
+        const [xl, zl] = toXZ(...pt(lx, -hw)), [xr, zr] = toXZ(...pt(lx, hw));
+        deckRows.push([[xl, y, zl, t * 24, 0], [xr, y, zr, t * 24, 1]]);
+      }
+      if (b.glass) bGlassDeckG.push(stripMeshGeo(deckRows, true));
+      else bSolidG.push(stripMeshGeo(deckRows, true));
+
+      for (let i = 0; i < SEGS; i++) {
+        const t0 = i / SEGS, t1 = (i + 1) / SEGS;
+        const lx0 = (t0 - 0.5) * (span + 4.0), lx1 = (t1 - 0.5) * (span + 4.0);
+        const y0 = yAt(t0), y1 = yAt(t1);
+        for (const sgn of [-1, 1]) {
+          const [u0, v0] = pt(lx0, sgn * hw), [u1, v1] = pt(lx1, sgn * hw);
+          // Edge beams, glass balustrades, glow strips, and C.lines collision
+          segBox(bSteelG, u0, v0, y0 - 0.35, u1, v1, y1 - 0.35, 0.36, 0.72);
+          segBox(bSteelG, u0, v0, y0 + 1.15, u1, v1, y1 + 1.15, 0.10, 0.08);
+          segBox(bGlassRailG, u0, v0, y0 + 0.62, u1, v1, y1 + 0.62, 0.04, 0.98);
+          segBox(bGlowG, u0, v0, y0 - 0.06, u1, v1, y1 - 0.06, 0.12, 0.12);
+          C.lines.push([u0, v0, u1, v1, Math.min(y0, y1) - 1.0, Math.max(y0, y1) + 1.6]);
+          // Dramatic overhead twin steel arches on the Glass Skybridge
+          if (b.glass) {
+            const ay0 = y0 + 1.5 + Math.sin(Math.PI * t0) * 18.0;
+            const ay1 = y1 + 1.5 + Math.sin(Math.PI * t1) * 18.0;
+            segBox(bSteelG, u0, v0, ay0, u1, v1, ay1, 0.45, 0.55);
+            if (i % 2 === 1) segBox(bSteelG, u0, v0, y0, u0, v0, ay0, 0.08, 0.08);
+          } else {
+            // Underslung parabolic truss rib
+            const uy0 = y0 - 0.6 - Math.sin(Math.PI * t0) * 7.5;
+            const uy1 = y1 - 0.6 - Math.sin(Math.PI * t1) * 7.5;
+            segBox(bSteelG, u0, v0, uy0, u1, v1, uy1, 0.32, 0.38);
+            if (i % 2 === 1) segBox(bSteelG, u0, v0, uy0, u0, v0, y0 - 0.3, 0.18, 0.18);
+          }
+        }
+        // Cross-transoms under glass skybridge deck so you see crisp framing above the abyss
+        if (i % 2 === 0) {
+          const [clU, clV] = pt(lx0, -hw), [crU, crV] = pt(lx0, hw);
+          segBox(bSteelG, clU, clV, y0 - 0.25, crU, crV, y0 - 0.25, 0.22, 0.32);
+        }
+      }
+
+      // Walkable SURF for this bridge
+      const halfSpan = span * 0.5 + 2.4;
+      C.wellSurfs.push((u, v) => {
+        const rx = u - midU, ry = v - midV;
+        const lx = rx * f1[0] + ry * f1[1], lz = rx * f2[0] + ry * f2[1];
+        if (Math.abs(lx) <= halfSpan && Math.abs(lz) <= hw + 0.2) {
+          const t = Math.min(1, Math.max(0, (lx + span * 0.5) / span));
+          return yAt(t) + 0.03;
+        }
+        return null;
+      });
+
+      // Walkers strolling across the bridge
+      for (let k = 0; k < 14; k++) {
+        const t0 = 0.08 + rB() * 0.65, t1 = Math.min(0.95, t0 + 0.16);
+        const sgn = rB() < 0.5 ? 1 : -1;
+        const lat = (rB() - 0.5) * (b.width - 1.8);
+        const [uA, vA] = pt((t0 - 0.5) * span, lat), [uB, vB] = pt((t1 - 0.5) * span, lat);
+        const l2 = Math.hypot(uB - uA, vB - vA);
+        const [su, sv] = sgn > 0 ? [uA, vA] : [uB, vB];
+        wellWalkers.push({ u: su, v: sv, du: ((uB - uA) / l2) * sgn, dv: ((vB - vA) / l2) * sgn, y: (yAt(t0) + yAt(t1)) * 0.5, len: l2, sp: 0.9 + rB() * 0.5, ph: rB() * 200, c: rB() });
+      }
+    }
+
+    // Cantilevered Viewing Platform ("The Abyss Pier") at PIER_A = 98 deg
+    {
+      const [pu, pv] = wellPtUV(PIER_A, 1.0);
+      const { inU, inV, tu, tv } = wellFrame(PIER_A); // in = toward abyss (+lx), tu/tv = tangential
+      const PIER_Y = 0.16, PIER_L = 52;
+      const halfW = (lx) => lx < 36 ? 4.4 + (lx / 36) * 2.2 : 6.6 + Math.sin(((lx - 36) / 16) * Math.PI * 0.65) * 4.4;
+      const pPt = (lx, lz) => [pu + inU * lx + tu * lz, pv + inV * lx + tv * lz];
+      const N = 16;
+      const pRows = [];
+      for (let i = 0; i <= N; i++) {
+        const lx = (i / N) * PIER_L, hw = halfW(lx);
+        const [xl, zl] = toXZ(...pPt(lx, -hw)), [xr, zr] = toXZ(...pPt(lx, hw));
+        pRows.push([[xl, PIER_Y, zl, i, 0], [xr, PIER_Y, zr, i, 1]]);
+      }
+      bGlassDeckG.push(stripMeshGeo(pRows, true));
+      for (let i = 0; i < N; i++) {
+        const x0 = (i / N) * PIER_L, x1 = ((i + 1) / N) * PIER_L;
+        const w0 = halfW(x0), w1 = halfW(x1);
+        for (const sgn of [-1, 1]) {
+          const [u0, v0] = pPt(x0, sgn * w0), [u1, v1] = pPt(x1, sgn * w1);
+          segBox(bSteelG, u0, v0, PIER_Y - 0.35, u1, v1, PIER_Y - 0.35, 0.42, 0.72);
+          segBox(bSteelG, u0, v0, PIER_Y + 1.15, u1, v1, PIER_Y + 1.15, 0.10, 0.08);
+          segBox(bGlassRailG, u0, v0, PIER_Y + 0.62, u1, v1, PIER_Y + 0.62, 0.04, 0.98);
+          segBox(bGlowG, u0, v0, PIER_Y - 0.06, u1, v1, PIER_Y - 0.06, 0.14, 0.14);
+          C.lines.push([u0, v0, u1, v1, PIER_Y - 1.0, PIER_Y + 1.6]);
+        }
+        if (i % 2 === 0) {
+          const [clU, clV] = pPt(x0, -w0), [crU, crV] = pPt(x0, w0);
+          segBox(bSteelG, clU, clV, PIER_Y - 0.3, crU, crV, PIER_Y - 0.3, 0.25, 0.35);
+        }
+      }
+      // Front prow railing + deep diagonal steel cantilever braces anchored into the shaft wall
+      const wEnd = halfW(PIER_L);
+      const [flU, flV] = pPt(PIER_L, -wEnd), [frU, frV] = pPt(PIER_L, wEnd);
+      segBox(bSteelG, flU, flV, PIER_Y - 0.35, frU, frV, PIER_Y - 0.35, 0.45, 0.75);
+      segBox(bSteelG, flU, flV, PIER_Y + 1.15, frU, frV, PIER_Y + 1.15, 0.10, 0.08);
+      segBox(bGlassRailG, flU, flV, PIER_Y + 0.62, frU, frV, PIER_Y + 0.62, 0.04, 0.98);
+      segBox(bGlowG, flU, flV, PIER_Y - 0.06, frU, frV, PIER_Y - 0.06, 0.16, 0.16);
+      C.lines.push([flU, flV, frU, frV, PIER_Y - 1.0, PIER_Y + 1.6]);
+      for (const sgn of [-1, 1]) {
+        const [aU, aV] = pPt(18, sgn * 5.2), [tU, tV] = pPt(PIER_L - 3, sgn * (wEnd - 1.5));
+        segBox(bSteelG, aU, aV, -32, tU, tV, PIER_Y - 0.45, 0.75, 0.95);
+        const [mU, mV] = pPt(32, sgn * 5.8);
+        segBox(bSteelG, aU, aV, -14, mU, mV, PIER_Y - 0.45, 0.55, 0.65);
+      }
+
+      C.wellSurfs.push((u, v) => {
+        const rx = u - pu, ry = v - pv;
+        const lx = rx * inU + ry * inV, lz = rx * tu + ry * tv;
+        if (lx >= -1.5 && lx <= PIER_L + 0.3 && Math.abs(lz) <= halfW(Math.max(0, Math.min(PIER_L, lx))) + 0.2) return PIER_Y + 0.03;
+        return null;
+      });
+
+      // People admiring the abyss from the cantilevered glass platform
+      for (let k = 0; k < 12; k++) {
+        const lx = 10 + rB() * (PIER_L - 14), lz = (rB() - 0.5) * (halfW(lx) * 1.4);
+        const [wu, wv] = pPt(lx, lz);
+        wellWalkers.push({ u: wu, v: wv, du: inU, dv: inV, y: PIER_Y, len: 0.02, sp: 0, ph: 0, c: rB() });
+      }
+      landmarks.push({ name: "Sky Well Overlook", u: pPt(PIER_L - 4, 0)[0], v: pPt(PIER_L - 4, 0)[1] });
+    }
+
+    add(new THREE.Mesh(safeMerge(bSolidG), deckWoodM), 0);
+    add(new THREE.Mesh(safeMerge(bSteelG), darkSteelM), 0);
+    add(new THREE.Mesh(safeMerge(bGlassDeckG), walkGlassM), 1);
+    add(new THREE.Mesh(safeMerge(bGlassRailG), railGlassM), 1);
+    add(new THREE.Mesh(safeMerge(bGlowG), warmGlowM), 0);
+  }
+
+  // ============================================================================
+  // 4. RIM CAFÉS, HOMES WITH BALCONIES & UMBRELLA PATIOS AROUND THE ORGANIC RIM
+  // ============================================================================
+  {
+    const r = rng(1319);
+    const N = 64, DEPTH = 12, R_OFF = 23.5; // inside the organic ring road at wellRo + 46
+    const cafes = [], balcs = [], awnings = [];
+    const tones = [0xe8ddc6, 0xdac7a8, 0xcb9e7c, 0xebe3d5, 0xbc8c6d, 0xcfd6d8];
+    const awnCols = [0xb8352a, 0x2c664a, 0xd89d34, 0x2e4d73, 0x8f3a44];
+
+    for (let i = 0; i < N; i++) {
+      const a = ((i + 0.5) / N) * Math.PI * 2;
+      if (Math.abs(angDiff(a, canalA)) < 0.14) continue;
+      if (Math.abs(angDiff(a, TOWER_A)) < 0.11) continue;
+      if ([0.75, 2.25, 3.85, 5.45].some((g) => Math.abs(angDiff(a, canalA + g)) < 0.055)) continue;
+      const [u, v] = wellPtUV(a, R_OFF + DEPTH * 0.5);
+      const { tu, tv, inU, inV } = wellFrame(a);
+      const ba = Math.atan2(tv, tu);
+      const p0 = wellPtUV(a - Math.PI / N, R_OFF), p1 = wellPtUV(a + Math.PI / N, R_OFF);
+      const sx = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * (0.84 + r() * 0.1);
+      const floors = 2 + Math.floor(r() * 4);
+      const g0 = H(u, v), h = 3.5 * floors;
+      cafes.push({ u, v, a: ba, sx, sz: DEPTH, y0: g0 - 1.5, y1: g0 + h, gy: g0, tone: tones[Math.floor(r() * tones.length)], style: r() < 0.5 ? 2 : 1 });
+      rect(u, v, ba, sx * 0.5, DEPTH * 0.5, g0 - 1.5, g0 + h);
+      // Cantilevered balconies facing the Sky Well on upper floors + café awnings on ground floor
+      const [bu, bv] = [u + inU * (DEPTH * 0.5 + 1.0), v + inV * (DEPTH * 0.5 + 1.0)];
+      awnings.push({ u: bu, v: bv, a: ba, w: sx * 0.86, y: g0 + 3.4, c: awnCols[i % awnCols.length] });
+      for (let fl = 1; fl < floors; fl++) {
+        balcs.push({ u: bu, v: bv, a: ba, w: sx * 0.78, y: g0 + fl * 3.5 });
+      }
+    }
+
+    if (cafes.length) {
+      const bg = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+      bg.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(cafes.map((o) => o.style)), 1));
+      bg.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(cafes.map((o) => o.gy - 1.5 + 10000)), 1));
+      bg.setAttribute("aSwap", new THREE.InstancedBufferAttribute(new Float32Array(cafes.length * 3), 3));
+      const bm = new THREE.InstancedMesh(bg, C.bldMat, cafes.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+      cafes.forEach((o, k) => {
+        const [x, z] = toXZ(o.u, o.v);
+        q.setFromAxisAngle(Y1, rotFor(o.a));
+        m4.compose(ps.set(x, o.y0, z), q, sc.set(o.sx, o.y1 - o.y0, o.sz));
+        bm.setMatrixAt(k, m4);
+        bm.setColorAt(k, col.setHex(o.tone));
+      });
+      add(bm, 0);
+    }
+
+    // Café balconies & striped awnings (detail LOD)
+    if (balcs.length) {
+      const bG = safeMerge([
+        new THREE.BoxGeometry(1, 0.22, 2.0),
+        new THREE.BoxGeometry(1, 0.9, 0.08).translate(0, 0.5, 0.96),
+      ]);
+      const bM = new THREE.InstancedMesh(bG, stoneM, balcs.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
+      balcs.forEach((o, k) => {
+        const [x, z] = toXZ(o.u, o.v);
+        q.setFromAxisAngle(Y1, rotFor(o.a));
+        bM.setMatrixAt(k, m4.compose(ps.set(x, o.y, z), q, sc.set(o.w, 1, 1)));
+      });
+      addTo(detailGroup, bM, 0);
+    }
+    if (awnings.length) {
+      const aM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 2.8).rotateX(0.24), farLayer(new THREE.MeshLambertMaterial({ color: 0xffffff }), "wellAwning", kU), awnings.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+      awnings.forEach((o, k) => {
+        const [x, z] = toXZ(o.u, o.v);
+        q.setFromAxisAngle(Y1, rotFor(o.a));
+        aM.setMatrixAt(k, m4.compose(ps.set(x, o.y, z), q, sc.set(o.w, 1, 1)));
+        aM.setColorAt(k, col.setHex(o.c));
+      });
+      addTo(detailGroup, aM, 0);
+    }
+
+    // Café tables & umbrellas on both the Upper Rim Plaza and the Middle Terrace (y = -3.6)
+    const tables = [];
+    for (let k = 0; k < 210; k++) {
+      const a = r() * Math.PI * 2;
+      if (Math.abs(angDiff(a, canalA)) < 0.15 || Math.abs(angDiff(a, TOWER_A)) < 0.10) continue;
+      const onTerrace = k >= 140;
+      const off = onTerrace ? -7.8 + (r() - 0.5) * 2.8 : 16.5 + r() * 4.2;
+      const y = onTerrace ? -3.6 : 0;
+      tables.push([...wellPtXZ(a, off), y]);
+    }
+    const tableG = safeMerge([
+      new THREE.CylinderGeometry(0.45, 0.45, 0.05, 10).translate(0, 0.74, 0),
+      new THREE.CylinderGeometry(0.04, 0.04, 0.74, 6).translate(0, 0.37, 0),
+      new THREE.CylinderGeometry(0.025, 0.025, 2.3, 6).translate(0, 1.15, 0),
+    ]);
+    const tm3 = new THREE.InstancedMesh(tableG, farLayer(new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.5, metalness: 0.4 }), "wellTable", kU), tables.length);
+    const um = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 0.55, 8, 1, true).translate(0, 2.35, 0), farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), "wellUmbrella", kU), tables.length);
+    const m4 = new THREE.Matrix4(), col = new THREE.Color(), ucols = [0xb8322a, 0xf2efe6, 0x2f6b4f, 0xe0a83a, 0x2c4e78];
+    tables.forEach(([x, z, y], k) => {
+      m4.makeTranslation(x, y, z);
+      tm3.setMatrixAt(k, m4);
+      um.setMatrixAt(k, m4);
+      um.setColorAt(k, col.setHex(ucols[k % ucols.length]));
+    });
+    addTo(detailGroup, tm3, 0);
+    addTo(detailGroup, um, 0);
+  }
+
+  // ============================================================================
+  // 5. LIFE DOWN THE SHAFT: LEDGES, STAIRS, WALL HOMES, HANGING GARDENS, LIFTS,
+  //    WATERFALL + MIST, BIRDS & SHAFT WALKERS
+  // ============================================================================
+  const mistData = [];
+  let mistMesh = null;
+  const lifts = [];
+  C.lifts = lifts;
+  const liftCabM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff0cc }), "wellLiftCab", kU);
+  const porchGlowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffd28a }), "wellPorchGlow", kU);
+
+  {
+    const r = rng(1337);
+    const N = 144;
+    const ledgeG = [], ledgeLitG = [], stairG = [];
+    const TIER_STEP = 18;
+
+    // Multi-tier organic ledge walkways + glowing edge rails + inter-tier exterior staircases
+    for (let y = -22; y > BOT + 20; y -= TIER_STEP) {
+      const rows = [], litRows = [];
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        const [xo, zo] = wellPtXZ(a, SHAFT_OFF);
+        const [xi, zi] = wellPtXZ(a, SHAFT_OFF - 4.4);
+        rows.push([[xo, y, zo, i, 0], [xi, y, zi, i, 1]]);
+        litRows.push([[xi, y + 0.82, zi, 0, 0], [xi, y + 1.06, zi, 1, 0]]);
+      }
+      ledgeG.push(stripMeshGeo(rows, true));
+      ledgeLitG.push(stripMeshGeo(litRows, true));
+
+      // 10 diagonal exterior staircases linking this tier to the one below
+      const tierIdx = Math.round((-22 - y) / TIER_STEP);
+      for (let s = 0; s < 10; s++) {
+        const a0 = ((s + (tierIdx % 2) * 0.45) / 10) * Math.PI * 2;
+        if (Math.abs(angDiff(a0, canalA)) < 0.14) continue;
+        const da = 19 / shaftR(a0);
+        const [u0, v0] = wellPtUV(a0, SHAFT_OFF - 3.6);
+        const [u1, v1] = wellPtUV(a0 + da, SHAFT_OFF - 3.6);
+        if (y - TIER_STEP < coneY(Math.hypot(...toXZ(u0, v0))) + 8) continue;
+        segBox(stairG, u0, v0, y, u1, v1, y - TIER_STEP, 1.8, 0.35);
+      }
+
+      // Add shaft walkers on upper-to-mid visible tiers (gives wild vertigo scale!)
+      if (y >= -130) {
+        for (let k = 0; k < 18; k++) {
+          const a0 = r() * Math.PI * 2;
+          if (Math.abs(angDiff(a0, canalA)) < 0.14) continue;
+          const [u0, v0] = wellPtUV(a0, SHAFT_OFF - 2.3);
+          if (y < coneY(Math.hypot(...toXZ(u0, v0))) + 14) continue;
+          const da = 15 / shaftR(a0);
+          const [u1, v1] = wellPtUV(a0 + da, SHAFT_OFF - 2.3);
+          const l2 = Math.hypot(u1 - u0, v1 - v0);
+          wellWalkers.push({ u: u0, v: v0, du: (u1 - u0) / l2, dv: (v1 - v0) / l2, y: y + 0.05, len: l2, sp: 0.75 + r() * 0.5, ph: r() * 200, c: r() });
+        }
+      }
+    }
+    add(new THREE.Mesh(safeMerge(ledgeG), hullClip(farLayer(new THREE.MeshStandardMaterial({ color: 0x625d55, roughness: 0.82, side: THREE.DoubleSide }), "wellLedge", kU), "wellLedgeClip")), 0);
+    add(new THREE.Mesh(safeMerge(ledgeLitG), hullClip(trimGlowM, "wellLedgeLitClip")), 0);
+    if (stairG.length) add(new THREE.Mesh(safeMerge(stairG), hullClip(darkSteelM, "wellStairClip")), 0);
+
+    // Cantilevered wall homes/pods + glowing cliffside balconies clinging to the organic canyon walls
+    const pods = [], podBalcs = [];
+    for (let k = 0; k < 620; k++) {
+      const a = r() * Math.PI * 2;
+      if (Math.abs(angDiff(a, canalA)) < 0.12) continue;
+      const [ux, uv] = wellPtUV(a, SHAFT_OFF);
+      const floorY = coneY(Math.hypot(...toXZ(ux, uv))) + 10;
+      if (floorY > -20) continue;
+      const tier = Math.floor(r() * Math.max(1, Math.floor((-14 - floorY) / TIER_STEP)));
+      const y = -22 - tier * TIER_STEP + (r() < 0.3 ? 3.6 : 0);
+      if (y < floorY) continue;
+      const w = 6 + r() * 9, h = 3.6 * (1 + Math.floor(r() * 3)), d = 3.2 + r() * 5.2;
+      pods.push({ a, y, w, h, d });
+      if (r() < 0.72) podBalcs.push({ a, y: y + 0.2, w: w * 0.85, d: d + 1.6 });
+    }
+    if (pods.length) {
+      const pg = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+      pg.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(pods.map(() => r() < 0.45 ? 2 : 1)), 1));
+      pg.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(pods.length), 1));
+      pg.setAttribute("aSwap", new THREE.InstancedBufferAttribute(new Float32Array(pods.length * 3), 3));
+      const pm = new THREE.InstancedMesh(pg, C.bldMat, pods.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+      const tones = [0xdccfb8, 0xc28a66, 0x9fb0b8, 0xe8e0d0, 0xa86f53, 0xd4be9c];
+      pods.forEach((o, k) => {
+        const { tu, tv, inU, inV } = wellFrame(o.a);
+        const [u, v] = wellPtUV(o.a, SHAFT_OFF);
+        const [x, z] = toXZ(u + inU * (o.d * 0.45), v + inV * (o.d * 0.45));
+        q.setFromAxisAngle(Y1, rotFor(Math.atan2(tv, tu)));
+        pm.setMatrixAt(k, m4.compose(ps.set(x, o.y, z), q, sc.set(o.w, o.h, o.d)));
+        pm.setColorAt(k, col.setHex(tones[k % tones.length]));
+      });
+      add(pm, 0);
+    }
+    if (podBalcs.length) {
+      const plM = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.22, 0.28), porchGlowM, podBalcs.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
+      podBalcs.forEach((o, k) => {
+        const { tu, tv, inU, inV } = wellFrame(o.a);
+        const [u, v] = wellPtUV(o.a, SHAFT_OFF);
+        const [x, z] = toXZ(u + inU * o.d, v + inV * o.d);
+        q.setFromAxisAngle(Y1, rotFor(Math.atan2(tv, tu)));
+        plM.setMatrixAt(k, m4.compose(ps.set(x, o.y + 2.4, z), q, sc.set(o.w * 0.55, 1, 1)));
+      });
+      addTo(detailGroup, plM, 0);
+    }
+
+    // Hanging Gardens: lush vine curtains + terraced cliffside planters & shrubs
+    const vines = [], shrubs = [];
+    for (let k = 0; k < 440; k++) {
+      const a = r() * Math.PI * 2;
+      if (Math.abs(angDiff(a, canalA)) < 0.08) continue;
+      const [x, z] = wellPtXZ(a, SHAFT_OFF - 0.6);
+      const low = coneY(Math.hypot(x, z)) + 16;
+      const y = -7.2 - r() * Math.max(10, -7.2 - low);
+      if (y < low) continue;
+      vines.push({ x, z, a, y, w: 1.8 + r() * 3.4, l: 7 + r() * 28 });
+    }
+    for (let k = 0; k < 280; k++) {
+      const a = r() * Math.PI * 2;
+      if (Math.abs(angDiff(a, canalA)) < 0.1) continue;
+      const onRim = k < 90;
+      const off = onRim ? (k < 45 ? -10.8 : -18.5) : SHAFT_OFF - 3.6;
+      const [x, z] = wellPtXZ(a, off);
+      const low = coneY(Math.hypot(x, z)) + 16;
+      const y = onRim ? (k < 45 ? -3.6 : -7.2) : -22 - Math.floor(r() * 8) * TIER_STEP;
+      if (y < low) continue;
+      shrubs.push({ x, z, y, s: 1.2 + r() * 1.9 });
+    }
+    if (vines.length) {
+      const vm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), farLayer(new THREE.MeshLambertMaterial({ color: 0xffffff }), "wellVine", kU), vines.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), ps = new THREE.Vector3(), sc = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+      vines.forEach((o, k) => {
+        const { tu, tv } = wellFrame(o.a);
+        q.setFromAxisAngle(Y1, rotFor(Math.atan2(tv, tu)));
+        vm.setMatrixAt(k, m4.compose(ps.set(o.x, o.y, o.z), q, sc.set(o.w, o.l, 0.9)));
+        vm.setColorAt(k, col.setHSL(0.28 + (r() - 0.5) * 0.06, 0.45, 0.22 + r() * 0.14));
+      });
+      addTo(detailGroup, vm, 0);
+    }
+    if (shrubs.length) {
+      const sm3 = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.15, 0).translate(0, 0.9, 0), farLayer(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), "wellShrub", kU), shrubs.length);
+      const m4 = new THREE.Matrix4(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), q = new THREE.Quaternion(), col = new THREE.Color();
+      shrubs.forEach((o, k) => {
+        sm3.setMatrixAt(k, m4.compose(ps.set(o.x, o.y, o.z), q, sc.set(o.s, o.s * 0.85, o.s)));
+        sm3.setColorAt(k, col.setHSL(0.27 + (r() - 0.5) * 0.08, 0.5, 0.28 + r() * 0.14));
+      });
+      addTo(detailGroup, sm3, 0);
+    }
+
+    // 8 Glass Cable Lifts running smoothly up & down the organic shaft wall
+    const tubeG = [], cableG = [];
+    const tubeM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xcfe8ff, opacity: 0.24, side: THREE.DoubleSide }), "wellLiftTube", kU));
+    const houseGlassM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xc5e4f5, opacity: 0.30, side: THREE.DoubleSide }), "wellLiftHouse", kU));
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + 0.18;
+      if (Math.abs(angDiff(a, canalA)) < 0.14 || Math.abs(angDiff(a, TOWER_A)) < 0.12) continue;
+      const [x, z] = wellPtXZ(a, SHAFT_OFF - 4.2);
+      const low = coneY(Math.hypot(x, z)) + 8;
+      tubeG.push(new THREE.CylinderGeometry(2.3, 2.3, 4 - low, 14, 1, true).translate(x, (4 + low) * 0.5, z));
+      for (const ox of [-1.2, 1.2]) cableG.push(new THREE.CylinderGeometry(0.08, 0.08, 6 - low, 6).translate(x + ox, (6 + low) * 0.5, z));
+      const cab = add(new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 3.2), liftCabM), 0);
+      cab.position.set(x, -10, z);
+      lifts.push({ cab, top: -6, low: low + 4, ph: k * 1.45, sp: 0.011 + (k % 3) * 0.004 });
+
+      // Upper lift pavilion on the rim promenade
+      const [hx, hz] = wellPtXZ(a, 6.2);
+      addTo(detailGroup, new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, 3.5, 14, 1, true).translate(hx, 1.75, hz), houseGlassM), 1);
+      addTo(detailGroup, new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 0.32, 14).translate(hx, 3.65, hz), darkSteelM), 0);
+      addTo(detailGroup, new THREE.Mesh(new THREE.TorusGeometry(3.5, 0.11, 6, 20).rotateX(Math.PI / 2).translate(hx, 3.45, hz), warmGlowM), 0);
+      const [hu, hv] = wellPtUV(a, 6.2);
+      ring(hu, hv, 3.1, -1, 4, 10);
+    }
+    if (tubeG.length) add(new THREE.Mesh(safeMerge(tubeG), tubeM), 1);
+    if (cableG.length) add(new THREE.Mesh(safeMerge(cableG), darkSteelM), 0);
+
+    // Waterfall from the Canal Culvert plunging into the void + Rising Mist
+    const fallTex = canvasTex(64, 256, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const rr = rng(911);
+      for (let i = 0; i < 130; i++) {
+        const x = rr() * w, y = rr() * h, l = 24 + rr() * 96;
+        g.fillStyle = `rgba(235,248,255,${0.28 + rr() * 0.52})`;
+        g.fillRect(x, y, 1 + rr() * 2.2, l);
+        g.fillRect(x, y - h, 1 + rr() * 2.2, l);
+      }
+    });
+    fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping;
+    fallTex.repeat.set(4, 3);
+    C.fallTex = fallTex;
+
+    const fallMat = (key, op = 0.85) => seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xdff2ff, map: fallTex, opacity: op, side: THREE.DoubleSide }), key, kU));
+    const { tu: fTu, tv: fTv, inU: fInU, inV: fInV } = wellFrame(canalA);
+    const fAng = Math.atan2(fTv, fTu);
+    const [culU, culV] = wellPtUV(canalA, SHAFT_OFF - 2.0);
+    const [culX, culZ] = toXZ(culU, culV);
+    const fTop = -12;
+    const fLow = coneY(Math.hypot(culX, culZ));
+
+    // Monumental culvert portal & water chute projecting into the abyss
+    const arch = add(new THREE.Mesh(new THREE.BoxGeometry(24, 13, 5), farLayer(new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.6 }), "wellArch", kU)), 0);
+    arch.position.set(culX, fTop - 3, culZ);
+    arch.rotation.y = rotFor(fAng);
+    const lint = add(new THREE.Mesh(new THREE.BoxGeometry(26, 0.9, 5.4), warmGlowM), 0);
+    lint.position.set(culX, fTop + 3.8, culZ);
+    lint.rotation.y = rotFor(fAng);
+
+    // Parabolic plunging waterfall curtain (wider & layered for frothy depth)
+    const fallRows = [];
+    const FSEGS = 24;
+    for (let i = 0; i <= FSEGS; i++) {
+      const t = i / FSEGS;
+      const y = fTop - 2 - t * (fTop - 2 - BOT);
+      const proj = 2.0 + Math.sqrt(t) * 16.0;
+      const halfW = 9.0 + t * 8.0;
+      const [xl, zl] = toXZ(culU + fInU * proj - fTu * halfW, culV + fInV * proj - fTv * halfW);
+      const [xr, zr] = toXZ(culU + fInU * proj + fTu * halfW, culV + fInV * proj + fTv * halfW);
+      fallRows.push([[xl, y, zl, 0, t * 4], [xr, y, zr, 1, t * 4]]);
+    }
+    add(new THREE.Mesh(stripMeshGeo(fallRows), hullClip(fallMat("wellFall", 0.9), "wellFallClip")), 1);
+
+    // Plume falling out the underside of the floating city into the clouds below
+    const [ox, oz] = toXZ(culU + fInU * 14, culV + fInV * 14);
+    const plume = add(new THREE.Mesh(new THREE.CylinderGeometry(16, 175, 1800, 24, 1, true), fallMat("wellPlume", 0.65)), 1);
+    plume.position.set(ox, coneY(Math.hypot(ox, oz)) - 900, oz);
+
+    // Animated rising mist puffs along the waterfall shear zone
+    const mistTex = canvasTex(128, 128, (g, w, h) => {
+      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+      gr.addColorStop(0, "rgba(235,246,255,0.42)");
+      gr.addColorStop(0.5, "rgba(215,235,250,0.18)");
+      gr.addColorStop(1, "rgba(200,225,245,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, w, h);
+    }, { repeat: false });
+    const mistM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ map: mistTex, color: 0xe6f4ff, opacity: 0.55, side: THREE.DoubleSide }), "wellMist", kU));
+    const MIST_N = 36;
+    mistMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mistM, MIST_N);
+    for (let k = 0; k < MIST_N; k++) {
+      const f = k / MIST_N;
+      mistData.push({
+        baseU: culU + fInU * (8 + r() * 14) + fTu * (r() - 0.5) * 26,
+        baseV: culV + fInV * (8 + r() * 14) + fTv * (r() - 0.5) * 26,
+        y0: fLow + 20 + f * (-14 - fLow - 20),
+        s: 14 + r() * 24,
+        ph: r() * Math.PI * 2,
+        sp: 0.25 + r() * 0.35,
+      });
+    }
+    addTo(detailGroup, mistMesh, 1);
+  }
+
+  // ============================================================================
+  // 6. WHEELING BIRDS INSIDE THE CANYON (GPU-ANIMATED FLAPPING & THERMAL SPIRALS)
+  // ============================================================================
+  {
+    const BIRD_N = 76;
+    const r = rng(1381);
+    // Crisp 4-triangle soaring gull / swift silhouette with wing-tip attribute aWing
+    const bPos = new Float32Array([
+      // Body keel
+      0, 0, 0.75,   -0.14, 0, -0.55,   0.14, 0, -0.55,
+      // Left wing
+      -0.1, 0, 0.25,  -1.45, 0.12, -0.15,  -0.1, 0, -0.30,
+      // Right wing
+      0.1, 0, 0.25,    0.1, 0, -0.30,      1.45, 0.12, -0.15,
+    ]);
+    const bWing = new Float32Array([0, 0, 0, 0, -1, 0, 0, 0, 1]);
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute("position", new THREE.BufferAttribute(bPos, 3));
+    bg.setAttribute("aWing", new THREE.BufferAttribute(bWing, 1));
+    bg.computeVertexNormals();
+
+    const aOrbit = new Float32Array(BIRD_N * 4); // [radiusFrac, yBase, speed, phase]
+    const aOrbit2 = new Float32Array(BIRD_N * 3); // [flapFreq, yAmp, scale]
+    for (let k = 0; k < BIRD_N; k++) {
+      aOrbit.set([0.22 + r() * 0.62, 24 - r() * 155, (0.045 + r() * 0.055) * (r() < 0.5 ? 1 : -1), r() * Math.PI * 2], k * 4);
+      aOrbit2.set([5.2 + r() * 3.5, 4 + r() * 10, 0.85 + r() * 0.65], k * 3);
+    }
+    bg.setAttribute("aOrbit", new THREE.InstancedBufferAttribute(aOrbit, 4));
+    bg.setAttribute("aOrbit2", new THREE.InstancedBufferAttribute(aOrbit2, 3));
+
+    const birdM = farLayer(new THREE.MeshLambertMaterial({ color: 0xf4f0e8, side: THREE.DoubleSide }), "wellBirds", kU);
+    const bp = birdM.onBeforeCompile;
+    birdM.onBeforeCompile = (sh, rr) => {
+      bp(sh, rr);
+      sh.uniforms.uTime = cityU.uTime;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", `#include <common>
+attribute float aWing;
+attribute vec4 aOrbit;
+attribute vec3 aOrbit2;
+uniform float uTime;
+${wellGLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+float bTh = aOrbit.w + uTime * aOrbit.z;
+float bFlap = sin(uTime * aOrbit2.x + aOrbit.w * 3.0) * 0.42;
+vec3 bp2 = transformed * aOrbit2.z;
+bp2.y += abs(aWing) * bFlap * aOrbit2.z;
+float rCur = (wellR(bTh) - 34.0) * aOrbit.x;
+float bDir = sign(aOrbit.z);
+vec2 pUV = vec2(${WELL.c[0].toFixed(2)}, ${WELL.c[1].toFixed(2)}) + vec2(cos(bTh), sin(bTh)) * rCur;
+vec2 tUV = vec2(-sin(bTh), cos(bTh)) * bDir;
+vec2 nUV = vec2(tUV.y, -tUV.x);
+vec2 pXZ = vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)}) * pUV.x + vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)}) * pUV.y;
+vec2 tXZ = normalize(vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)}) * tUV.x + vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)}) * tUV.y);
+vec2 nXZ = vec2(tXZ.y, -tXZ.x);
+float bY = aOrbit.y + sin(bTh * 2.0 + aOrbit.w) * aOrbit2.y;
+transformed = vec3(pXZ.x + nXZ.x * bp2.x + tXZ.x * bp2.z, bY + bp2.y, pXZ.y + nXZ.y * bp2.x + tXZ.y * bp2.z);`);
+    };
+    birdM.customProgramCacheKey = () => "wellBirds1";
+    const bm = new THREE.InstancedMesh(bg, birdM, BIRD_N);
+    const idM = new THREE.Matrix4();
+    for (let k = 0; k < BIRD_N; k++) bm.setMatrixAt(k, idM);
+    addTo(detailGroup, bm, 0);
+  }
+
+  // ============================================================================
+  // 7. PEOPLE ON TERRACES, BRIDGES, VIEWING PLATFORM & SHAFT WALKWAYS
+  // ============================================================================
+  if (wellWalkers.length) {
+    const colored = (g, hex) => {
+      g = g.index ? g.toNonIndexed() : g;
+      const c = new THREE.Color(hex);
+      const a = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i);
+      g.setAttribute("color", new THREE.BufferAttribute(a, 3));
+      g.deleteAttribute("uv");
+      return g;
+    };
+    const pG = mergeGeometries([
+      colored(new THREE.CylinderGeometry(0.14, 0.13, 0.85, 6).translate(0, 0.44, 0), 0x2a3140),
+      colored(new THREE.CylinderGeometry(0.19, 0.15, 0.56, 7).translate(0, 1.15, 0), 0xffffff),
+      colored(new THREE.SphereGeometry(0.11, 7, 6).translate(0, 1.58, 0), 0xe8c4a6),
+    ]);
+    const wm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "wellPeople", kU);
+    const wp = wm.onBeforeCompile;
+    wm.onBeforeCompile = (sh, rr) => {
+      wp(sh, rr);
+      sh.uniforms.uTime = cityU.uTime;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec4 aMove;\nuniform float uTime;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+float mT = uTime * aMove.y + aMove.z;
+float mS = mod(mT, aMove.x);
+transformed.z += mS;
+transformed.y += abs(sin(mT * 4.2)) * 0.035 * step(0.1, aMove.y);`);
+    };
+    wm.customProgramCacheKey = () => "wellPeople1";
+    const pm = new THREE.InstancedMesh(pG, wm, wellWalkers.length);
+    const mv = new Float32Array(wellWalkers.length * 4);
+    const m4 = new THREE.Matrix4(), col = new THREE.Color();
+    const cols = [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x8e44ad, 0xd35400, 0x16a085, 0xe8d6b5];
+    wellWalkers.forEach((o, k) => {
+      const [x, z] = toXZ(o.u, o.v), [ex, ez] = toXZ(o.u + o.du, o.v + o.dv);
+      m4.makeRotationY(Math.atan2(ex - x, ez - z)).setPosition(x, o.y, z);
+      pm.setMatrixAt(k, m4);
+      pm.setColorAt(k, col.setHex(cols[Math.floor(o.c * cols.length)]));
+      mv.set([o.len, o.sp, o.ph, 0], k * 4);
+    });
+    pG.setAttribute("aMove", new THREE.InstancedBufferAttribute(mv, 4));
+    addTo(detailGroup, pm, 0);
+  }
+
+  // ============================================================================
+  // 8. THE WELL TOWER (LANDMARK ON THE RIM) + WALKABLE VIEWING APARTMENT (162 m)
+  // ============================================================================
+  const APT_Y = 162.0;
+  const APT_H = 5.4;
+  const TOWER_TOP = 198.0;
+  const [tu, tv] = wellPtUV(TOWER_A, 12.0); // origin 12 m outside wellR(TOWER_A)
+  const [tx, tz] = toXZ(tu, tv);
+  const tAng = TOWER_A + Math.PI / 2; // local +X = rim tangent, local +Z = INWARD over the Sky Well!
+  const [tf1, tf2] = [e1(tAng), e2(tAng)];
+  const tRot = rotFor(tAng);
+  const tUV = (lx, lz) => [tu + tf1[0] * lx + tf2[0] * lz, tv + tf1[1] * lx + tf2[1] * lz];
+  const tXZ = (lx, lz) => toXZ(...tUV(lx, lz));
+  const tWall = (x0, z0, x1, z1, y0, y1) => {
+    const [u0, v0] = tUV(x0, z0), [u1, v1] = tUV(x1, z1);
+    C.lines.push([u0, v0, u1, v1, y0, y1]);
+  };
+
+  {
+    const towerGrp = new THREE.Group();
+    towerGrp.position.set(tx, 0, tz);
+    towerGrp.rotation.y = tRot;
+    add(towerGrp, 0);
+
+    const aptGrp = new THREE.Group();
+    aptGrp.position.set(tx, 0, tz);
+    aptGrp.rotation.y = tRot;
+    addTo(interiorGroup, aptGrp, 0);
+
+    const tStone = [], tSteel = [], tBronze = [], tGlow = [], tGlass = [], tBalcGlass = [];
+    const pushBox = (arr, x, y, z, sx, sy, sz) => arr.push(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z));
+
+    // --- Tower Exterior Structure (Ground y=0 -> 198 m, with open lobby at y=0..6 and cantilevered Sky Apartment at y=162..167.4) ---
+    // Main lower shaft (below apartment: y = 6..161.2)
+    pushBox(tStone, 0, 83.6, 0, 17.6, 155.2, 14.8);
+    // Ground-floor flanking piers leaving an open 8 m wide front lobby facing the Sky Well (+Z)
+    pushBox(tStone, -6.4, 3.0, 0, 4.8, 6.0, 15.2);
+    pushBox(tStone,  6.4, 3.0, 0, 4.8, 6.0, 15.2);
+    pushBox(tStone,  0,   3.0, -4.5, 8.2, 6.0, 6.2); // back core behind elevator doors
+    // Sleek lobby entrance canopy + glowing sign fascia
+    pushBox(tBronze, 0, 5.6, 8.6, 11.2, 0.45, 3.8);
+    pushBox(tGlow,   0, 5.32, 9.6, 9.6, 0.14, 0.2);
+
+    // Sculptural vertical limestone fins & glowing night accent blades up the full tower
+    for (const sx of [-9.1, -4.6, 4.6, 9.1]) {
+      pushBox(tStone, sx, 80.5, 0, 0.9, 161, 15.6);
+      pushBox(tGlow,  sx, 80.5, 7.9, 0.22, 156, 0.22);
+    }
+    // Curtain wall glass facade ribbons on the lower shaft
+    pushBox(tSteel, 0, 83.6, 7.55, 16.2, 150, 0.3);
+    pushBox(tSteel, 0, 83.6, -7.55, 16.2, 150, 0.3);
+
+    // Cantilevered Sky-Prow Underside Hull & Twin Mega-Diagonal Struts (supporting the Viewing Apartment & Balcony!)
+    pushBox(tSteel, 0, APT_Y - 0.55, 14.5, 18.6, 1.1, 22.0); // apartment structural slab (z = 3.5..25.5)
+    pushBox(tBronze, 0, APT_Y - 0.18, 22.0, 18.8, 0.36, 0.45);
+    pushBox(tGlow,   0, APT_Y - 1.12, 21.8, 18.2, 0.18, 0.18);
+    // Twin diagonal mega-struts bracing from shaft (y=114, z=7.2) out to cantilevered balcony prow (y=161, z=32)
+    for (const sgn of [-1, 1]) {
+      const A = new THREE.Vector3(sgn * 6.8, 112, 7.0), B = new THREE.Vector3(sgn * 6.4, APT_Y - 0.8, 31.5);
+      const d = B.clone().sub(A);
+      const g = new THREE.BoxGeometry(1.15, d.length(), 1.35);
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      g.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
+      tSteel.push(g);
+    }
+
+    // Upper Crown above Viewing Apartment (y = 167.5..198 m) + glowing spire beacon
+    pushBox(tStone, 0, APT_Y + APT_H + 0.65, 12.0, 19.2, 1.3, 21.6); // cantilevered roof slab over apartment
+    pushBox(tGlow,  0, APT_Y + APT_H + 0.05, 22.7, 18.6, 0.16, 0.16);
+    pushBox(tStone, 0, APT_Y + APT_H + 14.5, 0, 15.2, 26.5, 13.0);
+    pushBox(tBronze, 0, TOWER_TOP - 1.0, 0, 11.0, 2.2, 9.5);
+    pushBox(tGlow,   0, TOWER_TOP + 0.3, 0, 11.4, 0.45, 9.9);
+    tSteel.push(new THREE.CylinderGeometry(0.18, 0.7, 26, 8).translate(0, TOWER_TOP + 13, 0));
+    tGlow.push(new THREE.SphereGeometry(0.95, 10, 8).translate(0, TOWER_TOP + 26.5, 0));
+
+    // --- Cantilevered Glass-Floor Balcony (z = 22..35, x = -7.6..+7.6, protruding 4 m past the sheer canyon abyss!) ---
+    const BALC_Z0 = 22.0, BALC_Z1 = 35.0, BALC_HW = 7.6;
+    // Perimeter steel frame + interior glass support beams so you see the void right under your feet
+    pushBox(tSteel, -BALC_HW, APT_Y - 0.28, (BALC_Z0 + BALC_Z1) * 0.5, 0.45, 0.55, BALC_Z1 - BALC_Z0);
+    pushBox(tSteel,  BALC_HW, APT_Y - 0.28, (BALC_Z0 + BALC_Z1) * 0.5, 0.45, 0.55, BALC_Z1 - BALC_Z0);
+    pushBox(tSteel,  0,       APT_Y - 0.28, BALC_Z1, BALC_HW * 2 + 0.45, 0.55, 0.45);
+    for (const bx of [-3.8, 0, 3.8]) pushBox(tSteel, bx, APT_Y - 0.25, (BALC_Z0 + BALC_Z1) * 0.5, 0.18, 0.35, BALC_Z1 - BALC_Z0);
+    for (const bz of [25.2, 28.5, 31.8]) pushBox(tSteel, 0, APT_Y - 0.25, bz, BALC_HW * 2, 0.18, 0.22);
+    pushBox(tGlow, 0, APT_Y - 0.04, BALC_Z1 + 0.15, BALC_HW * 2, 0.12, 0.12);
+    // Glass balcony floor panel
+    tBalcGlass.push(new THREE.PlaneGeometry(BALC_HW * 2 - 0.3, BALC_Z1 - BALC_Z0 - 0.2).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.01, (BALC_Z0 + BALC_Z1) * 0.5));
+    // Clear glass balcony balustrade (1.18 m tall) + slim bronze top rail
+    pushBox(tBronze, -BALC_HW, APT_Y + 1.18, (BALC_Z0 + BALC_Z1) * 0.5, 0.10, 0.07, BALC_Z1 - BALC_Z0);
+    pushBox(tBronze,  BALC_HW, APT_Y + 1.18, (BALC_Z0 + BALC_Z1) * 0.5, 0.10, 0.07, BALC_Z1 - BALC_Z0);
+    pushBox(tBronze,  0,       APT_Y + 1.18, BALC_Z1, BALC_HW * 2 + 0.1, 0.07, 0.10);
+    pushBox(tGlass, -BALC_HW, APT_Y + 0.60, (BALC_Z0 + BALC_Z1) * 0.5, 0.04, 1.10, BALC_Z1 - BALC_Z0);
+    pushBox(tGlass,  BALC_HW, APT_Y + 0.60, (BALC_Z0 + BALC_Z1) * 0.5, 0.04, 1.10, BALC_Z1 - BALC_Z0);
+    pushBox(tGlass,  0,       APT_Y + 0.60, BALC_Z1, BALC_HW * 2, 1.10, 0.04);
+
+    // --- Floor-to-Ceiling Panoramic Glass Wall on the Apartment (z = 22, with open 3.8 m center sliding door!) ---
+    const APT_HW = 8.8;
+    // Left & right floor-to-ceiling front glass panes + corner wrap glass
+    pushBox(tGlass, -5.35, APT_Y + APT_H * 0.5, BALC_Z0, 6.9, APT_H - 0.2, 0.06);
+    pushBox(tGlass,  5.35, APT_Y + APT_H * 0.5, BALC_Z0, 6.9, APT_H - 0.2, 0.06);
+    // Side panoramic corner windows (z = 12..22)
+    pushBox(tGlass, -APT_HW, APT_Y + APT_H * 0.5, 17.0, 0.06, APT_H - 0.2, 10.0);
+    pushBox(tGlass,  APT_HW, APT_Y + APT_H * 0.5, 17.0, 0.06, APT_H - 0.2, 10.0);
+    // Slim dark bronze window mullions + open sliding-door frame
+    for (const mx of [-APT_HW, -5.4, -1.9, 1.9, 5.4, APT_HW]) pushBox(tBronze, mx, APT_Y + APT_H * 0.5, BALC_Z0, 0.14, APT_H, 0.18);
+    pushBox(tBronze, 0, APT_Y + APT_H - 0.12, BALC_Z0, APT_HW * 2, 0.22, 0.2);
+
+    // Ground & Apartment Glowing Brass Elevator Doors
+    const buildLiftDoor = (yBase, zPos) => {
+      pushBox(tBronze, 0, yBase + 1.55, zPos, 3.2, 3.1, 0.35);
+      pushBox(tSteel, -0.68, yBase + 1.4, zPos + 0.12, 1.24, 2.75, 0.16);
+      pushBox(tSteel,  0.68, yBase + 1.4, zPos + 0.12, 1.24, 2.75, 0.16);
+      pushBox(tGlow,   0, yBase + 2.95, zPos + 0.20, 2.4, 0.16, 0.08);
+      pushBox(tGlow,   1.85, yBase + 1.35, zPos + 0.18, 0.22, 0.38, 0.08); // call button panel
+    };
+    buildLiftDoor(0.05, -1.25);      // Ground lobby elevator door
+    buildLiftDoor(APT_Y, 2.05);      // Viewing Apartment elevator door (back wall at z = 2.0)
+
+    // Lobby signboard texture
+    const signTex = canvasTex(512, 96, (g, w, h) => {
+      g.fillStyle = "#181c22"; g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#d8b478"; g.lineWidth = 4; g.strokeRect(4, 4, w - 8, h - 8);
+      g.fillStyle = "#ffe6b8"; g.font = "600 34px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText("WELL TOWER · SKY APARTMENT", w / 2, h / 2 + 2);
+    }, { repeat: false });
+    const signM = farLayer(new THREE.MeshBasicMaterial({ map: signTex }), "wellTowerSign", kU);
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.35), signM);
+    signMesh.position.set(0, 5.65, 10.55);
+    addTo(towerGrp, signMesh, 0);
+
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tStone), stoneM), 0);
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tSteel), darkSteelM), 0);
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tBronze), bronzeM), 0);
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tGlow), canopyGlowM), 0);
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tGlass), aptGlassM), 1);
+    addTo(towerGrp, new THREE.Mesh(safeMerge(tBalcGlass), walkGlassM), 1);
+
+    // --- Viewing Apartment Walkable Interior (Furnished Living Room, Kitchen Bar, Sofa, Plants, Lamps) ---
+    const woodTex = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = "#9c744e"; g.fillRect(0, 0, w, h);
+      const rw = rng(1399);
+      for (let y = 0; y < h; y += 16) {
+        const shade = (rw() - 0.5) * 20;
+        g.fillStyle = `rgb(${(156 + shade) | 0},${(116 + shade * 0.8) | 0},${(78 + shade * 0.6) | 0})`;
+        g.fillRect(0, y, w, 15);
+        g.fillStyle = "rgba(55,35,20,0.25)";
+        g.fillRect(0, y + 15, w, 1);
+      }
+    });
+    woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+    woodTex.repeat.set(6, 7);
+    const floorMat = farLayer(new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.55, metalness: 0.05 }), "aptFloor", kU);
+    const plasterM = farLayer(new THREE.MeshStandardMaterial({ color: 0xebe4d8, roughness: 0.88 }), "aptPlaster", kU);
+    const walnutM = farLayer(new THREE.MeshStandardMaterial({ color: 0x4b3322, roughness: 0.55, metalness: 0.08 }), "aptWalnut", kU);
+    const marbleM = farLayer(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.22, metalness: 0.06 }), "aptMarble", kU);
+    const linenM = farLayer(new THREE.MeshStandardMaterial({ color: 0xd9cfc0, roughness: 0.92 }), "aptLinen", kU);
+    const accentM = farLayer(new THREE.MeshStandardMaterial({ color: 0xa65239, roughness: 0.88 }), "aptAccent", kU);
+    const rugM = farLayer(new THREE.MeshStandardMaterial({ color: 0xc8bca8, roughness: 0.96 }), "aptRug", kU);
+    const leafM = farLayer(new THREE.MeshLambertMaterial({ color: 0x3b6e34, flatShading: true }), "aptLeaf", kU);
+    const lampM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe4b5 }), "aptLamp", kU);
+
+    // Floor & ceiling
+    addTo(aptGrp, new THREE.Mesh(new THREE.PlaneGeometry(APT_HW * 2, 20.2).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.02, 12.0), floorMat), 0);
+    // Solid interior walls (back wall z=2.0, left & right solid sections z=2..12, ceiling)
+    const iPlaster = [], iWalnut = [], iMarble = [], iLinen = [], iAccent = [], iLeaf = [], iLamp = [];
+    pushBox(iPlaster, 0, APT_Y + APT_H * 0.5, 1.9, APT_HW * 2 + 0.4, APT_H, 0.35);
+    pushBox(iPlaster, -APT_HW - 0.15, APT_Y + APT_H * 0.5, 7.0, 0.35, APT_H, 10.2);
+    pushBox(iPlaster,  APT_HW + 0.15, APT_Y + APT_H * 0.5, 7.0, 0.35, APT_H, 10.2);
+    pushBox(iPlaster, 0, APT_Y + APT_H - 0.08, 12.0, APT_HW * 2, 0.16, 20.0);
+    // Decorative walnut slat feature wall beside the elevator
+    for (let sx = -7.8; sx <= -2.4; sx += 0.38) pushBox(iWalnut, sx, APT_Y + APT_H * 0.5, 2.12, 0.14, APT_H - 0.4, 0.12);
+    for (let sx =  2.4; sx <=  7.8; sx += 0.38) pushBox(iWalnut, sx, APT_Y + APT_H * 0.5, 2.12, 0.14, APT_H - 0.4, 0.12);
+    // Warm ceiling cove light strips
+    pushBox(iLamp, -APT_HW + 0.4, APT_Y + APT_H - 0.22, 12.0, 0.14, 0.10, 19.0);
+    pushBox(iLamp,  APT_HW - 0.4, APT_Y + APT_H - 0.22, 12.0, 0.14, 0.10, 19.0);
+
+    // Living Room: Woven rug + L-shaped sectional sofa facing the panoramic Sky Well view (+Z) + coffee table + lounge chair
+    addTo(aptGrp, new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.04, 5.4).translate(2.4, APT_Y + 0.04, 15.6), rugM), 0);
+    // Main sofa (facing +Z, centered at x=2.4, z=13.2)
+    pushBox(iWalnut, 2.4, APT_Y + 0.14, 13.2, 4.8, 0.22, 1.15);
+    pushBox(iLinen,  2.4, APT_Y + 0.42, 13.25, 4.6, 0.36, 1.05);
+    pushBox(iLinen,  2.4, APT_Y + 0.78, 12.78, 4.6, 0.58, 0.24); // backrest
+    pushBox(iLinen,  0.18, APT_Y + 0.62, 13.25, 0.24, 0.42, 1.05); // left arm
+    // Chaise extension on right side (x=4.6, z=14.6)
+    pushBox(iWalnut, 4.55, APT_Y + 0.14, 14.5, 1.25, 0.22, 2.4);
+    pushBox(iLinen,  4.55, APT_Y + 0.42, 14.5, 1.18, 0.36, 2.3);
+    pushBox(iLinen,  5.08, APT_Y + 0.62, 14.1, 0.22, 0.42, 2.2);
+    // Throw pillows
+    pushBox(iAccent, 0.85, APT_Y + 0.74, 13.05, 0.52, 0.42, 0.18);
+    pushBox(iAccent, 4.10, APT_Y + 0.74, 13.05, 0.52, 0.42, 0.18);
+    // Low walnut & marble coffee table
+    pushBox(iWalnut, 2.1, APT_Y + 0.22, 15.8, 2.2, 0.36, 1.2);
+    pushBox(iMarble, 2.1, APT_Y + 0.42, 15.8, 2.24, 0.06, 1.24);
+    // Sculptural terracotta accent armchair facing the corner view
+    pushBox(iAccent, -2.1, APT_Y + 0.42, 16.4, 1.05, 0.36, 1.0);
+    pushBox(iAccent, -2.52, APT_Y + 0.78, 16.4, 0.24, 0.55, 1.0);
+    // Sideboard credenza along east wall with glowing table lamp
+    pushBox(iWalnut, 8.15, APT_Y + 0.42, 8.0

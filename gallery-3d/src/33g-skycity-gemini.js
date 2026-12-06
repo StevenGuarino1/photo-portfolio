@@ -29,10 +29,10 @@
     root.position.set(C.x, C.y, C.z);
     root.userData.keep = true;
     const parts = [];
-    const add = (mesh, order) => {
+    const add = (mesh, order, parent = root) => {
       mesh.frustumCulled = false;
       mesh.userData.order = order; // 0 solid, 1 glass
-      root.add(mesh);
+      parent.add(mesh);
       parts.push(mesh);
       return mesh;
     };
@@ -73,7 +73,31 @@
     const HILL = { c: [-891, 125], r0: 110, r1: 480, top: 64 };
     const OLDHILL = { c: [485, 875], r: 340, top: 40 };
     const BOWL = { c: [-468, -599], r0: 120, r1: 420, depth: 46 };
-    const WELL = { c: [-546, 873], r: 160, ro: 163.5 };
+    // Organic Sky Well canyon mouth (~2.67x area of old r=160 circle; smooth irregular silhouette)
+    const WELL = { c: [-515, 855], r: 260, ro: 263.5 };
+    const wellR = (a) => 260
+      + 30 * Math.sin(2 * a + 0.55)
+      + 22 * Math.cos(3 * a - 0.85)
+      + 14 * Math.sin(4 * a + 1.9)
+      + 8 * Math.cos(5 * a + 0.4);
+    const wellRo = (a) => wellR(a) + 3.5;
+    const wellMargin = (u, v) => {
+      const du = u - WELL.c[0], dv = v - WELL.c[1];
+      return Math.hypot(du, dv) - wellR(Math.atan2(dv, du));
+    };
+    const wellPtUV = (a, off = 0) => {
+      const rr = wellR(a) + off;
+      return [WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr];
+    };
+    const wellGLSL = `
+      float wellR(float a) {
+        return 260.0 + 30.0 * sin(2.0 * a + 0.55) + 22.0 * cos(3.0 * a - 0.85) + 14.0 * sin(4.0 * a + 1.9) + 8.0 * cos(5.0 * a + 0.4);
+      }
+      float wellMarginXZ(vec2 p) {
+        vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)}))) - vec2(${WELL.c[0].toFixed(2)}, ${WELL.c[1].toFixed(2)});
+        return length(uv) - wellR(atan(uv.y, uv.x));
+      }`;
+    C.wellR = wellR; C.wellMargin = wellMargin; C.wellPtUV = wellPtUV;
     const GTOWER = { c: [-1148, 351] };
     const MUSEUM = { c: [1009, -788] };
     const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
@@ -95,11 +119,11 @@
     const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
     C.hR = hR; C.RIM = RIM; C.inRim = inRim;
 
-    // Canal polyline (from Plaza to Sky Well culvert)
+    // Canal polyline (from Plaza to organic Sky Well culvert)
     const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(113, 650)];
     {
-      const [px, py] = CANAL[CANAL.length - 1], dx = px - WELL.c[0], dy = py - WELL.c[1], l = Math.hypot(dx, dy);
-      CANAL.push([WELL.c[0] + (dx / l) * (WELL.ro + 14), WELL.c[1] + (dy / l) * (WELL.ro + 14)]);
+      const [px, py] = CANAL[CANAL.length - 1], ca = Math.atan2(py - WELL.c[1], px - WELL.c[0]);
+      CANAL.push(wellPtUV(ca, 17.5));
     }
     const CANAL_W = 7;
     C.canalW = CANAL_W;
@@ -117,8 +141,8 @@
 
     const rD = (th) => 635 + 32 * Math.sin(3 * th + 0.7) + 14 * Math.sin(5 * th);
     const rO = (th) => {
-      const d = angDiff(th, 122 * DEG);
-      return 1075 + 32 * Math.sin(2 * th + 1) + 14 * Math.sin(5 * th + 2) + 185 * Math.exp(-((d / 0.25) ** 2));
+      const d = angDiff(th, 121 * DEG);
+      return 1075 + 32 * Math.sin(2 * th + 1) + 14 * Math.sin(5 * th + 2) + 235 * Math.exp(-((d / 0.30) ** 2));
     };
     C.rO = rO;
 
@@ -174,7 +198,7 @@
       if (doh < OLDHILL.r) h += OLDHILL.top * sm((OLDHILL.r - doh) / (OLDHILL.r * 0.85));
       const db = Math.hypot(u - BOWL.c[0], v - BOWL.c[1]);
       if (db < BOWL.r1) h -= BOWL.depth * sm((BOWL.r1 - db) / (BOWL.r1 - BOWL.r0));
-      h *= sm((Math.hypot(u - WELL.c[0], v - WELL.c[1]) - WELL.ro - 45) / 70);
+      h *= sm((wellMargin(u, v) - 52) / 70);
       if (u > 900 && Math.abs(v) < 60) h *= sm((Math.abs(v) - 30) / 30);
       h *= 1 - sm((r - 1255) / 155);
       return h;
@@ -189,7 +213,7 @@
       { id: "oldCrown",  c: [485, 875],   r: 36,  pull: 240, w: 1.8 },
       { id: "oldMarket", c: [640, 490],   r: 28,  pull: 190, w: 1.3 },
       { id: "canalSq",   c: [-260, 560],  r: 30,  pull: 180, w: 1.2 },
-      { id: "well",      c: WELL.c,       r: 205, pull: 330, w: 2.6 },
+      { id: "well",      c: WELL.c,       r: 305, pull: 420, w: 2.8 },
       { id: "clock",     c: HILL.c,       r: 72,  pull: 290, w: 2.2 },
       { id: "gardenT",   c: GTOWER.c,     r: 36,  pull: 170, w: 1.2 },
       { id: "engine",    c: BOWL.c,       r: 175, pull: 310, w: 2.4 },
@@ -245,7 +269,7 @@
     const inForbidden = (u, v, margin = 0) => {
       const r = Math.hypot(u, v);
       if (r < PLAZA - 8 - margin || r > 1372 + margin) return true;
-      if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 30 - margin) return true;
+      if (wellMargin(u, v) < 42 - margin) return true;
       if (Math.hypot(u - BOWL.c[0], v - BOWL.c[1]) < 168 - margin) return true;
       if (Math.hypot(u - HILL.c[0], v - HILL.c[1]) < 62 - margin) return true;
       if (Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) < 80 - margin) return true;
@@ -332,10 +356,10 @@
         });
         addPolyline(qPts, 14, "collector");
       }
-      addPolyline(circlePts(WELL.c[0], WELL.c[1], 205, 44), 16, "collector", true);
-      addPolyline([[WELL.c[0] + Math.cos(122 * DEG) * 205, WELL.c[1] + Math.sin(122 * DEG) * 205], pol(122, 1368)], 16, "collector");
-      addPolyline([[WELL.c[0] + Math.cos(96 * DEG) * 205, WELL.c[1] + Math.sin(96 * DEG) * 205], pol(100, rO(100 * DEG))], 14, "collector");
-      addPolyline([[WELL.c[0] + Math.cos(146 * DEG) * 205, WELL.c[1] + Math.sin(146 * DEG) * 205], pol(144, rO(144 * DEG))], 14, "collector");
+      addPolyline(Array.from({ length: 64 }, (_, i) => wellPtUV((i / 64) * Math.PI * 2, 50)), 16, "collector", true);
+      addPolyline([wellPtUV(122 * DEG, 50), pol(122, 1368)], 16, "collector");
+      addPolyline([wellPtUV(96 * DEG, 50), pol(98, rO(98 * DEG))], 14, "collector");
+      addPolyline([wellPtUV(150 * DEG, 50), pol(148, rO(148 * DEG))], 14, "collector");
 
       // Engine Canyon & Core Overlook Loop
       addPolyline(sampleCurve(pol(232, PLAZA - 4), [-240, -290], [-300, -370], [-355, -455], 10), 20, "arterial");
@@ -871,7 +895,7 @@
         for (let i = 0; i < nodeY.length; i++) {
           const [u, v] = C.roads.nodes[i];
           const r = Math.hypot(u, v);
-          if (r < 540 || r > 1340 || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 65) continue;
+          if (r < 540 || r > 1340 || wellMargin(u, v) < 72) continue;
           let ws = 1.5, hs = nodeY[i] * 1.5;
           for (const [nb, wt] of adj[i]) { ws += wt; hs += nodeY[nb] * wt; }
           next[i] = hs / ws;
@@ -1081,7 +1105,7 @@
         const center = polyCenter(pts);
         const rc = Math.hypot(center[0], center[1]);
         if (rc < PLAZA + 6 || rc > 1368) continue;
-        if (Math.hypot(center[0] - WELL.c[0], center[1] - WELL.c[1]) < WELL.ro + 38) continue;
+        if (wellMargin(center[0], center[1]) < 46) continue;
         if (Math.hypot(center[0] - BOWL.c[0], center[1] - BOWL.c[1]) < 178) continue;
         if (Math.hypot(center[0] - HILL.c[0], center[1] - HILL.c[1]) < 74) continue;
         if (Math.hypot(center[0] - MUSEUM.c[0], center[1] - MUSEUM.c[1]) < 88) continue;
@@ -1112,7 +1136,7 @@
           if (depth >= 10 || a2 <= dd.lotArea * (0.75 + r() * 0.55) || Math.min(ob.w, ob.h) < dd.minW) {
             const lc = polyCenter(poly);
             if (onRoad(lc[0], lc[1], 2.5) || segDist(lc[0], lc[1], CANAL) < CANAL_W + 5) return;
-            if (Math.hypot(lc[0] - WELL.c[0], lc[1] - WELL.c[1]) < WELL.ro + 34) return;
+            if (wellMargin(lc[0], lc[1]) < 42) return;
             if (Math.hypot(lc[0] - BOWL.c[0], lc[1] - BOWL.c[1]) < 172) return;
             if (Math.hypot(lc[0] - HILL.c[0], lc[1] - HILL.c[1]) < 68) return;
             if (Math.hypot(lc[0] - MUSEUM.c[0], lc[1] - MUSEUM.c[1]) < 84) return;
@@ -1260,29 +1284,7 @@
         boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.72, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
         nb++;
       }
-      // Sky Well edge ring of cafés & homes (inside the Sky Well Ring Road)
-      {
-        const R0 = WELL.ro + 20, DEPTH = 11, N = 44;
-        const [ex, ey] = [CANAL[CANAL.length - 2][0] - WELL.c[0], CANAL[CANAL.length - 2][1] - WELL.c[1]];
-        const canalA = Math.atan2(ey, ex);
-        const angGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-        C.wellRing = { R0, DEPTH, canalA, gaps: [] };
-        const tones = [0xe7dcc6, 0xd9c7a8, 0xc9b49a, 0xe9e2d4, 0xb99a7c, 0xd3c3ad];
-        for (let i = 0; i < N; i++) {
-          const a = ((i + 0.5) / N) * Math.PI * 2;
-          if (angGap(a, canalA) < 0.16) continue;
-          if ([0.785, 2.356, 3.927, 5.498].some((g) => angGap(a, canalA + g) < 0.06)) continue;
-          const rm = R0 + DEPTH / 2, u = WELL.c[0] + Math.cos(a) * rm, v = WELL.c[1] + Math.sin(a) * rm;
-          const sx = ((Math.PI * 2 * R0) / N) * (0.86 + r() * 0.1), floors = 2 + Math.floor(r() * 3);
-          const g0 = H(u, v), h = 3.4 * floors;
-          const lot = { dd: { id: "canal" }, h, t: g0 + h, b: g0 - 1.5, u, v, a: a + Math.PI / 2, hx: sx / 2, hy: DEPTH / 2 };
-          const box = { u, v, a: a + Math.PI / 2, sx, sz: DEPTH, y0: g0 - 1.5, y1: g0 + h, tone: tones[Math.floor(r() * tones.length)], style: r() < 0.5 ? 2 : 1, top: lot, gy: g0 };
-          if (r() < 0.55) box.roof = ROOFS.old;
-          boxes.push(box);
-          const [f1, f2] = [e1(box.a), e2(box.a)];
-          C.solid.push({ c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx2, sy2]) => [u + f1[0] * sx / 2 * sx2 + f2[0] * DEPTH / 2 * sy2, v + f1[1] * sx / 2 * sx2 + f2[1] * DEPTH / 2 * sy2]), b: g0 - 1.5, t: g0 + h });
-        }
-      }
+      // (Organic Sky Well cafés & balconies now built in 33w-skywell.js)
     }
     const rotFor = (a) => { const [eu, ev] = e1(a); const dx = D.x * eu + P.x * ev, dz = D.y * eu + P.y * ev; return Math.atan2(-dz, dx); };
 
@@ -1781,9 +1783,9 @@
       landmarks.push({ name: "Seven Spires", u: 0, v: 0 });
     }
 
-    // Sky Well at (-546, 873)
+    // Organic Sky Well District + Well Tower & Viewing Apartment (33w-skywell.js)
     const [wx, wz] = toXZ(...WELL.c);
-    C.well = { x: wx, z: wz, r: WELL.r, ro: WELL.ro, c: WELL.c };
+    C.well = { x: wx, z: wz, r: WELL.r, ro: WELL.ro, c: WELL.c, wellR, wellMargin };
     C.lines = C.lines ?? [];
     const coneY = (rho) => -6 * S - ((C.R - rho) / (C.R * 0.68)) * 130 * S;
     const coneGLSL = `float coneY(float rho) { return ${(-6 * S).toFixed(2)} - ((${C.R.toFixed(1)} - rho) / ${(C.R * 0.68).toFixed(1)}) * ${(130 * S).toFixed(2)}; }`;
@@ -1802,189 +1804,12 @@
       m.customProgramCacheKey = () => key;
       return m;
     };
-    const homeWall = (key, { floor = 3.4, bay = 2.8, y0 = 0, doors = false, clip = false } = {}) => {
-      const m = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.05, side: THREE.BackSide }), key, kU);
-      const p = m.onBeforeCompile;
-      m.onBeforeCompile = (sh, rr) => {
-        p(sh, rr);
-        Object.assign(sh.uniforms, cityU);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHW;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHW = transformed;");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-          varying vec3 vHW;
-          uniform float uNight;
-          ${coneGLSL}
-          float hH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`)
-          .replace("#include <clipping_planes_fragment>", `${clip ? "if (vHW.y < coneY(length(vHW.xz))) discard;" : ""}\n#include <clipping_planes_fragment>`)
-          .replace("#include <color_fragment>", `#include <color_fragment>
-          vec2 hd = vHW.xz - vec2(${wx.toFixed(2)}, ${wz.toFixed(2)});
-          float along = atan(hd.y, hd.x) * length(hd);
-          float fl = (vHW.y - (${y0.toFixed(2)})) / ${floor.toFixed(2)}, bay = along / ${bay.toFixed(2)};
-          float fy = fract(fl), fx = fract(bay);
-          float hw = 2.0 + floor(hH(vec3(floor(bay / 3.0), floor(fl / 3.0), 1.0)) * 3.0);
-          float hid = floor(bay / hw);
-          float tone = hH(vec3(hid, floor(fl / 3.0), 2.0));
-          vec3 wallC = mix(mix(vec3(0.86, 0.80, 0.70), vec3(0.72, 0.52, 0.40), step(0.55, tone)), vec3(0.62, 0.68, 0.72), step(0.82, tone));
-          float seam = 1.0 - step(0.04, fract(bay / hw));
-          float win = step(0.22, fx) * step(fx, 0.78) * step(0.28, fy) * step(fy, 0.82);
-          ${doors ? "float door = step(fl, 1.0) * step(0.35, fx) * step(fx, 0.65) * step(fy, 0.78) * step(0.5, hH(vec3(floor(bay), 3.0, 3.0))); win = max(win * (1.0 - step(fl, 1.0)), 0.0);" : "float door = 0.0;"}
-          float slab = 1.0 - step(0.07, fy);
-          float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
-          win = mix(win, 0.4, aa); slab = mix(slab, 0.07, aa); door *= 1.0 - aa;
-          diffuseColor.rgb = wallC;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.07, 0.08), win);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.12, 0.08), door);
-          diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.5, max(slab, seam * (1.0 - aa)));
-          float lit = step(hH(vec3(floor(bay), floor(fl), 5.0)), 0.3 + 0.5 * uNight);
-          vec3 glow = mix(vec3(1.0, 0.74, 0.45), vec3(1.0, 0.86, 0.62), hH(vec3(floor(bay), floor(fl), 6.0)));
-          vec3 hEm = glow * (win * lit * (0.05 + uNight * 0.6) + door * uNight * 0.25);`)
-          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.15, win);")
-          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += hEm;");
-      };
-      m.customProgramCacheKey = () => key;
-      return m;
-    };
-    const wellPt = (rad, a) => toXZ(WELL.c[0] + Math.cos(a) * rad, WELL.c[1] + Math.sin(a) * rad);
-    {
-      const ringAt = (r0, r1, y, m, n = 160) => add(new THREE.Mesh(new THREE.RingGeometry(r0, r1, n, 1).rotateX(-Math.PI / 2).translate(wx, y, wz), m), 0);
-      add(new THREE.Mesh(new THREE.CircleGeometry(WELL.r + 1, 128).rotateX(-Math.PI / 2).translate(wx, 0.03, wz), seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.1 }), "cityWellGlass", kU))), 1);
-      ringAt(WELL.r - 0.5, WELL.ro + 0.5, 0.06, metalM, 192);
-      ringAt(WELL.ro - 0.9, WELL.ro - 0.5, 0.09, C.glowM, 192);
-      for (let k = 0; k < 8; k++) {
-        const st2 = add(new THREE.Mesh(new THREE.BoxGeometry(WELL.r * 2, 0.4, 0.8).translate(0, 0.08, 0), metalM), 0);
-        st2.position.set(wx, 0, wz);
-        st2.rotation.y = (k * Math.PI) / 8;
-      }
-      for (const rr of [55, 110]) ringAt(rr - 0.4, rr + 0.4, 0.08, metalM, 128);
-    }
-    {
-      const top = 0, bot = -440;
-      add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r, WELL.r, top - bot, 160, 1, true).translate(wx, (top + bot) / 2, wz), homeWall("cityShaftHomes", { floor: 3.6, bay: 3, y0: top, clip: true })), 0);
-      const ledgeG = [], edgeG = [];
-      for (let y = top - 14.4; y > bot; y -= 14.4) {
-        ledgeG.push(new THREE.RingGeometry(WELL.r - 3.5, WELL.r, 128, 1).rotateX(-Math.PI / 2).translate(wx, y, wz));
-        edgeG.push(new THREE.CylinderGeometry(WELL.r - 3.5, WELL.r - 3.5, 0.35, 128, 1, true).translate(wx, y + 0.9, wz));
-      }
-      add(new THREE.Mesh(mergeGeometries(ledgeG), hullClip(farLayer(new THREE.MeshStandardMaterial({ color: 0x5c5850, roughness: 0.8, side: THREE.DoubleSide }), "cityLedge", kU), "cityLedge2")), 0);
-      add(new THREE.Mesh(mergeGeometries(edgeG), hullClip(farLayer(new THREE.MeshBasicMaterial({ color: 0xffd9a0, side: THREE.DoubleSide }), "cityLedgeLit", kU), "cityLedgeLit2")), 0);
-      const r = rng(921);
-      const pods = [];
-      for (let k = 0; k < 420; k++) {
-        const a = r() * Math.PI * 2;
-        const [px, pz] = [WELL.c[0] + Math.cos(a) * WELL.r, WELL.c[1] + Math.sin(a) * WELL.r];
-        const floorY = coneY(Math.hypot(...toXZ(px, pz))) + 6;
-        const y = top - 6 - r() * (top - 6 - floorY);
-        if (y < floorY) continue;
-        pods.push({ a, y, w: 5 + r() * 7, h: 3.6 * (1 + Math.floor(r() * 2)), d: 2.5 + r() * 4 });
-      }
-      if (pods.length) {
-        const pg = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-        pg.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(pods.length).fill(1), 1));
-        pg.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(pods.length), 1));
-        const pm = new THREE.InstancedMesh(pg, C.bldMat, pods.length);
-        const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
-        const col = new THREE.Color();
-        const tones = [0xd9cdb8, 0xb98a68, 0xa6b2b8, 0xe6dfd0, 0x9c6b52];
-        pods.forEach((o, k) => {
-          const [x, z] = wellPt(WELL.r - o.d / 2, o.a);
-          q.setFromAxisAngle(Y1, Math.atan2(x - wx, z - wz));
-          m4.compose(ps.set(x, o.y, z), q, sc.set(o.w, o.h, o.d));
-          pm.setMatrixAt(k, m4);
-          pm.setColorAt(k, col.setHex(tones[k % tones.length]));
-        });
-        add(pm, 0);
-      }
-      const tubeM = seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xcfe8ff, opacity: 0.25, side: THREE.DoubleSide }), "cityLiftTube", kU));
-      const cabM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff0d0 }), "cityLiftCab", kU);
-      C.lifts = [];
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + 0.3;
-        const [x, z] = wellPt(WELL.r - 4, a);
-        const low = coneY(Math.hypot(x, z)) + 4;
-        add(new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, top + 12 - low, 16, 1, true).translate(x, (top + 12 + low) / 2, z), tubeM), 1);
-        const cab = add(new THREE.Mesh(new THREE.BoxGeometry(3, 3.2, 3), cabM), 0);
-        cab.position.set(x, top, z);
-        C.lifts.push({ cab, top: top + 1, low: low + 2, ph: k * 1.7, sp: 0.012 + (k % 3) * 0.004 });
-      }
-      {
-        const R1 = C.wellRing.R0 - 4;
-        const tables = [], rT = rng(977);
-        for (let k = 0; k < 150; k++) {
-          const a = rT() * Math.PI * 2;
-          if (Math.abs(Math.atan2(Math.sin(a - C.wellRing.canalA), Math.cos(a - C.wellRing.canalA))) < 0.2) continue;
-          const rr = R1 - rT() * 2.5;
-          tables.push(toXZ(WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr));
-        }
-        const tableG = mergeGeometries([new THREE.CylinderGeometry(0.45, 0.45, 0.05, 12).translate(0, 0.74, 0), new THREE.CylinderGeometry(0.04, 0.04, 0.74, 6).translate(0, 0.37, 0), new THREE.CylinderGeometry(0.025, 0.025, 2.3, 6).translate(0, 1.15, 0)]);
-        const tm3 = new THREE.InstancedMesh(tableG, farLayer(new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.5, metalness: 0.4 }), "cityTable", kU), tables.length);
-        const um = new THREE.InstancedMesh(new THREE.ConeGeometry(1.35, 0.55, 8, 1, true).translate(0, 2.35, 0), farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), "cityUmbrella", kU), tables.length);
-        const m4 = new THREE.Matrix4(), col = new THREE.Color(), ucols = [0xb8322a, 0xf2efe6, 0x2f6b4f, 0xe0a83a, 0x2c4e78];
-        tables.forEach(([x, z], k) => {
-          m4.makeTranslation(x, 0, z);
-          tm3.setMatrixAt(k, m4);
-          um.setMatrixAt(k, m4);
-          um.setColorAt(k, col.setHex(ucols[k % ucols.length]));
-        });
-        add(tm3, 0);
-        add(um, 0);
-        const glassM2 = seeThrough(farLayer(new THREE.MeshStandardMaterial({ color: 0xbfdcea, roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35 }), "cityLiftHouse", kU));
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2 + 0.3;
-          const [x, z] = wellPt(WELL.ro + 6, a);
-          add(new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 3.6, 16, 1, true).translate(x, 1.8, z), glassM2), 1);
-          const cap = add(new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.35, 16).translate(x, 3.8, z), metalM), 0);
-          cap.castShadow = true;
-          add(new THREE.Mesh(new THREE.TorusGeometry(3.9, 0.12, 6, 24).rotateX(Math.PI / 2).translate(x, 3.6, z), glowM), 0);
-          const [ux, uz] = [x * D.x + z * D.y, x * P.x + z * P.y];
-          ring(ux, uz, 3.4, -1, 4, 12);
-        }
-      }
-      const vines = [];
-      for (let k = 0; k < 260; k++) {
-        const a = r() * Math.PI * 2;
-        const [x, z] = wellPt(WELL.r - 0.6, a);
-        const y = top - r() * 200;
-        if (y - 10 < coneY(Math.hypot(x, z))) continue;
-        vines.push({ x, z, a, y, l: 6 + r() * 26 });
-      }
-      const vm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0), farLayer(new THREE.MeshLambertMaterial({ color: 0x3b6a2c }), "cityVine", kU), vines.length);
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0);
-      vines.forEach((o, k) => {
-        q.setFromAxisAngle(Y1, Math.atan2(o.x - wx, o.z - wz));
-        vm.setMatrixAt(k, m4.compose(new THREE.Vector3(o.x, o.y, o.z), q, new THREE.Vector3(2 + r() * 3, o.l, 0.8)));
-      });
-      add(vm, 0);
-      const fallTex = canvasTex(64, 256, (g, w, h) => {
-        g.clearRect(0, 0, w, h);
-        const rr = rng(911);
-        for (let i = 0; i < 110; i++) {
-          const x = rr() * w, y = rr() * h, l = 20 + rr() * 90;
-          g.fillStyle = `rgba(235,245,255,${0.25 + rr() * 0.5})`;
-          g.fillRect(x, y, 1 + rr() * 2, l);
-          g.fillRect(x, y - h, 1 + rr() * 2, l);
-        }
-      });
-      fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping;
-      fallTex.repeat.set(5, 3);
-      C.fallTex = fallTex;
-      const [lu, lv] = CANAL[CANAL.length - 1];
-      const fa = Math.atan2(lv - WELL.c[1], lu - WELL.c[0]);
-      const [fxw, fzw] = wellPt(WELL.r, fa);
-      const th = Math.atan2(fxw - wx, fzw - wz);
-      const fallMat = (key) => seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xdcefff, map: fallTex, transparent: true, side: THREE.DoubleSide }), key, kU));
-      const fTop = top - 18;
-      add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r - 9, WELL.r - 9, fTop - bot, 16, 1, true, th - 0.11, 0.22).translate(wx, (fTop + bot) / 2, wz), hullClip(fallMat("cityFall"), "cityFall2")), 1);
-      const [ax, az] = wellPt(WELL.r - 1.5, fa);
-      const arch = add(new THREE.Mesh(new THREE.BoxGeometry(26, 14, 3), farLayer(new THREE.MeshStandardMaterial({ color: 0x14171b, roughness: 0.6 }), "cityArch", kU)), 0);
-      arch.position.set(ax, fTop - 4, az);
-      arch.rotation.y = th;
-      const lint = add(new THREE.Mesh(new THREE.BoxGeometry(28, 0.8, 3.4), C.glowM), 0);
-      lint.position.set(ax, fTop + 3.4, az);
-      lint.rotation.y = th;
-      const ox = wx + Math.sin(th) * (WELL.r - 9), oz = wz + Math.cos(th) * (WELL.r - 9);
-      const plume = add(new THREE.Mesh(new THREE.CylinderGeometry(16, 170, 1800, 24, 1, true), fallMat("cityPlume")), 1);
-      plume.position.set(ox, coneY(Math.hypot(ox, oz)) - 900, oz);
-      landmarks.push({ name: "Sky Well", u: WELL.c[0], v: WELL.c[1] });
-    }
+    C.skyWell = buildSkyWell({
+      C, root, add, farLayer, kU, cityU, toXZ, D, P, H, e1, e2, rotFor,
+      WELL, wellR, wellRo, wellMargin, wellPtUV, wellGLSL,
+      coneY, coneGLSL, hullClip, seeThrough, put, ring, rect,
+      stoneM, metalM, whiteM, greenM, glowM, CANAL, landmarks,
+    });
 
     // Engine Core at (-468, -599) + inner safety barrier on the Overlook Loop
     {
@@ -2336,7 +2161,7 @@
       const addLamp = (u, v) => {
         if (Math.hypot(u, v) > C.R - 18) return;
         if (onRoad(u, v, 0.9)) return;
-        if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2.5) return;
+        if (wellMargin(u, v) < 4.5) return;
         if (segDist(u, v, CANAL) < CANAL_W + 1.2) return;
         lamps.push([u, v]);
       };
@@ -2358,7 +2183,7 @@
       // Promenade against the glass, Plaza island edge, Sky Well rim, and Canal bridge lamps
       for (let a = 0; a < Math.PI * 2; a += 34 / (C.R - 55)) addLamp(...pol(a / DEG, C.R - 55));
       for (let a = 0; a < Math.PI * 2; a += 30 / (PLAZA - 18)) addLamp(Math.cos(a) * (PLAZA - 18), Math.sin(a) * (PLAZA - 18));
-      for (let a = 0.03; a < Math.PI * 2; a += 0.1) addLamp(WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4));
+      for (let a = 0.03; a < Math.PI * 2; a += 0.08) addLamp(...wellPtUV(a, 5.5));
       for (const q of C.extraLamps) addLamp(q[0], q[1]);
 
       const poleG = mergeGeometries([
@@ -2386,7 +2211,7 @@
     // ---------- 3D Streets, Junction Caps, Lane Markings, Sidewalks & Kerbs from C.roads ----------
     {
       const buf = { road: [], walk: [], kerb: [], white: [], yellow: [] };
-      const skipRoad = (u, v) => segDist(u, v, CANAL) < CANAL_W + 0.6 || inRim(u, v) || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2 || Math.hypot(u, v) > RIM.r0 + 2;
+      const skipRoad = (u, v) => segDist(u, v, CANAL) < CANAL_W + 0.6 || inRim(u, v) || wellMargin(u, v) < 5.0 || Math.hypot(u, v) > RIM.r0 + 2;
       const clsY = { alley: 0.054, local: 0.06, collector: 0.066, arterial: 0.072 };
 
       const ribbon = (pts, o0, o1, y, out, opt = {}) => {
@@ -2554,14 +2379,17 @@
       const addTree = (u, v) => {
         if (Math.hypot(u, v) > C.R - 18) return;
         if (onRoad(u, v, 2.2)) return;
-        if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 6) return;
+        if (wellMargin(u, v) < 8.5) return;
         if (segDist(u, v, CANAL) < CANAL_W + 2.2) return;
         pts.push([u, v]);
       };
       // Seven Spires Central Island park, Sky Well park ring, Clock Tower hilltop, Gate Square island
       for (let a = 0; a < Math.PI * 2; a += 0.1) addTree(Math.cos(a) * (PLAZA - 28), Math.sin(a) * (PLAZA - 28));
       for (let a = 0; a < Math.PI * 2; a += 0.18) addTree(Math.cos(a) * 112, Math.sin(a) * 112);
-      for (let a = 0; a < Math.PI * 2; a += 0.055) addTree(WELL.c[0] + Math.cos(a) * (WELL.ro + 11), WELL.c[1] + Math.sin(a) * (WELL.ro + 11));
+      for (let a = 0; a < Math.PI * 2; a += 0.05) {
+        if (Math.abs(angDiff(a, 126 * DEG)) < 0.11) continue;
+        addTree(...wellPtUV(a, 12.5));
+      }
       for (let a = 0; a < Math.PI * 2; a += 0.22) addTree(HILL.c[0] + Math.cos(a) * 52, HILL.c[1] + Math.sin(a) * 52);
       for (let a = 0; a < Math.PI * 2; a += 0.45) addTree(915 + Math.cos(a) * 18, Math.sin(a) * 18);
       for (let a = 0; a < Math.PI * 2; a += 0.5) addTree(485 + Math.cos(a) * 16, 875 + Math.sin(a) * 16);
@@ -2750,7 +2578,7 @@
       const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
       if (len < 12) return false;
       const ya = H(...A), yb = H(...B), ym = H((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5);
-      if (Math.hypot((A[0] + B[0]) * 0.5 - WELL.c[0], (A[1] + B[1]) * 0.5 - WELL.c[1]) < WELL.ro + 3) return false;
+      if (wellMargin((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5) < 5.5) return false;
       if (segDist((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5, CANAL) < CANAL_W + 2) return false;
       return Math.abs(ym - (ya + yb) * 0.5) < 0.85 && Math.abs(yb - ya) / len < 0.25;
     };
@@ -2843,16 +2671,7 @@
         }
       };
       for (const rr of [C.R - 45, C.R - 28, C.R - 14]) chords(0, 0, rr, 42, 1, 0);
-      for (let k = 0; k < 240; k++) {
-        const a0 = (k / 240) * Math.PI * 2, rad = WELL.ro + 3 + r() * 15, a1 = a0 + 24 / rad;
-        const A = [WELL.c[0] + Math.cos(a0) * rad, WELL.c[1] + Math.sin(a0) * rad], B = [WELL.c[0] + Math.cos(a1) * rad, WELL.c[1] + Math.sin(a1) * rad];
-        const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-        walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, y: 0, len, sp: 0.9 + r() * 0.6, ph: r() * 300, c: r() });
-      }
-      for (let k = 0; k < 80; k++) {
-        const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (WELL.r - 5), b2 = r() * Math.PI * 2;
-        walkers.push({ u: WELL.c[0] + Math.cos(a) * rad, v: WELL.c[1] + Math.sin(a) * rad, du: Math.cos(b2), dv: Math.sin(b2), y: 0, len: 0.01, sp: 0, ph: 0, c: r() });
-      }
+      // (Organic Sky Well promenade, bridge & shaft walkers are built in 33w-skywell.js)
 
       const colored = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
       const bodyPart = (g, tint, limb, hex = 0xffffff) => {
@@ -3015,8 +2834,9 @@
       for (const pl of polyLots) fillPoly(pl.poly, tint[pl.dd.id]);
       g.shadowBlur = 0; g.shadowColor = "rgba(0,0,0,0)";
 
-      // Landmark parks & pads
-      disc(...WELL.c, WELL.ro + 42, "#8f8a80");
+      // Landmark parks & pads (organic Sky Well promenade apron + cutout)
+      fillPoly(Array.from({ length: 96 }, (_, i) => wellPtUV((i / 96) * Math.PI * 2, 50)), "#8f8a80");
+      fillPoly(Array.from({ length: 96 }, (_, i) => wellPtUV((i / 96) * Math.PI * 2, 3.5)), "#22262b");
       disc(...HILL.c, 74, "#2a3d20");
       disc(...BOWL.c, 168, "#2a2826");
       g.strokeStyle = "#c06a2a"; g.lineWidth = 3; g.beginPath(); g.arc(...BOWL.c, 80, 0, Math.PI * 2); g.stroke();
@@ -3178,7 +2998,7 @@
             f = f * f * (3.0 - 2.0 * f);
             return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0)), f.x), f.y);
           }
-          ` + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || distance(vG, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${WELL.ro.toFixed(1)} || cityHole(vG)) discard;
+          ` + wellGLSL + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || wellMarginXZ(vG) < 3.5 || cityHole(vG)) discard;
           #include <clipping_planes_fragment>`);
       };
       gM.customProgramCacheKey = () => "cityGround6";
@@ -3221,7 +3041,7 @@
       hullM.onBeforeCompile = (sh, rr) => {
         hPrev(sh, rr);
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHL = position.xz;");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <clipping_planes_fragment>", `if (distance(vHL, vec2(${wx.toFixed(2)}, ${wz.toFixed(2)})) < ${(WELL.r + 0.5).toFixed(1)}) discard;
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec2 vHL;\n${wellGLSL}`).replace("#include <clipping_planes_fragment>", `if (wellMarginXZ(vHL) < -18.5) discard;
           #include <clipping_planes_fragment>`);
       };
       hullSkin(hullM, "cityHull3");
@@ -3368,8 +3188,7 @@
         C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
         C.bandM.color.setScalar(0.5 + nightK * 1.1);
-        C.fallTex.offset.y = (t * 0.35) % 1;
-        for (const l of C.lifts) l.cab.position.y = l.low + (l.top - l.low) * (0.5 - 0.5 * Math.cos(t * l.sp * Math.PI * 2 + l.ph));
+        C.skyWell.update(t, nightK, d);
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
         C.dome.update(t, nightK, sunDir, d);
@@ -3582,6 +3401,7 @@
       if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
       if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
       if (u * u + v * v < (C.R - 4) * (C.R - 4)) {
+        if (C.wellMargin(u, v) < 3.5) return null;
         if (C.canalD(u, v) < C.canalW) return null;
         if (C.inRim(u, v)) { const h = C.hR(Math.atan2(v, u)); if (h < -0.3 && h > -5.5) return null; }
         return C.y + C.H(u, v);
@@ -3602,6 +3422,13 @@
       }
       return null;
     });
+    for (const fn of C.wellSurfs || []) {
+      SURF.push((px, pz) => {
+        const [u, v] = UV(px, pz);
+        const y = fn(u, v);
+        return y == null ? null : C.y + y;
+      });
+    }
 
     // Walking walls
     const W = (u0, v0, u1, v1, y0, y1) => { const [ax, az] = XZ(u0, v0), [bx, bz] = XZ(u1, v1); walls.push([ax, az, bx, bz, y0, y1]); };

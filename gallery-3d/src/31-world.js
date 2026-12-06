@@ -1,17 +1,15 @@
   // ---------- The building's world: sky, time of day, weather, wind ----------
-  // (2026-12-02, Steven: "adjustable weather and time of day... very good
-  // and immersive... the night should feel alive, a bit of a trip.")
-  //
   // One sky shader draws the gradient, sun, moon, stars, the Milky Way,
-  // clouds, an aurora and lightning flashes. A small table of looks keyed
-  // by the sun's height sets the colours and lights; the weather mixes
-  // toward grey, dark and wet on top. Trees and grass sway from shared
-  // wind uniforms (see sway()). Everything eases toward its target, so
-  // changing the time or the weather is a slow, smooth change.
+  // clouds, aurora, rainbow, lightning flashes, AND smoothly transitions with
+  // camera altitude (`U.alt`) into a stratospheric / edge-of-space sky:
+  // deep blue-black zenith, crisp bright blue atmospheric limb at the true
+  // dipped horizon, sharper whiter sun, no overhead haze, and stars peeking
+  // through the thin upper air. Weather stays below the clouds.
 
   const WX = (() => {
     const U = {
       time: { value: 0 },
+      alt: { value: 0 },          // camera altitude (m)
       wind: { value: 0.15 },      // 0 calm, 1 a gale
       gust: { value: 0 },         // the gust passing now, 0..1
       windDir: { value: new THREE.Vector2(-0.85, 0.52).normalize() },
@@ -19,8 +17,8 @@
       wet: { value: 0 },
       night: { value: 0 },        // 0 day, 1 deep night
       glow: { value: 0 },         // how much the night garden glows
-      you: { value: new THREE.Vector3() }, // where you are (glowing plants answer you)
-      skyLight: { value: new THREE.Color(0.5, 0.55, 0.6) }, // what drops on glass catch
+      you: { value: new THREE.Vector3() },
+      skyLight: { value: new THREE.Color(0.5, 0.55, 0.6) },
     };
     const WEATHERS = {
       clear: { cover: 0.12, dark: 0, wind: 0.12, rain: 0, fog: 1, storm: 0 },
@@ -33,10 +31,8 @@
       tod: typeof settings.tod === "number" ? settings.tod : 17.4,
       weather: WEATHERS[settings.weather] ? settings.weather : "clear",
     };
-    // What the weather is doing right now (it eases toward the target).
     const now = { ...WEATHERS[state.weather] };
 
-    // The look of the sky by the sun's height (sine of its elevation).
     const LOOKS = [
       { e: -0.45, zen: 0x02040c, hor: 0x081226, gnd: 0x05070c, sun: 0x000000, sunI: 0, hemiS: 0x1d2c5a, hemiG: 0x0b0d14, hemiI: 0.55, exp: 1.55, stars: 1, env: 0.35 },
       { e: -0.16, zen: 0x07112b, hor: 0x1d2650, gnd: 0x07090f, sun: 0x000000, sunI: 0, hemiS: 0x2c3c70, hemiG: 0x0d0f16, hemiI: 0.6, exp: 1.45, stars: 0.85, env: 0.45 },
@@ -59,9 +55,6 @@
       return out;
     }
 
-    // The sun goes up in the east (+x), over the south (-z) and down in the
-    // west, straight over the valley. The moon hangs high in the north, so
-    // from the hall you see it through the skylight.
     const sunDir = new THREE.Vector3();
     function sunAt(tod) {
       const th = ((tod - 6) / 12) * Math.PI;
@@ -97,7 +90,7 @@
       aurora: { value: 0 },
       rainbow: { value: 0 },
       cover: { value: 0.1 },
-      sheet: { value: 1 }, // the painted cloud sheet; 0 while the real clouds (11-clouds.js) are up
+      sheet: { value: 1 },
       dark: { value: 0 },
       cloudOff: { value: new THREE.Vector2() },
       hue: { value: 0 },
@@ -108,6 +101,8 @@
       sPow: { value: 1 },
       time: U.time,
       flash: U.flash,
+      alt: U.alt,
+      weatherHere: { value: 1 }, // 1 below clouds, 0 in the clear stratosphere
     };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -119,11 +114,11 @@
         void main() {
           vDir = position;
           vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          gl_Position = p.xyww; // always on the far plane
+          gl_Position = p.xyww;
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
-        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow;
+        uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow, alt, weatherHere;
         uniform vec2 cloudOff;
         varying vec3 vDir;
         ${NOISE}
@@ -136,16 +131,14 @@
           float ca = cos(a);
           return c * ca + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - ca);
         }
-        // Curtains of light: sheets stacked upward, each lit where it
-        // crosses a slowly writhing line, streaked into vertical rays.
         vec3 auroraAt(vec3 d) {
           vec3 acc = vec3(0.0);
           if (d.y < 0.02) return acc;
           float t = time * 0.05;
           for (int i = 0; i < 30; i++) {
             float fi = float(i);
-            float alt = 1.0 + fi * 0.04;
-            vec2 p = d.xz * alt / d.y * 0.35;
+            float altL = 1.0 + fi * 0.04;
+            vec2 p = d.xz * altL / d.y * 0.35;
             float w1 = sin(p.x * 0.55 + t + sin(p.x * 0.23 - t * 0.6) * 2.0) * 0.7 + (noise2(vec2(p.x * 0.35 + t * 0.5, 3.1)) - 0.5) * 1.5;
             float d1 = p.y - 1.0 - w1;
             float c = exp(-d1 * d1 * 16.0);
@@ -159,12 +152,6 @@
           }
           return acc * smoothstep(0.02, 0.2, d.y);
         }
-        // Daylight from the Preetham sky model, as in three.js's Sky add-on
-        // (examples/jsm/objects/Sky.js, MIT): real scattering, so the blue
-        // deepens overhead, whitens to the horizon and burns orange round a
-        // low sun. Worked out per pixel here (the add-on splits it between
-        // vertex and fragment) so it can sit under our clouds, stars,
-        // aurora and rainbow. (2026-12-03, Steven: "option 1".)
         vec3 preetham(vec3 dir, vec3 sd) {
           const vec3 totalRayleigh = vec3(5.804542996261093E-6, 1.3562911419845635E-5, 3.0265902468824876E-5);
           const vec3 MieConst = vec3(1.8399918514433978E14, 2.7798023919660528E14, 4.0790479543861094E14);
@@ -191,33 +178,59 @@
           vec3 d = normalize(vDir);
           float h = d.y;
           float up = clamp(h, 0.0, 1.0);
-          vec3 col = mix(hor, zen, pow(up, 0.5));
-          // A brighter band toward the sun along the horizon (sunsets).
+          float hi = smoothstep(2500.0, 16000.0, alt);
+          float space = smoothstep(7000.0, 22000.0, alt);
+          // True horizon dip angle from altitude over Earth (R = 6371 km)
+          float dip = -sqrt(2.0 * max(alt, 0.0) / 6371000.0);
+          float hLimb = h - dip;
+          float dayK = smoothstep(-0.14, 0.14, sunDir.y);
+          float twiK = smoothstep(-0.18, 0.0, sunDir.y) * (1.0 - smoothstep(0.04, 0.22, sunDir.y));
+          float coverUp = cover * weatherHere;
+
+          // --- Ground-level sky (low altitude) ---
+          vec3 lowCol = mix(hor, zen, pow(up, 0.5));
           float ms = max(dot(d, sunDir), 0.0);
           float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0), 3.0);
-          col += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - cover * 0.7);
-          // By day the scattering model takes over from the hand-made
-          // gradient (it fades as cloud thickens and through twilight).
+          lowCol += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - coverUp * 0.7);
           if (scatter > 0.001 && sunDir.y > -0.15) {
             vec3 ps = preetham(vec3(d.x, max(d.y, 0.0), d.z), sunDir) * scatterGain;
-            float k = scatter * smoothstep(-0.15, 0.03, sunDir.y) * (1.0 - cover * 0.75) * (1.0 - dark);
-            col = mix(col, ps, k);
+            float k = scatter * smoothstep(-0.15, 0.03, sunDir.y) * (1.0 - coverUp * 0.75) * (1.0 - dark * weatherHere);
+            lowCol = mix(lowCol, ps, k);
           }
-          col = mix(col, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
-          // Sun: a glow, and the disc.
-          float clear = 1.0 - cover * 0.85;
-          col += sunCol * (pow(ms, 8.0) * 0.28 + pow(ms, 90.0) * 0.7) * sunVis * clear;
-          col += sunCol * smoothstep(0.99955, 0.9997, ms) * 18.0 * sunVis * (1.0 - cover);
+          lowCol = mix(lowCol, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
 
-          // Night: stars (two layers), the Milky Way, the moon.
-          float sky = smoothstep(-0.02, 0.12, h);
-          if (stars > 0.002) {
+          // --- Stratospheric / edge-of-space sky (above ~8-18 km) ---
+          vec3 spaceZen = mix(vec3(0.001, 0.002, 0.007), mix(vec3(0.008, 0.022, 0.075), vec3(0.002, 0.006, 0.022), space), dayK);
+          vec3 limbDay = vec3(0.32, 0.64, 1.0) * (0.95 + 0.35 * sideways * twiK);
+          vec3 limbTwi = vec3(0.95, 0.42, 0.22) * sideways + vec3(0.18, 0.32, 0.65) * (1.0 - sideways);
+          vec3 limbNight = vec3(0.015, 0.035, 0.09);
+          vec3 limbCol = mix(limbNight, mix(limbTwi, limbDay, smoothstep(-0.02, 0.16, sunDir.y)), smoothstep(-0.16, 0.02, sunDir.y));
+          float upperAir = max(hLimb, 0.0);
+          float limbBroad = exp(-upperAir * mix(9.0, 17.0, space));
+          float limbThin = exp(-upperAir * mix(28.0, 58.0, space));
+          vec3 stratCol = spaceZen + limbCol * (limbBroad * 0.52 + limbThin * 0.85);
+          // Below the curved horizon limb: rich atmospheric blue backing (Earth paints over it)
+          vec3 belowLimb = mix(vec3(0.01, 0.018, 0.04), mix(vec3(0.16, 0.34, 0.58), vec3(0.26, 0.44, 0.68), dayK), smoothstep(-0.14, 0.1, sunDir.y));
+          stratCol = mix(belowLimb, stratCol, smoothstep(-0.025, 0.008, hLimb));
+
+          vec3 col = mix(lowCol, stratCol, hi);
+
+          // --- Sun: crisp, smaller and whiter in thin upper air, no overhead haze ---
+          float clearUp = 1.0 - coverUp * 0.85;
+          vec3 hiSunCol = mix(sunCol, vec3(1.0, 0.99, 0.96), hi * 0.88 * smoothstep(-0.02, 0.12, sunDir.y));
+          float haloAmt = 1.0 - hi * 0.9;
+          col += hiSunCol * (pow(ms, 8.0) * 0.28 * haloAmt + pow(ms, mix(90.0, 320.0, hi)) * mix(0.7, 0.35, hi)) * sunVis * clearUp;
+          float discLo = smoothstep(0.99955, 0.9997, ms);
+          float discHi = smoothstep(0.99972, 0.99982, ms);
+          col += hiSunCol * mix(discLo, discHi, hi) * mix(18.0, 26.0, hi) * sunVis * (1.0 - coverUp) * smoothstep(-0.01, 0.01, hLimb);
+
+          // --- Stars, Milky Way & Moon (emerge in dark zenith even by day above ~12 km!) ---
+          float skyMask = smoothstep(-0.015, 0.1, hLimb);
+          float hiStars = space * 0.55 * smoothstep(0.16, 0.68, hLimb);
+          float starAmt = max(stars * (1.0 - coverUp * 0.95), hiStars);
+          if (starAmt > 0.002) {
             vec3 acc = vec3(0.0);
-            // The whole sky turns slowly. (The three whirlpools that twisted
-            // the stars and Milky Way are gone: Steven, 2026-12-03, "remove
-            // the swirl on the milky way".)
             vec3 sd = rotAxis(d, normalize(vec3(0.0, 0.8, 0.6)), time * 0.004);
-            // a slow wave of brightness rolling across the sky
             float wave = 0.72 + 0.28 * sin(time * 0.5 - dot(sd, normalize(vec3(1.0, 0.2, 0.4))) * 9.0);
             for (int L = 0; L < 2; L++) {
               float sc = L == 0 ? 160.0 : 330.0;
@@ -229,7 +242,6 @@
               float tw = (0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0)) * wave;
               float s = step(L == 0 ? 0.993 : 0.985, r) * (1.0 - smoothstep(0.0, 0.28, dd)) * tw;
               vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash3(c + 9.0));
-              // colours drifting, each star out of step with the next
               tint = mix(tint, hueShift(vec3(1.0, 0.45, 0.75), time * 0.06 + hash3(c + 6.0) * 6.28), 0.4);
               acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
             }
@@ -239,12 +251,9 @@
             float dust = fbm3(sd * 7.0 + 3.0);
             float lanes = smoothstep(0.38, 0.62, fbm3(sd * 13.0));
             vec3 mw = mix(vec3(0.45, 0.5, 0.8), vec3(0.95, 0.8, 0.65), dust) * band * (0.3 + 0.9 * dust) * (0.35 + 0.65 * lanes);
-            // more faint stars in the band
             vec3 p3 = sd * 620.0;
             float r3 = hash3(floor(p3));
             acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
-            // Now and then a shooting star: a short bright streak along a
-            // great circle, gone in under a second.
             for (int k = 0; k < 2; k++) {
               float P = 7.0 + float(k) * 4.3;
               float tk = time + float(k) * 3.7;
@@ -262,12 +271,12 @@
                 float tail = 0.13;
                 float inSeg = step(headA - tail, a) * step(a, headA) * step(0.0, dot(d, s0));
                 float along = clamp((a - (headA - tail)) / tail, 0.0, 1.0);
-                float off = abs(dot(d, nrm));
-                float streak = inSeg * along * along * (1.0 - smoothstep(0.0003, 0.0014, off));
+                float off2 = abs(dot(d, nrm));
+                float streak = inSeg * along * along * (1.0 - smoothstep(0.0003, 0.0014, off2));
                 acc += vec3(1.0, 0.94, 0.82) * streak * sin(u * 3.14159) * 6.0;
               }
             }
-            col += (acc + mw * 0.22) * stars * sky * (1.0 - cover * 0.95);
+            col += (acc * starAmt + mw * 0.22 * stars * (1.0 - coverUp * 0.95)) * skyMask;
           }
           if (moonVis > 0.002) {
             float mm = dot(d, moonDir);
@@ -275,35 +284,45 @@
             vec3 mp = (d - moonDir * mm) * 380.0;
             float mare = smoothstep(0.45, 0.7, fbm3(mp * 0.9 + 7.0));
             vec3 mc = vec3(1.0, 0.97, 0.9) * (1.0 - mare * 0.28) * (0.9 + 0.2 * fbm3(mp * 3.0));
-            float thru = 1.0 - smoothstep(0.55, 1.0, cover);
+            float thru = 1.0 - smoothstep(0.55, 1.0, coverUp);
             col = mix(col, mc * 2.2, disk * moonVis * thru);
             col += vec3(0.55, 0.65, 0.95) * (pow(max(mm, 0.0), 900.0) * 0.35 + pow(max(mm, 0.0), 40.0) * 0.06) * moonVis * (0.4 + 0.6 * thru);
           }
-          if (aurora > 0.002) col += auroraAt(d) * aurora * (1.0 - cover * 0.9);
+          if (aurora > 0.002) col += auroraAt(d) * aurora * (1.0 - coverUp * 0.9);
 
-          // Clouds: a sheet overhead, its noise drifting with the wind.
-          if (cover > 0.01 && h > -0.05) {
-            vec2 uv = d.xz / (max(h, 0.0) + 0.09) * 0.55 + cloudOff;
-            float n = fbm2(uv);
-            float detail = fbm2(uv * 2.7 + 11.0);
-            n = n * 0.8 + detail * 0.2;
-            float edge = 1.0 - cover;
-            float c = smoothstep(edge - 0.05, edge + 0.32, n);
-            float thick = smoothstep(edge, edge + 0.6, n);
-            vec3 lit = mix(hor, vec3(1.0), 0.35) * (0.5 + 0.9 * sunVis) + sunCol * pow(ms, 4.0) * 0.8 * sunVis;
-            vec3 shade = mix(zen, hor, 0.5) * 0.55;
-            vec3 cc = mix(lit, shade, thick * 0.85);
-            cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
-            cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
-            // moonlit edges at night
-            cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
-            float fade = smoothstep(-0.05, 0.16, h);
-            col = mix(col, cc, c * fade * sheet);
+          // --- Low-tier fallback painted cloud sheet ---
+          // Below 2.5 km: overhead cloud deck. Above 2.5 km: drifting cloud sea BELOW you!
+          if (cover > 0.01 && sheet > 0.01) {
+            if (alt < 2500.0 && h > -0.05) {
+              vec2 uv = d.xz / (max(h, 0.0) + 0.09) * 0.55 + cloudOff;
+              float n = fbm2(uv) * 0.8 + fbm2(uv * 2.7 + 11.0) * 0.2;
+              float edge = 1.0 - cover;
+              float c = smoothstep(edge - 0.05, edge + 0.32, n);
+              float thick = smoothstep(edge, edge + 0.6, n);
+              vec3 lit = mix(hor, vec3(1.0), 0.35) * (0.5 + 0.9 * sunVis) + sunCol * pow(ms, 4.0) * 0.8 * sunVis;
+              vec3 shade = mix(zen, hor, 0.5) * 0.55;
+              vec3 cc = mix(lit, shade, thick * 0.85);
+              cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
+              cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
+              cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
+              float fade = smoothstep(-0.05, 0.16, h) * (1.0 - smoothstep(1800.0, 2500.0, alt));
+              col = mix(col, cc, c * fade * sheet);
+            } else if (alt >= 2500.0 && h < dip - 0.002) {
+              float down = max(-(h - dip), 0.015);
+              vec2 uv = d.xz / (down + 0.06) * 0.42 + cloudOff * 1.4;
+              float n = fbm2(uv) * 0.78 + fbm2(uv * 2.9 + 7.0) * 0.22;
+              float edge = 1.0 - cover * 0.85;
+              float c = smoothstep(edge - 0.06, edge + 0.32, n);
+              vec3 topLit = mix(vec3(0.05, 0.07, 0.13), vec3(0.92, 0.95, 1.0), dayK);
+              topLit = mix(topLit, vec3(0.95, 0.62, 0.42), twiK * 0.6);
+              vec3 cc = mix(topLit * 0.75, topLit, smoothstep(edge, edge + 0.55, n));
+              float limbFade = smoothstep(0.002, 0.065, -(h - dip)) * smoothstep(2500.0, 4500.0, alt);
+              col = mix(col, cc, c * limbFade * sheet * 0.85);
+            }
           }
-          // A rainbow as the rain clears: 42 degrees round the point
-          // opposite the sun, red outside; a fainter second bow beyond it,
-          // colours reversed, and the sky a little brighter inside.
-          if (rainbow > 0.002 && h > -0.03) {
+
+          // Rainbow (below clouds only)
+          if (rainbow > 0.002 && h > -0.03 && weatherHere > 0.05) {
             float ang = degrees(acos(clamp(dot(d, -sunDir), -1.0, 1.0)));
             float x1 = (ang - 40.4) / 2.0;
             float x2 = (53.6 - ang) / 3.2;
@@ -313,14 +332,13 @@
             vec3 c2 = clamp(vec3(abs(hue2 * 6.0 - 3.0) - 1.0, 2.0 - abs(hue2 * 6.0 - 2.0), 2.0 - abs(hue2 * 6.0 - 4.0)), 0.0, 1.0);
             float e1 = smoothstep(-0.1, 0.2, x1) * smoothstep(1.1, 0.8, x1);
             float e2 = smoothstep(-0.1, 0.25, x2) * smoothstep(1.1, 0.75, x2);
-            // broken up a little, stronger near the ground
             float patchy = 0.55 + 0.45 * smoothstep(0.3, 0.7, fbm2(d.xz * 3.0 + vec2(time * 0.01, 0.0)));
             float foot = 1.0 - smoothstep(0.25, 0.7, h) * 0.45;
             vec3 bright = hor * 0.35 + vec3(0.08);
-            col += (c1 * e1 * 0.45 + c2 * e2 * 0.13) * bright * 2.0 * rainbow * patchy * foot * smoothstep(-0.03, 0.03, h);
-            col += hor * 0.05 * rainbow * (1.0 - smoothstep(37.0, 40.5, ang)) * smoothstep(-0.03, 0.05, h);
+            col += (c1 * e1 * 0.45 + c2 * e2 * 0.13) * bright * 2.0 * rainbow * weatherHere * patchy * foot * smoothstep(-0.03, 0.03, h);
+            col += hor * 0.05 * rainbow * weatherHere * (1.0 - smoothstep(37.0, 40.5, ang)) * smoothstep(-0.03, 0.05, h);
           }
-          col += vec3(0.5, 0.55, 0.75) * flash * 0.15;
+          col += vec3(0.5, 0.55, 0.75) * flash * 0.15 * weatherHere;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -329,9 +347,6 @@
     skyMat.userData.noClip = true;
 
     // ---------- Wind in plants ----------
-    // Bends a material's vertices with the wind: more the higher up the
-    // plant, each one on its own phase (from where its instance stands).
-    // `flutter` adds a quick shiver to leaves.
     function sway(material, { flutter = 0, stiff = 1 } = {}) {
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = U.time;
@@ -366,9 +381,6 @@
     }
 
     // ---------- Mist in the valley ----------
-    // Thin stacked sheets of drifting noise below the cliff: a sea of mist
-    // at dawn, wisps after rain. Faded out close to you so the sheets
-    // never show as slices.
     function makeMist({ center, radius, heights }) {
       const u = { time: U.time, col: { value: new THREE.Color() }, amount: { value: 0 }, wind: U.windDir, center: { value: new THREE.Vector2(center.x, center.y) }, radius: { value: radius } };
       const group = new THREE.Group();
@@ -414,8 +426,6 @@
     }
 
     // ---------- Birds ----------
-    // A loose flock wheeling over the valley by day: a dark V each, wings
-    // flapping, all worked out on the GPU from the time.
     function makeBirds({ count = 28, center }) {
       const wing = new THREE.BufferGeometry();
       wing.setAttribute("position", new THREE.BufferAttribute(new Float32Array([
@@ -439,7 +449,7 @@
           uniform vec3 center;
           void main() {
             float t = time;
-            float A = t * 0.045 + seed.w * 0.0;
+            float A = t * 0.045;
             vec3 c = center + vec3(cos(A) * 75.0, sin(t * 0.07) * 6.0, sin(A) * 75.0);
             vec3 o = (seed.xyz - 0.5) * vec3(30.0, 8.0, 30.0);
             o += vec3(sin(t * 0.4 + seed.w * 20.0), sin(t * 0.6 + seed.x * 10.0) * 0.5, cos(t * 0.35 + seed.y * 20.0)) * 4.0;
@@ -470,21 +480,13 @@
     }
 
     // ---------- Butterflies ----------
-    // Little two-winged flutterers by day, each looping round its own spot
-    // in the meadow: wings beating fast, a dip and a rise, now and then a
-    // glide. Wing shape and markings are drawn in the fragment shader.
     function makeButterflies(homes) {
       const n = homes.length / 3;
       const wing = new THREE.BufferGeometry();
-      // two quads hinged on the body line (x = 0); uv.x 0 at the body, 1 at the tip
-      const P = [];
-      const UV = [];
+      const P = [], UV = [];
       for (const sd of [-1, 1]) {
         const q = [[0, -0.7], [1, -0.7], [1, 0.75], [0, 0.75]];
-        for (const k of [0, 1, 2, 0, 2, 3]) {
-          P.push(sd * q[k][0], 0, q[k][1]);
-          UV.push(q[k][0], q[k][1]);
-        }
+        for (const k of [0, 1, 2, 0, 2, 3]) { P.push(sd * q[k][0], 0, q[k][1]); UV.push(q[k][0], q[k][1]); }
       }
       wing.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3));
       wing.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(UV), 2));
@@ -534,8 +536,7 @@
             vec3 lp = position;
             float side = sign(lp.x);
             float span = abs(lp.x);
-            // fold each wing up round the body line
-            vec3 wl = vec3(side * span * cos(ang), span * sin(ang) + 0.0, lp.z);
+            vec3 wl = vec3(side * span * cos(ang), span * sin(ang), lp.z);
             float sz = 0.09 + seed.z * 0.05;
             vec3 world = p + (right * wl.x + up * wl.y + fwd * wl.z) * sz;
             vUv = uv;
@@ -550,7 +551,6 @@
           varying vec3 vC;
           varying float vSpot;
           void main() {
-            // forewing (front, big) and hindwing (back, rounder)
             vec2 a = (vUv - vec2(0.42, 0.28)) / vec2(0.6, 0.42);
             vec2 b = (vUv - vec2(0.3, -0.32)) / vec2(0.42, 0.36);
             float fa = dot(a, a);
@@ -558,13 +558,10 @@
             float inside = min(fa, fb);
             if (inside > 1.0) discard;
             vec3 c = vC;
-            // dark border and a vein or two
             c *= mix(1.0, 0.12, smoothstep(0.62, 0.86, inside));
             c *= 1.0 - 0.5 * smoothstep(0.035, 0.0, abs(vUv.y - vUv.x * 0.35 - 0.05)) * step(fa, 1.0);
-            // pale spots near the tips of the forewings
             vec2 sp = vUv - vec2(0.78, 0.5);
             c = mix(c, vec3(0.95), smoothstep(0.012, 0.004, dot(sp, sp)) * step(0.4, vSpot));
-            // dark body at the hinge
             c *= mix(0.15, 1.0, smoothstep(0.02, 0.07, vUv.x));
             gl_FragColor = vec4(c * (0.35 + sky * 0.95), 1.0);
             #include <colorspace_fragment>
@@ -577,29 +574,19 @@
     }
 
     // ---------- Eaves ----------
-    // In rain, water runs off every roof edge in thin falling streams: a
-    // curtain hung from each edge down to whatever is below, drawn as
-    // dashes falling in columns, leaning with the wind.
-    // edges: [[x0, z0, x1, z1, yTop]], below(x, z, yTop) -> y of what's under it
     function makeEaves(edges, below) {
-      const P = [];
-      const A = []; // along (m), drop (m)
-      const idx = [];
+      const P = [], A = [], idx = [];
       for (const [x0, z0, x1, z1, top] of edges) {
         const len = Math.hypot(x1 - x0, z1 - z0);
         const n = Math.max(1, Math.ceil(len / 0.5));
         const base = P.length / 3;
         for (let i = 0; i <= n; i++) {
           const f = i / n;
-          const x = x0 + (x1 - x0) * f;
-          const z = z0 + (z1 - z0) * f;
+          const x = x0 + (x1 - x0) * f, z = z0 + (z1 - z0) * f;
           const bot = Math.min(top - 0.3, below(x, z, top));
           P.push(x, top, z, x, bot, z);
           A.push(f * len + x0 * 3.1 + z0 * 1.7, 0, f * len + x0 * 3.1 + z0 * 1.7, top - bot);
-          if (i < n) {
-            const k = base + i * 2;
-            idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-          }
+          if (i < n) { const k = base + i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
         }
       }
       const g = new THREE.BufferGeometry();
@@ -619,7 +606,6 @@
           varying vec2 vE;
           void main() {
             vec3 p = position;
-            // the stream leans downwind, more the further it has fallen
             p.xz += windDir * wind * eave.y * 0.22;
             vE = eave;
             gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -635,12 +621,10 @@
             float within = abs(fract(vE.x / colW) - 0.5) * 2.0;
             float r = eh(c);
             if (r > amount * 0.7) discard;
-            // a column of drops falling, each a short streak
             float fall = time * (6.0 + r * 3.0) - vE.y + r * 20.0;
             float y = fract(fall * (0.55 + eh(c + 3.1) * 0.4));
             float streak = smoothstep(0.0, 0.08, y) * (1.0 - smoothstep(0.25, 0.42, y));
             float thin = 1.0 - smoothstep(0.08, 0.3, within);
-            // fuller near the edge, breaking up into drops lower down
             float a = thin * mix(0.55, streak, smoothstep(0.0, 0.6, vE.y)) * 0.42 * amount;
             if (a < 0.004) discard;
             gl_FragColor = vec4(col, a);
@@ -655,9 +639,6 @@
     }
 
     // ---------- Puddles ----------
-    // On flat paving and decks: as the rain builds, low patches fill with
-    // water (darker, mirror-smooth, showing the sky), and drops land in
-    // them in little spreading rings. They dry as the rain stops.
     function puddles(material, { scale = 0.33, key = "puddles" } = {}) {
       const before = material.onBeforeCompile;
       const prevKey = material.customProgramCacheKey;
@@ -666,19 +647,15 @@
         shader.uniforms.pTime = U.time;
         shader.uniforms.pWet = U.wet;
         shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", `#include <common>
-            varying vec3 vPW;`)
-          .replace("#include <project_vertex>", `#include <project_vertex>
-            vPW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+          .replace("#include <common>", `#include <common>\nvarying vec3 vPW;`)
+          .replace("#include <project_vertex>", `#include <project_vertex>\nvPW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", `#include <common>
             uniform float pTime, pWet;
             varying vec3 vPW;
             float pH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
             float pN(vec2 p) {
-              vec2 i = floor(p);
-              vec2 f = fract(p);
-              f = f * f * (3.0 - 2.0 * f);
+              vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
               return mix(mix(pH(i), pH(i + vec2(1.0, 0.0)), f.x), mix(pH(i + vec2(0.0, 1.0)), pH(i + vec2(1.0, 1.0)), f.x), f.y);
             }
             float puddleMask() {
@@ -687,7 +664,6 @@
               float lvl = 0.66 - pWet * 0.14;
               return smoothstep(lvl, lvl + 0.04, n) * smoothstep(0.05, 0.45, pWet);
             }
-            // rings where drops land: one drop per cell, at a random time
             vec2 ripple() {
               vec2 acc = vec2(0.0);
               for (int k = 0; k < 2; k++) {
@@ -705,11 +681,8 @@
               }
               return acc;
             }`)
-          .replace("#include <map_fragment>", `#include <map_fragment>
-            float pMask = puddleMask();
-            diffuseColor.rgb *= mix(1.0, 0.42, pMask);`)
-          .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-            roughnessFactor = mix(roughnessFactor, 0.025, pMask);`)
+          .replace("#include <map_fragment>", `#include <map_fragment>\nfloat pMask = puddleMask();\ndiffuseColor.rgb *= mix(1.0, 0.42, pMask);`)
+          .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.025, pMask);`)
           .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
             if (pMask > 0.01) {
               vec2 rp = ripple() * pWet * 0.18 * pMask;
@@ -720,20 +693,14 @@
     }
 
     // ---------- Rain on glass ----------
-    // Drops land and dry on sloped or flat glass (the skylight); on upright
-    // glass they run down in streaks. Lit by the sky's colour (U.skyLight).
     function rainOnGlass(material) {
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uTime = U.time;
         shader.uniforms.uWet = U.wet;
         shader.uniforms.uSkyLight = U.skyLight;
         shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", `#include <common>
-            varying vec3 vRW;
-            varying vec3 vRN;`)
-          .replace("#include <project_vertex>", `#include <project_vertex>
-            vRW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-            vRN = normalize(mat3(modelMatrix) * objectNormal);`);
+          .replace("#include <common>", `#include <common>\nvarying vec3 vRW;\nvarying vec3 vRN;`)
+          .replace("#include <project_vertex>", `#include <project_vertex>\nvRW = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvRN = normalize(mat3(modelMatrix) * objectNormal);`);
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", `#include <common>
             uniform float uTime, uWet;
@@ -741,8 +708,6 @@
             varying vec3 vRW;
             varying vec3 vRN;
             float rh(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }
-            // One layer of drops: each cell has at most one, which lands,
-            // sits and dries (or, running, slides down).
             float dropLayer(vec2 p, float t, float run) {
               vec2 id = floor(p);
               float h = rh(id);
@@ -753,7 +718,6 @@
               vec2 q = (f - off) * vec2(1.0, mix(1.0, 0.5, run));
               float d = length(q);
               float body = 1.0 - smoothstep(r * 0.75, r, d);
-              // a bead: light gathered in its lower half, a glint up top
               float lens = clamp(0.5 - q.y / r, 0.0, 1.0);
               float glint = 1.0 - smoothstep(0.0, r * 0.22, length(q - vec2(-r * 0.3, r * 0.35)));
               return body * (0.25 + lens * 0.55 + glint * 0.8) * (1.0 - life * life) * step(0.3, h);
@@ -782,9 +746,6 @@
     }
 
     // ---------- Rain ----------
-    // Streaks in a box that travels with you, each drop wrapping round it,
-    // slanted by the wind. `dry(x, y, z)` is written into the shader as
-    // the roofs: under them, no rain. `amount` 0..1.5 sets how many fall.
     function makeRain({ count = 36000, roofs = "" } = {}) {
       const quad = new THREE.PlaneGeometry(1, 1);
       quad.translate(0.5, 0.5, 0);
@@ -855,7 +816,7 @@
       return { mesh, u };
     }
 
-    // Leaves and twigs torn off in a gale, tumbling past on the wind.
+    // ---------- Debris ----------
     function makeDebris({ count = 700, roofs = "" } = {}) {
       const tri = new THREE.BufferGeometry();
       tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-0.05, 0, 0, 0.05, 0, 0, 0, 0.09, 0.01]), 3));
@@ -905,16 +866,13 @@
     }
 
     // ---------- Lightning ----------
-    // A bolt: a jagged path from the cloud base down to the ground, with a
-    // few forks, drawn as flat ribbons turned to face you, plus a glow.
     const boltMat = new THREE.MeshBasicMaterial({ color: 0xe8eeff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     boltMat.userData.noClip = true;
     function boltGeometry(top, bottom, eye, r) {
       const verts = [];
       const ribbon = (pts, w) => {
         for (let i = 0; i < pts.length - 1; i++) {
-          const a = pts[i];
-          const b = pts[i + 1];
+          const a = pts[i], b = pts[i + 1];
           const dir = b.clone().sub(a).normalize();
           const view = a.clone().sub(eye).normalize();
           const side = dir.clone().cross(view).normalize().multiplyScalar(w * (1 - (i / pts.length) * 0.5));
@@ -927,9 +885,7 @@
         const off = new THREE.Vector3();
         for (let i = 1; i < n; i++) {
           const k = i / n;
-          off.x += (r() - 0.5) * jag;
-          off.z += (r() - 0.5) * jag;
-          off.multiplyScalar(0.9);
+          off.x += (r() - 0.5) * jag; off.z += (r() - 0.5) * jag; off.multiplyScalar(0.9);
           pts.push(from.clone().lerp(to, k + (r() - 0.5) * 0.02).add(off));
         }
         pts.push(to.clone());
@@ -949,7 +905,6 @@
       g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
       return g;
     }
-    // Flash patterns: on/off pulses after a strike, in seconds.
     const PULSES = [
       [[0, 0.06, 1], [0.1, 0.16, 0.7], [0.24, 0.34, 1]],
       [[0, 0.09, 1], [0.15, 0.2, 0.5]],
@@ -958,23 +913,17 @@
     function makeLightning(scene, groundAt, eyeFn, onStrike) {
       const r = rng(1234);
       const bolt = new THREE.Mesh(new THREE.BufferGeometry(), boltMat);
-      bolt.frustumCulled = false;
-      bolt.visible = false;
+      bolt.frustumCulled = false; bolt.visible = false;
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, color: 0x9fb0ff, toneMapped: false, fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-      halo.material.userData.noClip = true;
-      halo.visible = false;
+      halo.material.userData.noClip = true; halo.visible = false;
       const light = new THREE.DirectionalLight(0xc8d4ff, 0);
       scene.add(bolt, halo, light, light.target);
-      let next = 3;
-      let strikeAt = -1;
-      let pulses = PULSES[0];
-      let strength = 1;
+      let next = 3, strikeAt = -1, pulses = PULSES[0], strength = 1;
       function strike(t, near = false, toward = null) {
         const eye = eyeFn();
         const ang = toward ?? r() * Math.PI * 2;
         const dist = near ? 250 + r() * 300 : 500 + r() * 2600;
-        const gx = eye.x + Math.cos(ang) * dist;
-        const gz = eye.z + Math.sin(ang) * dist;
+        const gx = eye.x + Math.cos(ang) * dist, gz = eye.z + Math.sin(ang) * dist;
         const gy = groundAt(gx, gz);
         const bottom = new THREE.Vector3(gx, gy, gz);
         const top = new THREE.Vector3(gx + (r() - 0.5) * 300, Math.max(gy, 0) + 650 + r() * 300, gz + (r() - 0.5) * 300);
@@ -983,8 +932,7 @@
         halo.position.copy(top).lerp(bottom, 0.35);
         halo.scale.setScalar(900);
         halo.lookAt(eye);
-        light.position.copy(top);
-        light.target.position.copy(eye);
+        light.position.copy(top); light.target.position.copy(eye);
         strikeAt = t;
         pulses = PULSES[Math.floor(r() * PULSES.length)];
         strength = Math.min(1, 900 / dist + 0.25);
@@ -993,10 +941,7 @@
       return {
         strike,
         update(t, storm) {
-          if (storm > 0.6 && t > next) {
-            strike(t, r() < 0.2);
-            next = t + 4 + r() * 11 / storm;
-          }
+          if (storm > 0.6 && t > next) { strike(t, r() < 0.2); next = t + 4 + r() * 11 / storm; }
           let f = 0;
           if (strikeAt >= 0) {
             const a = t - strikeAt;
@@ -1006,8 +951,7 @@
             f = Math.max(f, Math.exp(-after * 14) * 0.15 * (a > 0.05 ? 1 : 0));
           }
           const vis = f > 0.05;
-          bolt.visible = vis;
-          halo.visible = vis;
+          bolt.visible = vis; halo.visible = vis;
           boltMat.opacity = Math.min(1, f * 1.5);
           halo.material.opacity = f * 0.5;
           light.intensity = f * 9 * strength;
@@ -1059,7 +1003,6 @@
     weatherSeg?.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setWeather(b.dataset.w); });
     syncUI();
     const ORDER = ["clear", "cloudy", "rain", "storm"];
-    // T steps the time on an hour (Shift+T back); Y turns the weather.
     function onKey(code, shift) {
       if (code === "KeyT") setTime(Math.round(state.tod + (shift ? -1 : 1)), { say: true });
       if (code === "KeyY") setWeather(ORDER[(ORDER.indexOf(state.weather) + 1) % ORDER.length], { say: true });

@@ -136,6 +136,10 @@
           Object.assign(p, { fov: camera.fov, aspect: camera.aspect, near: pNear, far: PROXY_FAR });
           p.updateProjectionMatrix();
         }
+        // Extend cloud raymarch out to the ~480 km curved horizon when high up
+        if (st.effect.clouds && "maxRayDistance" in st.effect.clouds) {
+          st.effect.clouds.maxRayDistance = 2e5 + Math.min(1, trueAlt / 12000) * 3.8e5;
+        }
         p.position.set(camera.position.x, camera.position.y + altOffset, camera.position.z);
         p.quaternion.copy(camera.quaternion);
         p.updateMatrixWorld();
@@ -175,7 +179,7 @@
         fx.qualityPreset = "medium";
         fx.skipRendering = false;
         fx.coverage = 0.35;
-        fx.localWeatherVelocity.set(0.0008, 0);
+        fx.localWeatherVelocity.set(0.0014, 0.00045);
         st.gain = new THREE.Uniform(10);
         st.amb = new THREE.Uniform(new THREE.Color(0, 0, 0));
         fx.uniforms.set("cloudsGain", st.gain);

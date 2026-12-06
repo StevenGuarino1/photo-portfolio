@@ -1,0 +1,134 @@
+"""Run one Gemini round through the API instead of the AI Studio chat (Steven, 2026-12-06).
+
+  python -I gemini_round.py --test                       # 1 tiny call: checks the key + model
+  python -I gemini_round.py round9/PROMPT.md --files ../gallery-3d/src/33t-towers.js ../gallery-3d/src/33g-skycity-gemini.js
+
+Sends the prompt + files (as text, like the .js.txt attachments), saves every reply turn to
+<prompt dir>/reply-api/turnN.md, and if the reply is cut off (output limit) it asks Gemini to
+continue in small blocks until it writes "END OF ROUND" (max --turns). Then it joins the turns
+into reply.md and dry-runs apply_sr.py on it. Nothing is applied to the source files.
+
+Key: the GEMINI_API_KEY environment variable (set it yourself; it is never printed or saved here).
+No extra packages: plain urllib.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+CONTINUE = ("You were cut off at the output limit. Do not resend anything that arrived complete. "
+            "If you were inside a SEARCH/REPLACE block, resend that whole block, then everything after it. "
+            "Use many SMALL blocks (each SEARCH only a few lines, just enough to be unique; never re-quote "
+            "large unchanged code). If you run long again, stop at a block boundary and write CONTINUED. "
+            "Finish with the summary and the END OF ROUND line.")
+
+
+def call(model, key, contents, max_out, thinking):
+    body = {"contents": contents, "generationConfig": {"maxOutputTokens": max_out}}
+    if thinking:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": thinking}
+    req = urllib.request.Request(API.format(model=model), data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "x-goog-api-key": key})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=1800) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            msg = e.read().decode(errors="replace")[:800]
+            if e.code == 400 and thinking and "thinking" in msg.lower():
+                print("  (model rejected thinkingLevel; retrying without it)")
+                return call(model, key, contents, max_out, None)
+            if e.code == 400 and "maxoutputtokens" in msg.lower().replace("_", "") and max_out > 8192:
+                print(f"  (maxOutputTokens {max_out} too high; trying {max_out // 2})")
+                return call(model, key, contents, max_out // 2, thinking)
+            if e.code in (429, 500, 503) and attempt < 3:
+                wait = 30 * (attempt + 1)
+                print(f"  HTTP {e.code}, retrying in {wait} s: {msg[:200]}")
+                time.sleep(wait)
+                continue
+            sys.exit(f"HTTP {e.code}: {msg}")
+        except urllib.error.URLError as e:
+            if attempt < 3:
+                time.sleep(20)
+                continue
+            sys.exit(f"network error: {e}")
+
+
+def reply_text(resp):
+    cand = (resp.get("candidates") or [{}])[0]
+    parts = cand.get("content", {}).get("parts", [])
+    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+    return text, cand.get("finishReason", "?"), cand.get("content", {"role": "model", "parts": [{"text": text}]})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("prompt", nargs="?", help="prompt .md file")
+    ap.add_argument("--files", nargs="*", default=[], help="source files to attach (sent as text)")
+    ap.add_argument("--model", default="gemini-4-neon")
+    ap.add_argument("--max-out", type=int, default=65536)
+    ap.add_argument("--thinking", default="high", help="thinkingLevel (high/low, or '' to omit)")
+    ap.add_argument("--turns", type=int, default=6, help="max reply turns (1 + continues)")
+    ap.add_argument("--out", help="reply folder (default: <prompt dir>/reply-api)")
+    ap.add_argument("--test", action="store_true", help="one tiny call to check key and model")
+    a = ap.parse_args()
+
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        sys.exit("GEMINI_API_KEY is not set. Make a key at aistudio.google.com/apikey, then in PowerShell:\n"
+                 '  [Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "<your key>", "User")\n'
+                 "and open a new terminal.")
+
+    if a.test:
+        resp = call(a.model, key, [{"role": "user", "parts": [{"text": "Reply with just: OK"}]}], 64, None)
+        text, fin, _ = reply_text(resp)
+        print(f"model {a.model}: {text.strip()!r} (finish {fin}); usage {resp.get('usageMetadata', {})}")
+        return
+    if not a.prompt:
+        ap.error("give a prompt file (or --test)")
+
+    prompt = Path(a.prompt)
+    out = Path(a.out) if a.out else prompt.parent / "reply-api"
+    out.mkdir(parents=True, exist_ok=True)
+    parts = [{"text": prompt.read_text(encoding="utf-8")}]
+    for f in a.files:
+        p = Path(f)
+        parts.append({"text": f"\n\n===== ATTACHED FILE: {p.name} =====\n{p.read_text(encoding='utf-8')}\n===== END OF {p.name} ====="})
+    contents = [{"role": "user", "parts": parts}]
+
+    texts, used = [], {"in": 0, "out": 0, "thoughts": 0}
+    for n in range(1, a.turns + 1):
+        t0 = time.time()
+        print(f"turn {n}: waiting for {a.model} ...", flush=True)
+        resp = call(a.model, key, contents, a.max_out, a.thinking or None)
+        text, fin, content = reply_text(resp)
+        u = resp.get("usageMetadata", {})
+        used["in"] += u.get("promptTokenCount", 0)
+        used["out"] += u.get("candidatesTokenCount", 0)
+        used["thoughts"] += u.get("thoughtsTokenCount", 0)
+        (out / f"turn{n}.md").write_text(text, encoding="utf-8")
+        texts.append(text)
+        print(f"  {len(text):,} chars, finish {fin}, {time.time() - t0:.0f} s -> {out / f'turn{n}.md'}")
+        done = "END OF ROUND" in text and "CONTINUED" not in text[-200:]
+        if done or (fin == "STOP" and "CONTINUED" not in text[-200:]):
+            break
+        contents += [content, {"role": "user", "parts": [{"text": CONTINUE}]}]
+    else:
+        print(f"!! stopped after {a.turns} turns without END OF ROUND")
+
+    joined = "\n\n".join(texts)
+    (out / "reply.md").write_text(joined, encoding="utf-8")
+    print(f"tokens: in {used['in']:,}, out {used['out']:,}, thinking {used['thoughts']:,}")
+    print(f"joined -> {out / 'reply.md'}; dry run:")
+    subprocess.run([sys.executable, "-I", str(HERE / "apply_sr.py"), str(out / "reply.md"), "--dry"])
+
+
+if __name__ == "__main__":
+    main()

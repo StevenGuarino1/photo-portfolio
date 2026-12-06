@@ -3269,7 +3269,7 @@
 
     // ---------- Geodesic Dome & Pad Beacon ----------
     {
-      C.dome = buildSkyDome({ C, add, farLayer, kU, cityU, toXZ, D, P });
+      C.dome = (/[?&]dome=geo/.test(location.search) ? buildSkyDomeGeo : buildSkyDome)({ C, add, farLayer, kU, cityU, toXZ, D, P }); // ?dome=geo = round 11 dome
       const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
       const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
       bm.blending = THREE.AdditiveBlending;

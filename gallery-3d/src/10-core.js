@@ -6,7 +6,6 @@
   import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
   import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
   import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-  import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
   import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
@@ -40,7 +39,7 @@
 
   const STORE_KEY = "steven-guarino-gallery";
   const settings = Object.assign(
-    { quality: "auto", reduceMotion: false, volume: 0.8, muted: false, sensitivity: 1 },
+    { quality: "auto", reduceMotion: false, volume: 0.8, muted: false, sensitivity: 1, showFps: true },
     (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })(),
   );
   if (matchMedia("(prefers-reduced-motion: reduce)").matches && !("reduceMotion" in ((() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })()))) settings.reduceMotion = true;
@@ -55,20 +54,27 @@
   // resolution then follows the frame rate actually measured (see govern()).
 
   const TOUCH = matchMedia("(pointer: coarse)").matches;
+  let gpuName = "";
   function autoQuality() {
     const mem = navigator.deviceMemory || 8;
     const cores = navigator.hardwareConcurrency || 8;
     const small = Math.min(screen.width, screen.height) < 600;
     if (TOUCH) return small || mem < 6 || cores < 8 ? "low" : "medium";
+    // High-end discrete GPUs start straight on Ultra with dynamic resolution;
+    // mid/unknown desktop GPUs start on High (and Auto can promote to Ultra).
+    if (/RX\s*(6[89]\d0|7[89]\d0|90[789]\d)|RTX\s*(30[89]0|40[789]0|50[789]0)|Radeon\s+RX\s*90/i.test(gpuName)) return "ultra";
+    if (/Intel|UHD|Iris|SwiftShader|llvmpipe|Apple\s+M1(?!\s*(Pro|Max|Ultra))/i.test(gpuName) && cores <= 8) return "medium";
     return mem <= 4 || cores <= 4 ? "medium" : "high";
   }
   // `keep` is about memory, not speed: rooms out of sight cost nothing to
   // draw, but every built room holds its textures, meshes and shadow maps.
+  // `scale` is the internal 3D render scale at 4K (>4.2M native px), upscaled
+  // to native with FSR1-style RCAS sharpening + FXAA; `scaleLo` is for <=1440p.
   const TIERS = {
-    low: { dpr: 1, shadow: 0, density: 0.35, keep: 2, aniso: 2 },
-    medium: { dpr: 1.35, shadow: 1024, density: 0.65, keep: 4, aniso: 4 },
-    high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8 },
-    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true },
+    low: { dpr: 1, shadow: 0, density: 0.35, keep: 2, aniso: 2, scale: 1, scaleLo: 1 },
+    medium: { dpr: 1.35, shadow: 1024, density: 0.65, keep: 4, aniso: 4, scale: 1, scaleLo: 1 },
+    high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8, scale: 0.75, scaleLo: 0.9 },
+    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true, scale: 0.85, scaleLo: 1.0 },
   };
   const urlQ = new URLSearchParams(location.search).get("quality");
   if (urlQ && (urlQ === "auto" || TIERS[urlQ])) settings.quality = urlQ;
@@ -85,12 +91,20 @@
   renderer.localClippingEnabled = true;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // Shadow maps are redrawn when draw() says so: every frame for the room
-  // you're in, now and then for rooms seen through a doorway.
+  // Shadow maps are redrawn when draw() says so: on demand when sun/camera/casters move.
   renderer.shadowMap.autoUpdate = false;
   renderer.setClearColor(0x0e0f12);
   document.body.prepend(renderer.domElement);
   const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+  {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+    if (settings.quality === "auto") {
+      const picked = settings.autoTier && TIERS[settings.autoTier] && !TOUCH ? settings.autoTier : autoQuality();
+      if (picked !== tierName) { tierName = picked; Q = { ...TIERS[tierName] }; }
+    }
+  }
 
   const clamp = THREE.MathUtils.clamp;
   const smooth = THREE.MathUtils.smoothstep;
@@ -115,75 +129,199 @@
     hush();
   });
 
-  // ---------- Keeping the frame rate up ----------
-  // On Auto, the resolution follows how the device is actually coping,
-  // judged on frame times over a second or so. Slow frames step it down a
-  // notch (what it costs goes with the square of it); a long smooth run
-  // tries a notch back up, and a notch that proved too much isn't tried
-  // again for a minute. The notch is remembered for the next visit. Past
-  // the bottom notch, shadow maps get smaller too.
-  const SCALES = [1, 0.85, 0.72, 0.6, 0.5];
-  const gov = { level: 0, times: [], work: [], calm: 0, quiet: 0, failed: new Map() };
-  if (settings.quality === "auto" && settings.autoTier === tierName) gov.level = clamp(settings.autoLevel | 0, 0, SCALES.length - 1);
+  // ---------- GPU Timer Query (EXT_disjoint_timer_query_webgl2) ----------
+  // Non-blocking async GPU frame timing so Auto and the FPS counter see true
+  // GPU workload even when VSync caps wall-clock frame time at 16.67 ms.
+  const gpuTimer = (() => {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    const pending = [];
+    let active = null;
+    let supported = !!ext;
+    let lastMs = -1;
+    let emaMs = -1;
+    function poll() {
+      if (!supported) return;
+      if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        for (const q of pending) gl.deleteQuery(q);
+        pending.length = 0;
+        return;
+      }
+      while (pending.length) {
+        const q = pending[0];
+        if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+        pending.shift();
+        const ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
+        gl.deleteQuery(q);
+        const ms = ns / 1e6;
+        if (ms > 0.05 && ms < 500) {
+          lastMs = ms;
+          emaMs = emaMs < 0 ? ms : emaMs * 0.88 + ms * 0.12;
+        }
+      }
+    }
+    function begin() {
+      if (!supported) return;
+      poll();
+      if (pending.length >= 4 || active) return;
+      const q = gl.createQuery();
+      if (!q) { supported = false; return; }
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      active = q;
+    }
+    function end() {
+      if (!active) return;
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      pending.push(active);
+      active = null;
+    }
+    return {
+      begin, end,
+      get supported() { return supported && emaMs >= 0; },
+      get last() { return lastMs; },
+      get ema() { return emaMs; },
+      consumeLast() { const v = lastMs; lastMs = -1; return v; },
+    };
+  })();
+
+  // ---------- Keeping the frame rate up (Dynamic Resolution + Auto Tier) ----------
+  // Aims for 60 fps using real GPU time when available (else frame time).
+  // Smoothly adjusts dynamic render scale between 0.60 and 1.00 of native
+  // (quantized to 2.5% steps with hysteresis & cooldowns so it never flaps)
+  // before ever touching quality tiers.
+  const SCALE_MIN = 0.6;
+  const SCALE_MAX = 1.0;
+  const quantScale = (s) => clamp(Math.round(s * 40) / 40, SCALE_MIN, SCALE_MAX);
+  function nativePixelRatio() {
+    return Math.min(devicePixelRatio, Q.dpr);
+  }
+  function defaultScaleFor(q = Q) {
+    const pr = Math.min(devicePixelRatio, q.dpr);
+    const nativePx = innerWidth * pr * innerHeight * pr;
+    return nativePx > 4200000 ? (q.scale ?? 1) : (q.scaleLo ?? q.scale ?? 1);
+  }
+  const gov = {
+    scale: defaultScaleFor(),
+    times: [], gpuTimes: [], work: [],
+    span: 0, calm: 0, pinnedSlow: 0, promoCalm: 0, quiet: 0,
+    failedScale: new Map(), failedTier: new Map(),
+  };
+  if (settings.quality === "auto" && settings.autoTier === tierName && typeof settings.autoScale === "number") {
+    gov.scale = quantScale(settings.autoScale);
+  }
+  function renderScale() {
+    return settings.quality === "auto" ? gov.scale : defaultScaleFor();
+  }
   function pixelRatio() {
-    const base = Math.min(devicePixelRatio, Q.dpr);
-    return settings.quality === "auto" ? Math.max(Math.min(base, 0.65), base * SCALES[gov.level]) : base;
+    const base = nativePixelRatio();
+    // High/Ultra keep the canvas at native resolution and scale inside the post
+    // chain with RCAS upscaling; Low/Medium (no post chain) scale canvas DPR directly.
+    if (Q.shadow >= 2048) return base;
+    return settings.quality === "auto" ? Math.max(Math.min(base, 0.65), base * gov.scale) : base;
   }
   renderer.setPixelRatio(pixelRatio());
   // Don't judge the frame rate on a moment that's slow for other reasons:
   // a room being built, the window resizing, coming back from a pause.
   function hush(ms = 1200) {
     gov.quiet = Math.max(gov.quiet, performance.now() + ms);
-    gov.times.length = gov.work.length = 0;
+    gov.times.length = gov.gpuTimes.length = gov.work.length = 0;
+    gov.span = 0;
   }
-  function setLevel(level) {
-    gov.level = level;
+  function setAutoScale(nextScale, now) {
+    const q = quantScale(nextScale);
+    if (Math.abs(q - gov.scale) < 0.01) return false;
+    gov.scale = q;
     gov.calm = 0;
-    Object.assign(settings, { autoLevel: level, autoTier: tierName });
+    gov.pinnedSlow = 0;
+    gov.promoCalm = 0;
+    Object.assign(settings, { autoScale: q, autoTier: tierName });
     saveSettings();
-    renderer.setPixelRatio(pixelRatio());
-    hush(1500);
+    if (Q.shadow < 2048) renderer.setPixelRatio(pixelRatio());
+    if (menuOpen) syncMenu();
+    hush(900);
+    return true;
   }
-  function shrinkShadows() {
-    if (Q.shadow <= 512) return;
-    Q.shadow /= 2;
-    for (const reg of Object.values(regions)) {
-      reg.scene?.traverse((o) => {
-        if (!o.isLight || !o.castShadow) return;
-        o.shadow.mapSize.set(Q.shadow, Q.shadow);
-        o.shadow.map?.dispose();
-        o.shadow.map = null;
-      });
-    }
-    hush(1500);
+  function switchAutoTier(nextTier, nextScale, now) {
+    gov.failedTier.set(tierName, now);
+    gov.calm = gov.pinnedSlow = gov.promoCalm = 0;
+    Object.assign(settings, { autoTier: nextTier, autoScale: quantScale(nextScale) });
+    saveSettings();
+    setQuality(nextTier, quantScale(nextScale));
+    if (menuOpen) syncMenu();
+    hush(2400);
   }
-  // `ms` is the time since the last frame; `work` is how long the last
-  // frame's own code took. When that code is most of the frame, the
-  // processor is the bottleneck and fewer pixels wouldn't help.
+  function median(arr) {
+    const s = arr.slice().sort((a, b) => a - b);
+    return [s[s.length >> 1], s[Math.floor(s.length * 0.9)]];
+  }
   function govern(ms, work, now) {
-    if (settings.quality !== "auto") return;
+    if (settings.quality !== "auto" || !running || menuOpen) return;
     if (ms > 250) return hush();
     if (now < gov.quiet) return;
     gov.times.push(ms);
     gov.work.push(work);
-    gov.span = (gov.times.length === 1 ? 0 : gov.span) + ms;
-    // Judge on 50 frames, or on a second and a half when they're slow.
-    if (gov.times.length < 50 && !(gov.span > 1500 && gov.times.length >= 8)) return;
-    const s = gov.times.sort((a, b) => a - b);
-    const med = s[s.length >> 1];
-    const p90 = s[Math.floor(s.length * 0.9)];
-    const busy = gov.work.sort((a, b) => a - b)[gov.work.length >> 1];
-    gov.times.length = gov.work.length = 0;
-    if (med > 20 || p90 > 40) {
-      if (busy > med * 0.75) return;
-      gov.failed.set(gov.level, now);
-      // Badly slow: two notches at once.
-      if (gov.level < SCALES.length - 1) setLevel(Math.min(SCALES.length - 1, gov.level + (med > 45 ? 2 : 1)));
-      else shrinkShadows();
-    } else if (med < 17.6 && p90 < 22) {
-      const up = gov.level - 1;
-      if (++gov.calm >= 8 && up >= 0 && now - (gov.failed.get(up) ?? -1e9) > 60000) setLevel(up);
-    } else gov.calm = 0;
+    const g = gpuTimer.consumeLast();
+    if (g > 0) gov.gpuTimes.push(g);
+    gov.span += ms;
+    // Judge roughly once a second (45 frames, or 1.2s when slow).
+    if (gov.times.length < 45 && !(gov.span > 1200 && gov.times.length >= 10)) return;
+    const [medWall, p90Wall] = median(gov.times);
+    const [medWork] = median(gov.work);
+    const hasGpu = gov.gpuTimes.length >= 12;
+    const [medGpu, p90Gpu] = hasGpu ? median(gov.gpuTimes) : [medWall, p90Wall];
+    gov.times.length = gov.gpuTimes.length = gov.work.length = 0;
+    gov.span = 0;
+
+    // 60 fps target (16.67 ms). With real GPU timing we aim for 13.5 ms GPU
+    // time so VSync never drops a frame; deadband [11.2 .. 15.0 ms] stops flapping.
+    const slow = hasGpu
+      ? (medGpu > 15.0 || p90Gpu > 18.0 || medWall > 19.5)
+      : (medWall > 19.0 || p90Wall > 30.0);
+    const fast = hasGpu
+      ? (medGpu < 11.2 && p90Gpu < 13.8 && medWall < 17.5)
+      : (medWall < 17.4 && p90Wall < 20.5);
+
+    if (slow) {
+      gov.calm = 0;
+      gov.promoCalm = 0;
+      // If JS CPU time is dominating without GPU load, scaling pixels won't help.
+      if (!hasGpu && medWork > medWall * 0.78) return;
+      gov.failedScale.set(Math.round(gov.scale * 40), now);
+      if (gov.scale > SCALE_MIN + 0.005) {
+        const targetMs = hasGpu ? 13.2 : 16.0;
+        const meas = hasGpu ? medGpu : medWall;
+        const ratio = Math.sqrt(clamp(targetMs / Math.max(meas, 1), 0.45, 0.96));
+        const step = clamp(gov.scale * (1 - ratio), 0.05, 0.125);
+        setAutoScale(gov.scale - step, now);
+      } else if (++gov.pinnedSlow >= 2) {
+        // Already at 60% scale and still missing 60 fps: step down one tier.
+        if (tierName === "ultra") switchAutoTier("high", 0.85, now);
+        else if (tierName === "high" && (hasGpu ? medGpu > 18.5 : medWall > 22.5)) switchAutoTier("medium", 0.85, now);
+        else gov.pinnedSlow = 0;
+      }
+    } else if (fast) {
+      gov.pinnedSlow = 0;
+      if (gov.scale < SCALE_MAX - 0.005) {
+        if (++gov.calm >= 3) {
+          const step = hasGpu && medGpu < 8.5 ? 0.05 : 0.025;
+          const up = quantScale(gov.scale + step);
+          const key = Math.round(up * 40);
+          if (now - (gov.failedScale.get(key) ?? -1e9) > 25000) setAutoScale(up, now);
+          else gov.calm = 0;
+        }
+      } else if (tierName === "high" && hasGpu && medGpu < 9.5 && !TOUCH) {
+        // Strong GPU breezing through High at 100% native: promote to Ultra!
+        if (++gov.promoCalm >= 5 && now - (gov.failedTier.get("ultra") ?? -1e9) > 90000) {
+          switchAutoTier("ultra", defaultScaleFor(TIERS.ultra), now);
+        }
+      } else {
+        gov.calm = 0;
+      }
+    } else {
+      gov.calm = 0;
+      gov.pinnedSlow = 0;
+      gov.promoCalm = 0;
+    }
   }
 
   // ---------- Small helpers ----------
@@ -611,6 +749,7 @@
   function unloadRegion(reg) {
     if (!reg.loaded) return;
     stopRoomSound(reg);
+    reg.api?.dispose?.();
     reg.scene.traverse((o) => {
       o.geometry?.dispose();
       if (!o.material) return;
@@ -821,6 +960,14 @@
   let moved = false;
 
   addEventListener("keydown", (e) => {
+    if (e.code === "F3" && !e.repeat) {
+      e.preventDefault();
+      settings.showFps = !settings.showFps;
+      saveSettings();
+      syncFpsHud();
+      if (menuOpen) syncMenu();
+      return;
+    }
     if (e.target.closest?.("input, select, textarea")) return;
     if (e.code === "Escape") {
       if (viewerOpen) closeViewer();
@@ -1229,36 +1376,167 @@
       toneFor(here.scene);
     }
   }
+  // Merged final pass: ACES Filmic tone mapping (skipping alpha>2 photos),
+  // sRGB conversion, FXAA edge AA, and FSR1-style RCAS sharpening upscale
+  // straight to the native 4K canvas in a single fast pass (no 8x MSAA!).
+  class FinalUpscaleAAPass extends Pass {
+    constructor() {
+      super();
+      this.needsSwap = false;
+      this.material = new THREE.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          tDiffuse: { value: null },
+          uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
+          uToneMap: { value: 1 },
+          uExposure: { value: 1 },
+          uSharp: { value: 0.25 },
+          uAA: { value: 1 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = vec4(position.xy, 0.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform vec2 uTexel;
+          uniform float uToneMap, uExposure, uSharp, uAA;
+          varying vec2 vUv;
+          vec3 galRRTFit(vec3 v) {
+            vec3 a = v * (v + 0.0245786) - 0.000090537;
+            vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+            return a / b;
+          }
+          vec3 acesFilmic(vec3 c) {
+            const mat3 mIn = mat3(
+              vec3(0.59719, 0.07600, 0.02840),
+              vec3(0.35458, 0.90834, 0.13383),
+              vec3(0.04823, 0.01566, 0.83777)
+            );
+            const mat3 mOut = mat3(
+              vec3(1.60475, -0.10208, -0.00327),
+              vec3(-0.53108, 1.10813, -0.07276),
+              vec3(-0.07367, -0.00605, 1.07602)
+            );
+            c *= uExposure / 0.6;
+            c = mIn * c;
+            c = galRRTFit(c);
+            return clamp(mOut * c, 0.0, 1.0);
+          }
+          vec3 linToSRGB(vec3 c) {
+            c = max(c, vec3(0.0));
+            return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+          }
+          vec3 fetchSrgb(vec2 uv, out bool keepC) {
+            vec4 s = texture2D(tDiffuse, uv);
+            keepC = s.a > 2.0;
+            vec3 c = (!keepC && uToneMap > 0.5) ? acesFilmic(s.rgb) : clamp(s.rgb, 0.0, 1.0);
+            return linToSRGB(c);
+          }
+          vec3 fetchSrgbFast(vec2 uv) {
+            bool dummy;
+            return fetchSrgb(uv, dummy);
+          }
+          float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+          void main() {
+            bool keepC;
+            vec3 cM = fetchSrgb(vUv, keepC);
+            if (uAA < 0.5 && uSharp < 0.005) {
+              gl_FragColor = vec4(cM, 1.0);
+              return;
+            }
+            vec2 t = uTexel;
+            vec3 cN = fetchSrgbFast(vUv + vec2(0.0, t.y));
+            vec3 cS = fetchSrgbFast(vUv - vec2(0.0, t.y));
+            vec3 cE = fetchSrgbFast(vUv + vec2(t.x, 0.0));
+            vec3 cW = fetchSrgbFast(vUv - vec2(t.x, 0.0));
+            float lM = luma(cM), lN = luma(cN), lS = luma(cS), lE = luma(cE), lW = luma(cW);
+            float lMin = min(lM, min(min(lN, lS), min(lE, lW)));
+            float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
+            float lRange = lMax - lMin;
+            vec3 outC = cM;
+            float edgeK = 0.0;
+            if (uAA > 0.5 && lRange >= max(0.0312, lMax * 0.125)) {
+              float lNW = luma(fetchSrgbFast(vUv + vec2(-t.x, t.y)));
+              float lNE = luma(fetchSrgbFast(vUv + vec2(t.x, t.y)));
+              float lSW = luma(fetchSrgbFast(vUv + vec2(-t.x, -t.y)));
+              float lSE = luma(fetchSrgbFast(vUv + vec2(t.x, -t.y)));
+              vec2 dir;
+              dir.x = -((lNW + lNE) - (lSW + lSE));
+              dir.y = ((lNW + lSW) - (lNE + lSE));
+              float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+              float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+              dir = clamp(dir * rcpDirMin, vec2(-5.0), vec2(5.0)) * t;
+              vec3 rgbA = 0.5 * (fetchSrgbFast(vUv + dir * (1.0 / 3.0 - 0.5)) + fetchSrgbFast(vUv + dir * (2.0 / 3.0 - 0.5)));
+              vec3 rgbB = rgbA * 0.5 + 0.25 * (fetchSrgbFast(vUv + dir * -0.5) + fetchSrgbFast(vUv + dir * 0.5));
+              float lB = luma(rgbB);
+              outC = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+              edgeK = smoothstep(0.04, 0.22, lRange);
+            }
+            // FSR1-style RCAS contrast-adaptive sharpening (clamped so edges never ring)
+            if (uSharp > 0.005 && !keepC) {
+              vec3 mn = min(outC, min(min(cN, cS), min(cE, cW)));
+              vec3 mx = max(outC, max(max(cN, cS), max(cE, cW)));
+              vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+              amp = sqrt(amp);
+              float peak = -1.0 / mix(8.0, 4.6, clamp(uSharp, 0.0, 1.0));
+              vec3 w = amp * peak * (1.0 - edgeK * 0.45);
+              vec3 sharpC = (cN + cS + cE + cW) * w + outC;
+              outC = clamp(sharpC / (1.0 + 4.0 * w), 0.0, 1.0);
+            }
+            gl_FragColor = vec4(outC, 1.0);
+          }`,
+      });
+      this.fsQuad = new FullScreenQuad(this.material);
+    }
+    render(r, writeBuffer, readBuffer) {
+      const U = this.material.uniforms;
+      U.tDiffuse.value = readBuffer.texture;
+      U.uTexel.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height));
+      U.uToneMap.value = r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
+      U.uExposure.value = r.toneMappingExposure;
+      r.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+      if (this.clear) r.clear();
+      this.fsQuad.render(r);
+    }
+    dispose() {
+      this.material.dispose();
+      this.fsQuad.dispose();
+    }
+  }
   function postFor() {
-    const pr = renderer.getPixelRatio(), w = innerWidth, h = innerHeight;
+    const pr = nativePixelRatio(), sc = renderScale(), w = innerWidth, h = innerHeight;
+    const effPr = pr * sc;
     if (!post) {
-      const msaa = tierName === "low" ? 0 : Q.ultra ? Math.min(8, renderer.capabilities.maxSamples || 4) : 4;
-      const rt = new THREE.WebGLRenderTarget(w * pr, h * pr, { type: THREE.HalfFloatType, samples: msaa, stencilBuffer: true });
-      rt.depthTexture = new THREE.DepthTexture(w * pr, h * pr, THREE.UnsignedInt248Type);
+      const rw = Math.max(1, Math.round(w * effPr)), rh = Math.max(1, Math.round(h * effPr));
+      // No 8x MSAA at 4K: FinalUpscaleAAPass does FXAA + FSR1 RCAS sharpening in one pass.
+      const rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, samples: 0, stencilBuffer: true });
+      rt.depthTexture = new THREE.DepthTexture(rw, rh, THREE.UnsignedInt248Type);
       rt.depthTexture.format = THREE.DepthStencilFormat;
       const composer = new EffectComposer(renderer, rt);
       const dp = new DrawPass();
-      const ao = new GTAOPass(here.scene, camera, w * pr, h * pr, { depthTexture: rt.depthTexture });
-      // Half-res on medium/high; full-res on ultra.
+      const ao = new GTAOPass(here.scene, camera, rw, rh, { depthTexture: rt.depthTexture });
+      // Half-res GTAO on both High and Ultra (huge 4K win with bilateral Poisson denoise).
       const aoSize = ao.setSize.bind(ao);
-      ao.setSize = (sw, sh) => { const div = Q.ultra ? 1 : 2; aoSize(Math.max(1, Math.round(sw / div)), Math.max(1, Math.round(sh / div))); };
+      ao.setSize = (sw, sh) => aoSize(Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
       const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
-      const out = new OutputPass();
-      // a photo (alpha 4, see keepColours) keeps its colours: no tone mapping
-      out.material.fragmentShader = out.material.fragmentShader
-        .replace("gl_FragColor = texture2D( tDiffuse, vUv );", "gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tvec3 rawC = gl_FragColor.rgb;\n\t\t\tbool keepC = gl_FragColor.a > 2.0;")
-        .replace("// color space", "if ( keepC ) gl_FragColor.rgb = rawC;\n\t\t\tgl_FragColor.a = 1.0;\n\t\t\t// color space");
+      const out = new FinalUpscaleAAPass();
       composer.addPass(dp);
       composer.addPass(ao);
       composer.addPass(bloom);
       composer.addPass(out);
-      post = { composer, dp, ao, bloom, out, clouds: null, w: 0, h: 0, pr: 0, depth: null };
+      post = { composer, dp, ao, bloom, out, clouds: null, w: 0, h: 0, effPr: 0, depth: null };
     }
-    if (post.w !== w || post.h !== h || post.pr !== pr) {
-      Object.assign(post, { w, h, pr });
-      post.composer.setPixelRatio(pr);
+    if (post.w !== w || post.h !== h || Math.abs(post.effPr - effPr) > 1e-4) {
+      Object.assign(post, { w, h, effPr });
+      post.composer.setPixelRatio(effPr);
       post.composer.setSize(w, h);
     }
+    post.out.material.uniforms.uSharp.value = sc < 0.99 ? clamp((1 - sc) * 1.45 + 0.18, 0.18, 0.65) : 0.12;
+    post.out.material.uniforms.uAA.value = 1;
     post.ao.scene = here.scene;
     // the clouds join the chain once they've loaded
     if (!post.clouds && CLOUDS.pass) {
@@ -1289,17 +1567,19 @@
     renderer.info.reset();
     renderer.setScissorTest(false);
     renderer.clear();
-    // Shadows in the room you're in redraw about thirty times a second,
-    // which nothing that moves here can outrun; at 60 frames a second
-    // that's every other frame.
-    const due = Q.ultra || !(now - (here.shadowAt ?? -1e9) < 30);
+    // Ask the active region if its shadow map actually needs re-rendering
+    // (avoids redrawing huge static shadow maps every frame).
+    const due = here.api?.shadowDue
+      ? here.api.shadowDue(now)
+      : !(now - (here.shadowAt ?? -1e9) < (Q.ultra ? 50 : 65));
     if (due) here.shadowAt = now;
     renderer.shadowMap.needsUpdate = due;
     toneFor(here.scene);
     if (here.api?.post?.on(views.length > 0)) {
       const p = postFor();
       here.api.post.tune(p);
-      if (p.clouds) p.clouds.enabled = CLOUDS.ready && here.api.post.clouds !== false;
+      // Respect CLOUDS.fade so Takram never runs at 18 km when faded out!
+      if (p.clouds) p.clouds.enabled = CLOUDS.ready && CLOUDS.fade > 0.002 && here.api.post.clouds !== false;
       p.dp.now = now;
       p.composer.render();
       return;
@@ -1313,20 +1593,23 @@
     for (const v of views) {
       const [x0, y0, x1, y1] = v.rect;
       const sx = Math.floor(x0), sy = Math.floor(y0), sw = Math.ceil(x1 - x0) + 1, sh = Math.ceil(y1 - y0) + 1;
-      renderer.setScissor(sx, sy, sw, sh);
-      renderer.setScissorTest(true);
       if (target) {
-        // (kept on the buffer too: a shadow map redraw resets to the buffer's own)
-        const pr = renderer.getPixelRatio();
-        target.scissor.set(sx * pr, sy * pr, sw * pr, sh * pr).round();
+        const kx = target.width / innerWidth, ky = target.height / innerHeight;
+        target.scissor.set(sx * kx, sy * ky, sw * kx, sh * ky).round();
         target.scissorTest = true;
+        const pr = renderer.getPixelRatio();
+        renderer.setScissor((sx * kx) / pr, (sy * ky) / pr, (sw * kx) / pr, (sh * ky) / pr);
+        renderer.setScissorTest(true);
+      } else {
+        renderer.setScissor(sx, sy, sw, sh);
+        renderer.setScissorTest(true);
       }
       v.portal.box.scale.z = Math.abs(sideOf(v.door)) < 1 ? 1 : 0.02;
       toneFor(v.portal.scene);
       renderer.render(v.portal.scene, camera);
       // A room seen through a doorway redraws its shadows a few times a
       // second, not every frame: nobody can tell from out here.
-      const seen = !(now - (v.reg.shadowAt ?? -1e9) < (Q.ultra ? 60 : 150));
+      const seen = !(now - (v.reg.shadowAt ?? -1e9) < (Q.ultra ? 160 : 250));
       if (seen) v.reg.shadowAt = now;
       renderer.shadowMap.needsUpdate = seen;
       toneFor(v.reg.scene);
@@ -1553,6 +1836,34 @@
   const photoCard = $("photoCard");
   const menuEl = $("menu");
   const viewer = $("viewer");
+  const fpsHud = $("fpsHud");
+  const fpsToggle = $("fpsToggle");
+
+  const fpsStat = { emaMs: 16.67, lastDraw: 0 };
+  function syncFpsHud() {
+    if (fpsHud) fpsHud.hidden = !settings.showFps;
+    if (fpsToggle) fpsToggle.checked = !!settings.showFps;
+  }
+  syncFpsHud();
+  fpsToggle?.addEventListener("change", () => {
+    settings.showFps = !!fpsToggle.checked;
+    saveSettings();
+    syncFpsHud();
+  });
+  function updateFpsHud(rawMs, now) {
+    if (rawMs > 0 && rawMs < 500) fpsStat.emaMs = fpsStat.emaMs * 0.9 + rawMs * 0.1;
+    if (!settings.showFps || !fpsHud || now - fpsStat.lastDraw < 250) return;
+    fpsStat.lastDraw = now;
+    const ms = Math.max(0.1, fpsStat.emaMs);
+    const fps = Math.round(1000 / ms);
+    const sc = Math.round(renderScale() * 100);
+    const tierTag = settings.quality === "auto" ? `AUTO:${tierName.toUpperCase()}` : tierName.toUpperCase();
+    const gpuPart = gpuTimer.supported ? ` · GPU ${gpuTimer.ema.toFixed(1)}ms` : "";
+    const calls = renderer.info.render.calls;
+    const tris = renderer.info.render.triangles;
+    const triStr = tris >= 1e6 ? `${(tris / 1e6).toFixed(2)}M` : tris >= 1e3 ? `${(tris / 1e3).toFixed(0)}k` : `${tris}`;
+    fpsHud.textContent = `${fps} FPS · ${ms.toFixed(1)}ms${gpuPart}\n${tierTag} · ${sc}% · ${calls} dc · ${triStr} tri`;
+  }
 
   let toastTimer = 0;
   function toast(title, line = "") {
@@ -1666,8 +1977,10 @@
 
   function syncMenu() {
     for (const b of $("qualitySeg").querySelectorAll("button")) b.classList.toggle("is-on", b.dataset.q === settings.quality);
-    const scaled = gov.level ? `, drawn at ${Math.round(SCALES[gov.level] * 100)}% resolution to keep it smooth` : "";
-    $("qualityNote").textContent = settings.quality === "auto" ? `Auto picked ${tierName} for this device${scaled}.` : `${tierName[0].toUpperCase() + tierName.slice(1)} on this device.`;
+    const sc = Math.round(renderScale() * 100);
+    const scaled = sc < 100 ? ` at ${sc}% dynamic scale (RCAS upscale)` : " at 100% native";
+    $("qualityNote").textContent = settings.quality === "auto" ? `Auto picked ${tierName}${scaled}.` : `${tierName[0].toUpperCase() + tierName.slice(1)}${sc < 100 ? ` (${sc}% + RCAS upscale)` : ""}.`;
+    if (fpsToggle) fpsToggle.checked = !!settings.showFps;
     $("motionToggle").setAttribute("aria-pressed", String(settings.reduceMotion));
     $("muteToggle").setAttribute("aria-pressed", String(settings.muted));
     $("volume").value = Math.round(settings.volume * 100);
@@ -1694,11 +2007,16 @@
 
   // Changing quality: new resolution and shadows at once, and every built
   // room is rebuilt so its grass and particles match.
-  function setQuality(name) {
+  function setQuality(name, initScale = null) {
     tierName = name;
     Q = { ...TIERS[name] };
-    gov.level = settings.quality === "auto" && settings.autoTier === name ? clamp(settings.autoLevel | 0, 0, SCALES.length - 1) : 0;
-    gov.failed.clear();
+    gov.scale = initScale != null
+      ? quantScale(initScale)
+      : settings.quality === "auto" && settings.autoTier === name && typeof settings.autoScale === "number"
+        ? quantScale(settings.autoScale)
+        : defaultScaleFor(Q);
+    gov.failedScale.clear();
+    gov.calm = gov.pinnedSlow = gov.promoCalm = 0;
     renderer.setPixelRatio(pixelRatio());
     renderer.setSize(innerWidth, innerHeight);
     if (post) { post.w = 0; post.tuned = false; }
@@ -1799,8 +2117,11 @@
     crosshair.hidden = !(locked || (running && here?.api?.crosshair));
     if (++cardCheck % 5 === 0) showCard(running && !menuOpen ? findPhoto() : null);
     mixSound(t, dt);
+    gpuTimer.begin();
     draw(now);
+    gpuTimer.end();
     manageRooms(now);
     lastWork = performance.now() - now;
+    updateFpsHud(raw * 1000, now);
   }
   let lastWork = 0;

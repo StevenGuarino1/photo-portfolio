@@ -174,7 +174,11 @@ def main():
     else:
         print(f"!! stopped after {a.turns} turns without END OF ROUND")
 
-    joined = "\n\n".join(texts)
+    # a cut-off turn may end inside a block: keep earlier turns only up to their last complete
+    # block, or the half block glues onto the next turn's first block (round 10 bug)
+    trimmed = [t[: t.rfind(">>>>>>> REPLACE") + 15] if i < len(texts) - 1 and ">>>>>>> REPLACE" in t else t
+               for i, t in enumerate(texts)]
+    joined = "\n\n".join(trimmed)
     (out / "reply.md").write_text(joined, encoding="utf-8")
     print(f"tokens: in {used['in']:,}, out {used['out']:,}, thinking {used['thoughts']:,}")
     print(f"joined -> {out / 'reply.md'}; dry run:")

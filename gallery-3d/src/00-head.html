@@ -379,6 +379,33 @@
 
   .fade { position: fixed; inset: 0; z-index: 15; background: #000; opacity: 0; pointer-events: none; transition: opacity 260ms ease; }
   .fade.is-on { opacity: 1; }
+
+  /* ---------- Performance / FPS overlay ---------- */
+  .fps-hud {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 12;
+    padding: 6px 10px;
+    border: 1px solid var(--panel-edge);
+    border-radius: 8px;
+    background: rgba(12, 13, 17, 0.72);
+    color: var(--fg);
+    font: 500 11px/1.45 ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+    text-align: right;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  .fps-check {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
 </style>
 
 <div class="title" id="title">
@@ -446,6 +473,7 @@
         <button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra">Ultra</button>
       </div>
       <p class="small" id="qualityNote" style="margin:0;color:var(--faint);font-size:0.72rem"></p>
+      <div class="row"><label for="fpsToggle">Show FPS counter (<kbd>F3</kbd>)</label><input type="checkbox" id="fpsToggle" class="fps-check" checked></div>
     </section>
     <section>
       <h3>Comfort and sound</h3>
@@ -466,6 +494,7 @@
         <dt><kbd>M</kbd></dt><dd>Reduce motion on/off</dd>
         <dt><kbd>T</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd></dt><dd>Time of day, an hour on / back (in the building)</dd>
         <dt><kbd>Y</kbd></dt><dd>Change the weather (in the building)</dd>
+        <dt><kbd>F3</kbd></dt><dd>Toggle FPS / performance overlay</dd>
         <dt><kbd>Esc</kbd></dt><dd>This menu</dd>
       </dl>
       <dl class="keys touch-only">
@@ -487,3 +516,4 @@
   </button>
 </div>
 <div class="fade" id="fade"></div>
+<div class="fps-hud" id="fpsHud" aria-live="off"></div>

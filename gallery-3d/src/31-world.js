@@ -44,15 +44,30 @@
     ];
     const C = (hex) => new THREE.Color(hex);
     const LOOKC = LOOKS.map((k) => ({ ...k, zen: C(k.zen), hor: C(k.hor), gnd: C(k.gnd), sun: C(k.sun), hemiS: C(k.hemiS), hemiG: C(k.hemiG) }));
+    const lookOut = {
+      e: 0, zen: new THREE.Color(), hor: new THREE.Color(), gnd: new THREE.Color(),
+      sun: new THREE.Color(), sunI: 0, hemiS: new THREE.Color(), hemiG: new THREE.Color(),
+      hemiI: 0, exp: 1, stars: 0, env: 1,
+    };
     function lookAt(e) {
       let i = 0;
       while (i < LOOKC.length - 2 && e > LOOKC[i + 1].e) i++;
       const a = LOOKC[i];
       const b = LOOKC[i + 1];
       const k = smooth(e, a.e, b.e);
-      const out = {};
-      for (const key of Object.keys(a)) out[key] = a[key].isColor ? a[key].clone().lerp(b[key], k) : lerp(a[key], b[key], k);
-      return out;
+      lookOut.e = lerp(a.e, b.e, k);
+      lookOut.zen.copy(a.zen).lerp(b.zen, k);
+      lookOut.hor.copy(a.hor).lerp(b.hor, k);
+      lookOut.gnd.copy(a.gnd).lerp(b.gnd, k);
+      lookOut.sun.copy(a.sun).lerp(b.sun, k);
+      lookOut.sunI = lerp(a.sunI, b.sunI, k);
+      lookOut.hemiS.copy(a.hemiS).lerp(b.hemiS, k);
+      lookOut.hemiG.copy(a.hemiG).lerp(b.hemiG, k);
+      lookOut.hemiI = lerp(a.hemiI, b.hemiI, k);
+      lookOut.exp = lerp(a.exp, b.exp, k);
+      lookOut.stars = lerp(a.stars, b.stars, k);
+      lookOut.env = lerp(a.env, b.env, k);
+      return lookOut;
     }
 
     const sunDir = new THREE.Vector3();
@@ -187,31 +202,36 @@
           float twiK = smoothstep(-0.18, 0.0, sunDir.y) * (1.0 - smoothstep(0.04, 0.22, sunDir.y));
           float coverUp = cover * weatherHere;
 
-          // --- Ground-level sky (low altitude) ---
-          vec3 lowCol = mix(hor, zen, pow(up, 0.5));
+          // --- Ground-level sky (skipped in stratosphere where hi >= 0.999) ---
           float ms = max(dot(d, sunDir), 0.0);
-          float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0), 3.0);
-          lowCol += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - coverUp * 0.7);
-          if (scatter > 0.001 && sunDir.y > -0.15) {
-            vec3 ps = preetham(vec3(d.x, max(d.y, 0.0), d.z), sunDir) * scatterGain;
-            float k = scatter * smoothstep(-0.15, 0.03, sunDir.y) * (1.0 - coverUp * 0.75) * (1.0 - dark * weatherHere);
-            lowCol = mix(lowCol, ps, k);
+          float sideways = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + vec3(1e-6, 0.0, 0.0)), normalize(vec3(sunDir.x, 0.0, sunDir.z) + vec3(1e-6, 0.0, 0.0))), 0.0), 3.0);
+          vec3 lowCol = vec3(0.0);
+          if (hi < 0.999) {
+            lowCol = mix(hor, zen, pow(up, 0.5));
+            lowCol += sunCol * sideways * exp(-up * 7.0) * 0.45 * sunVis * (1.0 - coverUp * 0.7);
+            if (scatter > 0.001 && sunDir.y > -0.15) {
+              vec3 ps = preetham(vec3(d.x, max(d.y, 0.0), d.z), sunDir) * scatterGain;
+              float k = scatter * smoothstep(-0.15, 0.03, sunDir.y) * (1.0 - coverUp * 0.75) * (1.0 - dark * weatherHere);
+              lowCol = mix(lowCol, ps, k);
+            }
+            lowCol = mix(lowCol, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
           }
-          lowCol = mix(lowCol, gnd, (1.0 - smoothstep(-0.2, 0.0, h)));
 
-          // --- Stratospheric / edge-of-space sky (above ~8-18 km) ---
-          vec3 spaceZen = mix(vec3(0.001, 0.002, 0.007), mix(vec3(0.008, 0.022, 0.075), vec3(0.002, 0.006, 0.022), space), dayK);
-          vec3 limbDay = vec3(0.32, 0.64, 1.0) * (0.95 + 0.35 * sideways * twiK);
-          vec3 limbTwi = vec3(0.95, 0.42, 0.22) * sideways + vec3(0.18, 0.32, 0.65) * (1.0 - sideways);
-          vec3 limbNight = vec3(0.015, 0.035, 0.09);
-          vec3 limbCol = mix(limbNight, mix(limbTwi, limbDay, smoothstep(-0.02, 0.16, sunDir.y)), smoothstep(-0.16, 0.02, sunDir.y));
-          float upperAir = max(hLimb, 0.0);
-          float limbBroad = exp(-upperAir * mix(9.0, 17.0, space));
-          float limbThin = exp(-upperAir * mix(28.0, 58.0, space));
-          vec3 stratCol = spaceZen + limbCol * (limbBroad * 0.52 + limbThin * 0.85);
-          // Below the curved horizon limb: rich atmospheric blue backing (Earth paints over it)
-          vec3 belowLimb = mix(vec3(0.01, 0.018, 0.04), mix(vec3(0.16, 0.34, 0.58), vec3(0.26, 0.44, 0.68), dayK), smoothstep(-0.14, 0.1, sunDir.y));
-          stratCol = mix(belowLimb, stratCol, smoothstep(-0.025, 0.008, hLimb));
+          // --- Stratospheric / edge-of-space sky (skipped at ground level) ---
+          vec3 stratCol = vec3(0.0);
+          if (hi > 0.001) {
+            vec3 spaceZen = mix(vec3(0.001, 0.002, 0.007), mix(vec3(0.008, 0.022, 0.075), vec3(0.002, 0.006, 0.022), space), dayK);
+            vec3 limbDay = vec3(0.32, 0.64, 1.0) * (0.95 + 0.35 * sideways * twiK);
+            vec3 limbTwi = vec3(0.95, 0.42, 0.22) * sideways + vec3(0.18, 0.32, 0.65) * (1.0 - sideways);
+            vec3 limbNight = vec3(0.015, 0.035, 0.09);
+            vec3 limbCol = mix(limbNight, mix(limbTwi, limbDay, smoothstep(-0.02, 0.16, sunDir.y)), smoothstep(-0.16, 0.02, sunDir.y));
+            float upperAir = max(hLimb, 0.0);
+            float limbBroad = exp(-upperAir * mix(9.0, 17.0, space));
+            float limbThin = exp(-upperAir * mix(28.0, 58.0, space));
+            stratCol = spaceZen + limbCol * (limbBroad * 0.52 + limbThin * 0.85);
+            vec3 belowLimb = mix(vec3(0.01, 0.018, 0.04), mix(vec3(0.16, 0.34, 0.58), vec3(0.26, 0.44, 0.68), dayK), smoothstep(-0.14, 0.1, sunDir.y));
+            stratCol = mix(belowLimb, stratCol, smoothstep(-0.025, 0.008, hLimb));
+          }
 
           vec3 col = mix(lowCol, stratCol, hi);
 

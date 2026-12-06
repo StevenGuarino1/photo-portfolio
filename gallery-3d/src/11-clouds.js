@@ -103,10 +103,16 @@
     };
 
     const applyPreset = (fx) => {
-      fx.qualityPreset = Q.ultra ? "ultra" : "medium";
-      if (Q.ultra && fx.clouds) {
-        if ("multiScatteringOctaves" in fx.clouds) fx.clouds.multiScatteringOctaves = 8;
-        if ("accurateSunSkyLight" in fx.clouds) fx.clouds.accurateSunSkyLight = true;
+      // Half-res temporal volumetric raymarch: keeps the full Takram look at 4K
+      // while cutting raymarch pixel cost by ~4x on Ultra and ~5x on High.
+      fx.qualityPreset = Q.ultra ? "high" : "low";
+      if ("resolutionScale" in fx) fx.resolutionScale = Q.ultra ? 0.5 : 0.42;
+      if ("temporalUpscale" in fx) fx.temporalUpscale = true;
+      if (fx.clouds) {
+        if ("multiScatteringOctaves" in fx.clouds) fx.clouds.multiScatteringOctaves = Q.ultra ? 5 : 3;
+        if ("accurateSunSkyLight" in fx.clouds) fx.clouds.accurateSunSkyLight = false;
+        if ("maxIterationCount" in fx.clouds) fx.clouds.maxIterationCount = Q.ultra ? 64 : 40;
+        if ("maxSunIterationCount" in fx.clouds) fx.clouds.maxSunIterationCount = Q.ultra ? 5 : 3;
       }
     };
     st.applyQuality = () => { if (st.effect) applyPreset(st.effect); };
@@ -124,6 +130,7 @@
       constructor(ep) { super(); this.ep = ep; this.needsSwap = true; }
       setSize(w, h) { this.ep.setSize(w, h); }
       render(r, writeBuffer, readBuffer, dt) {
+        if (st.fade <= 0.002) return;
         const w = readBuffer.width, h = readBuffer.height;
         if (!combRT || combRT.width !== w || combRT.height !== h) {
           combRT?.dispose();

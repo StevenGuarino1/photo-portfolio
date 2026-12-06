@@ -837,7 +837,7 @@
       toast(me.flying ? "Flying" : "Walking", me.flying ? "W A S D to fly where you look · Space up · C down · Shift for speed · G to land" : "Back on your feet");
     }
     if (e.code === "KeyZ" && !e.repeat) here?.api?.onAim?.(true);
-    if (e.code === "KeyM") {
+    if (e.code === "KeyM" && here !== regions.lobby) { // in the lobby M toggles the waypoint markers (30-lobby.js)
       settings.reduceMotion = !settings.reduceMotion;
       saveSettings();
       syncMenu();
@@ -1553,7 +1553,7 @@
     if (TOUCH) stick.hidden = false;
     else {
       hint.hidden = false;
-      hint.textContent = "Click or drag to look around · W A S D to walk · Shift to hurry · G to fly · F to view a photo · Esc for settings";
+      hint.textContent = "Click or drag to look around · W A S D to walk · Shift to hurry · G to fly · M waypoints · F to view a photo · Esc for settings";
     }
     running = true;
     startAudio();

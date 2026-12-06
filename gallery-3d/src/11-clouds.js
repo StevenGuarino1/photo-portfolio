@@ -28,6 +28,9 @@
     st.proxy = new THREE.PerspectiveCamera(62, 1, 2.0, PROXY_FAR);
     st.grabTarget = null; // set by DrawPass while drawing into the post chain's buffer
     let farRT = null, farOK = false, earthRT = null, earthOK = false, combRT = null;
+    // ?island=1: the scene sits ~17.8 km lower than the real altitude (GALLERY_ISLAND.alt), so the
+    // clouds' stand-in camera adds it back and the cloud layer stays far below the floating rock.
+    let altOffset = 0;
 
     const combM = new THREE.ShaderMaterial({
       uniforms: {
@@ -91,6 +94,7 @@
     // Called by earthClearer (after the 128x Earth layer) and clearer (after the 16x ranges).
     st.grabEarth = (r) => { if (blitDepth(r, earthRT)) earthOK = true; };
     st.grabFar = (r) => { if (blitDepth(r, farRT)) farOK = true; };
+    st.setAltOffset = (y) => { altOffset = y || 0; };
     st.setDepth = () => {};
 
     st.setSun = (dir) => {
@@ -126,12 +130,13 @@
         // depth stays accurate both down at the gallery and looking 480 km across
         // the Earth from 18-25 km up.
         const p = st.proxy;
-        const pNear = Math.max(2.0, Math.min(200.0, Math.max(0, camera.position.y) * 0.012));
+        const trueAlt = Math.max(0, camera.position.y + altOffset);
+        const pNear = Math.max(2.0, Math.min(200.0, trueAlt * 0.012));
         if (p.fov !== camera.fov || p.aspect !== camera.aspect || Math.abs(p.near - pNear) > 0.25) {
           Object.assign(p, { fov: camera.fov, aspect: camera.aspect, near: pNear, far: PROXY_FAR });
           p.updateProjectionMatrix();
         }
-        p.position.copy(camera.position);
+        p.position.set(camera.position.x, camera.position.y + altOffset, camera.position.z);
         p.quaternion.copy(camera.quaternion);
         p.updateMatrixWorld();
 

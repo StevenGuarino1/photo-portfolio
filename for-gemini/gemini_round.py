@@ -81,6 +81,13 @@ def main():
     a = ap.parse_args()
 
     key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key and os.name == "nt":  # set with SetEnvironmentVariable(..., "User") after this app started
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                key = str(winreg.QueryValueEx(k, "GEMINI_API_KEY")[0]).strip()
+        except OSError:
+            pass
     if not key:
         sys.exit("GEMINI_API_KEY is not set. Make a key at aistudio.google.com/apikey, then in PowerShell:\n"
                  '  [Environment]::SetEnvironmentVariable("GEMINI_API_KEY", "<your key>", "User")\n'

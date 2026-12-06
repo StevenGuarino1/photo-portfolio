@@ -174,6 +174,8 @@
         put(g, new THREE.BoxGeometry(w * 0.85, h * 0.6, 0.02), mat(p.glow, "glowCool"), 0, h / 2, 0.07);
       },
     };
+    // a sensible material when the part names none
+    const FALLBACK = { lamp: "iron", railing: "iron", pipe: "iron", window: "wood", door: "wood", crate: "wood", bench: "wood", sign: "iron" };
     // pos for railing / pipe is an offset (their points are already placed)
     for (const p of spec.parts || []) {
       const fn = T[p.type]; if (!fn) continue;
@@ -181,7 +183,7 @@
       const [x, y, z] = p.pos || [0, 0, 0]; g.position.set(x, y, z);
       if (Array.isArray(p.rot)) g.rotation.set(p.rot[0] * D, p.rot[1] * D, p.rot[2] * D);
       else if (p.rot) g.rotation.y = p.rot * D;
-      fn(g, p, mat(p.mat, "stone"));
+      fn(g, p, mat(p.mat, FALLBACK[p.type] || "stone"));
       root.add(g);
     }
     return root;

@@ -1,15 +1,17 @@
-  // ===== The city car as Gemini adjusted it for its city (flush bridges, wider gate bridge from PAD, spawn from C.carSpawn). Its reply was cut off at the gate colliders; the rest is ours unchanged. =====
-  // ---------- A car for the sky city ----------
-  // A small red coupe parked in the Arrival Forecourt just past the foot of
-  // the Gate ramp. Walk up to it and press F (or tap Drive): W S drive and
-  // brake/reverse, A D steer, Space handbrake, V inside or behind, R puts it
-  // back on its wheels, F gets out when it's slow.
+  // Gemini's city car, round 2 (drives on C.roads). AI Studio 2026-12-05, part 4; ?city=gemini.
+// ---------- A car for the sky city ----------
+  // A red coupe parked at the foot of the Gate ramp on Grand Avenue.
+  // Walk up to it and press F (or tap Drive): W S drive and brake/reverse,
+  // A D steer, Space handbrake, V inside or behind, R puts it back on its
+  // wheels, F gets out when it's slow.
   //
-  // Physics is Rapier (@dimforge/rapier3d-compat), synced with 33-skycity.js:
-  // - 480x480 heightfield on the graded H(u, v) ground (sunk slightly under
-  //   the Rim Tunnel trench so the car rides cleanly on the smooth trimesh);
+  // Rapier physics synced to the procedural C.roads city in 33-skycity.js:
+  // - 480x480 heightfield on the road-graded C.H(u, v) ground (sunk slightly
+  //   under the Rim Tunnel trench so tyres ride cleanly on C.rimRoadGeo);
+  // - exact perimeter walls for irregular/triangular C.solid footprints
+  //   (cuboids for orthogonal 4-gons, cylinders for 12+ sided round landmarks);
   // - flush canal bridge decks (+0.06 m top);
-  // - widened Gate bridge & ramp colliders read directly from PAD.
+  // - widened Gate bridge & smooth ramp synced from PAD.
   function buildCityCarG(env) {
     const { R, C, PAD } = env;
     const D = C.D, Pv = C.P;
@@ -130,9 +132,9 @@
       wheels.push(w);
     }
 
-    // Ground height for Rapier's heightfield. Inside the rim tunnel/trench
-    // (h < -0.3) drop 15 cm below the rimRoadGeo trimesh so wheels track the
-    // smooth trimesh instead of coarse 6.25 m heightfield cells.
+    // Ground height in the city's frame, matching the visible graded ground.
+    // Inside the Rim Tunnel trench (h < -0.3), sit 15 cm below C.rimRoadGeo
+    // so the wheels track the smooth trimesh instead of heightfield cells.
     const groundAt = (x, z) => {
       const [u, v] = toUV(x, z);
       const r = Math.hypot(u, v);
@@ -163,6 +165,13 @@
         const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
         const put = (desc) => world.createCollider(desc.setFriction(0.9), fixed);
         const qY = (a) => { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a); return { x: q.x, y: q.y, z: q.z, w: q.w }; };
+        const wall = (x0, z0, x1, z1, lo, hi, th = 0.3) => {
+          const len = Math.hypot(x1 - x0, z1 - z0);
+          if (len < 0.05 || hi - lo < 0.05) return;
+          put(RAPIER.ColliderDesc.cuboid(len / 2, (hi - lo) / 2, th / 2).setTranslation((x0 + x1) / 2, (lo + hi) / 2, (z0 + z1) / 2).setRotation(qY(Math.atan2(-(z1 - z0), x1 - x0))));
+        };
+
+        // Ground heightfield on the visible 480x480 grid
         const SEG = 480, N1 = SEG + 1, S = 2 * C.R;
         const fill = (rowsAlongZ) => {
           const h = new Float32Array(N1 * N1);
@@ -186,25 +195,38 @@
           groundC = null;
         }
         if (!groundC) throw new Error("the ground grid didn't line up");
-        // Buildings
+
+        // Buildings from C.solid:
+        // - Orthogonal 4-gons -> single cuboid
+        // - Round landmarks (12+ vertices) -> single cylinder
+        // - Irregular polygons (triangles, curved wedges, trapezoids) -> exact perimeter walls
         for (const o of C.solid) {
           const pts = o.c.map(([u, v]) => toXZ(u, v));
           const hy = Math.max(0.5, (o.t - o.b) / 2), cy = (o.t + o.b) / 2;
           const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
           if (pts.length === 4) {
-            const ex = pts[1][0] - pts[0][0], ez = pts[1][1] - pts[0][1], fx = pts[3][0] - pts[0][0], fz = pts[3][1] - pts[0][1];
-            put(RAPIER.ColliderDesc.cuboid(Math.hypot(ex, ez) / 2, hy, Math.hypot(fx, fz) / 2).setTranslation(cx, cy, cz).setRotation(qY(Math.atan2(-ez, ex))));
-          } else {
+            const ex = pts[1][0] - pts[0][0], ez = pts[1][1] - pts[0][1];
+            const fx = pts[3][0] - pts[0][0], fz = pts[3][1] - pts[0][1];
+            const el = Math.hypot(ex, ez), fl = Math.hypot(fx, fz);
+            const oppX = pts[2][0] - pts[3][0], oppZ = pts[2][1] - pts[3][1];
+            const ortho = el > 0.2 && fl > 0.2 && Math.abs((ex * fx + ez * fz) / (el * fl)) < 0.06 && Math.hypot(oppX - ex, oppZ - ez) < 0.3;
+            if (ortho) {
+              put(RAPIER.ColliderDesc.cuboid(el / 2, hy, fl / 2).setTranslation(cx, cy, cz).setRotation(qY(Math.atan2(-ez, ex))));
+              continue;
+            }
+          }
+          if (pts.length >= 12) {
             const rad = pts.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cz), 0) / pts.length;
             put(RAPIER.ColliderDesc.cylinder(hy, rad).setTranslation(cx, cy, cz));
+          } else {
+            for (let k = 0; k < pts.length; k++) {
+              const a = pts[k], b = pts[(k + 1) % pts.length];
+              wall(a[0], a[1], b[0], b[1], o.b, o.t, 0.35);
+            }
           }
         }
+
         // Wall lines (parapets, tunnel walls, canal railings, Engine Core Overlook barrier)
-        const wall = (x0, z0, x1, z1, lo, hi, th = 0.3) => {
-          const len = Math.hypot(x1 - x0, z1 - z0);
-          if (len < 0.05 || hi - lo < 0.05) return;
-          put(RAPIER.ColliderDesc.cuboid(len / 2, (hi - lo) / 2, th / 2).setTranslation((x0 + x1) / 2, (lo + hi) / 2, (z0 + z1) / 2).setRotation(qY(Math.atan2(-(z1 - z0), x1 - x0))));
-        };
         for (const [u0, v0, u1, v1, lo, hi] of C.lines) wall(...toXZ(u0, v0), ...toXZ(u1, v1), lo, hi);
         // Dome edge, open at the Gate
         for (let k = 0; k < 96; k++) {
@@ -214,32 +236,32 @@
         }
         // Rim Skyway surface & tunnel lid
         for (const g of [C.rimRoadGeo, C.rimLidGeo]) if (g) put(RAPIER.ColliderDesc.trimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array)));
-        // Street lamps & trees
+        // Street lamps & tree trunks
         for (const [u, v] of C.lampPts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(4, 0.16).setTranslation(x, groundAt(x, z) + 4, z)); }
         for (const [u, v] of C.treePts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(2.5, 0.3).setTranslation(x, groundAt(x, z) + 2.5, z)); }
-        // Flush canal bridge decks (top at +0.06 m, matching street level with zero step!)
+        // Flush canal bridge decks (top at +0.06 m, zero curb step)
         for (const b of C.bridges) {
           const [x, z] = toXZ(b.u, b.v), [ex, ez] = toXZ(Math.cos(b.a), Math.sin(b.a));
           put(RAPIER.ColliderDesc.cuboid(b.hx, 0.4, b.hy).setTranslation(x, -0.34, z).setRotation(qY(Math.atan2(-ez, ex))));
         }
         // Gate pad, widened bridge, smooth ramp, and Gate portal (synced from PAD)
         {
-          const Y = PAD.y - C.y, half = PAD.half, BW = PAD.BW ?? 5.5, padU = PAD.padU ?? C.R + 118, r0 = PAD.rampU0 ?? C.R - 320, r1 = PAD.rampU1 ?? C.R - 30, rot = Math.atan2(-D.y, D.x);
+          const Y = PAD.y - C.y, half = PAD.half, BW = PAD.BW ?? 5.5, padU = PAD.padU ?? C.R + 118, r0 = PAD.rampU0 ?? C.R - 315, r1 = PAD.rampU1 ?? C.R - 30, rot = Math.atan2(-D.y, D.x);
           const box = (u0, u1, v0, v1, y0, y1) => { const [x, z] = toXZ((u0 + u1) / 2, (v0 + v1) / 2); put(RAPIER.ColliderDesc.cuboid((u1 - u0) / 2, (y1 - y0) / 2, (v1 - v0) / 2).setTranslation(x, (y0 + y1) / 2, z).setRotation(qY(rot))); };
           box(padU - half, padU + half, -half, half, Y - 1.2, Y);
           box(r1, padU - half, -BW, BW, Y - 0.8, Y);
           const len = r1 - r0, q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rot, Math.atan2(Y, len)));
           const [rx, rz] = toXZ((r0 + r1) / 2, 0);
-          put(RAPIER.ColliderDesc.cuboid(Math.hypot(len, Y) / 2, 0.4, BW).setTranslation(rx, Y / 2 - 0.4, rz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
-          for (const s of [-1, 1]) box(r1, padU - half, s * BW - 0.1, s * BW + 0.1, Y, Y + 1); // the bridge's rails
+          put(RAPIER.ColliderDesc.cuboid(Math.hypot(len, Y) / 2, 0.4, BW).setTranslation(rx, Y / 2 - 0.36, rz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+          for (const s of [-1, 1]) box(r1, padU - half, s * BW - 0.1, s * BW + 0.1, Y, Y + 1);
           for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.2, -half], [padU - half, padU + half, half, half + 0.2], [padU + half, padU + half + 0.2, -half, half], [padU - half - 0.2, padU - half, -half, -BW], [padU - half - 0.2, padU - half, BW, half]]) box(u0, u1, v0, v1, Y, Y + 1.2);
-          // the Gate's portal: pylons, lintel, the sill under the bridge
           const PU = C.R - 7, PV = 21;
           for (const s of [-1, 1]) box(PU - 3.6, PU + 3.6, s * PV - 3.6, s * PV + 3.6, -14, 58);
           box(PU - 2, PU + 2, -PV, PV, 38, 45);
           box(C.R - 16, C.R + 2, -PV + 2, PV - 2, -2, Y - 1.4);
         }
-        // the car
+
+        // The car rigid body & ray-cast vehicle controller
         body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(st.pos.x, st.pos.y, st.pos.z).setRotation({ x: st.q.x, y: st.q.y, z: st.q.z, w: st.q.w }).setCanSleep(false).setLinearDamping(0.05).setAngularDamping(0.4));
         const I = (a, b) => (CAR.M / 12) * (a * a + b * b);
         world.createCollider(RAPIER.ColliderDesc.cuboid(CAR.HX, CAR.HY, CAR.HZ).setTranslation(0, 0.45, 0).setFriction(0.3).setRestitution(0.05)
@@ -265,28 +287,24 @@
       }
     }
 
-    // ---- One physics step (1/60 s), with the driver's hands on it.
     const fwd = new THREE.Vector3(), up = new THREE.Vector3();
     function physics(dt, input) {
-      const v = vc.currentVehicleSpeed(); // m/s along the car, + forward
+      const v = vc.currentVehicleSpeed();
       st.speed = v;
       const pedal = input ? input.pedal : 0;
-      // Steering: fewer degrees the faster it goes; eased in.
       const lock = CAR.LOCK / (1 + Math.abs(v) / 14);
-      const want = -(input ? input.steer : 0) * lock; // (+ turns left in Rapier's frame)
+      const want = -(input ? input.steer : 0) * lock;
       st.steer += (want - st.steer) * Math.min(1, dt * 7);
       vc.setWheelSteering(0, st.steer);
       vc.setWheelSteering(1, st.steer);
-      // Drive, brake: the pedal against the way it's rolling brakes.
       const braking = pedal !== 0 && v * pedal < -0.5;
-      const top = pedal > 0 ? CAR.VMAX : 12; // reverse is slow
+      const top = pedal > 0 ? CAR.VMAX : 12;
       const pull = braking ? 0 : pedal * CAR.F * Math.max(0, 1 - Math.abs(v) / top);
       for (const i of [2, 3]) vc.setWheelEngineForce(i, pull);
       const hand = input && input.brake;
       for (let i = 0; i < 4; i++) vc.setWheelBrake(i, braking ? 28 : hand && i >= 2 ? 60 : pedal === 0 ? 1.2 : 0);
       vc.updateVehicle(dt);
       world.step();
-      // for the sound: the throttle, how much it's sliding sideways, knocks
       const lv = body.linvel();
       tmp.set(1, 0, 0).applyQuaternion(body.rotation());
       st.slide = Math.abs(lv.x * tmp.x + lv.y * tmp.y + lv.z * tmp.z);
@@ -308,8 +326,6 @@
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     }
-    // Back on its wheels where it is (or where it last was fine, if that's
-    // somewhere it can't be: in a wall or fallen through).
     function reset(useLast) {
       if (!body) return;
       readPose();
@@ -320,12 +336,10 @@
       place(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
     }
 
-    // ---- Getting in and out.
     function board() {
       if (st.driving) {
         if (Math.abs(st.speed) > 2.5) { toast("Slow down first", "Stop, then F to get out"); return; }
         st.driving = false;
-        // out on the driver's side
         const side = new THREE.Vector3(1.9, 0, 0).applyQuaternion(st.q).add(st.pos);
         me.x = side.x + O.x;
         me.z = side.z + O.z;
@@ -344,7 +358,6 @@
       toast("City car", TOUCH ? "Stick to drive · Brake button" : "W S drive · A D steer · Space handbrake · V view · R reset · F get out");
     }
 
-    // ---- The camera: behind and above, swinging round after it; or the driver's seat.
     const camPos = new THREE.Vector3(), tmp = new THREE.Vector3();
     let camInit = false;
     function view() {
@@ -352,7 +365,7 @@
       up.set(0, 1, 0).applyQuaternion(st.q);
       const world = tmp.copy(st.pos).add(O);
       if (st.view === 1) {
-        const seat = new THREE.Vector3(0.38, 0.86, -0.12).applyQuaternion(st.q).add(world); // (below the roof now: it was in it)
+        const seat = new THREE.Vector3(0.38, 0.86, -0.12).applyQuaternion(st.q).add(world);
         return { x: seat.x, y: seat.y, z: seat.z, yaw: Math.atan2(-fwd.x, -fwd.z), pitch: Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)) - 0.05, roll: 0, fov: 1 + Math.min(0.15, Math.abs(st.speed) * 3.6 / 1100) };
       }
       const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
@@ -362,12 +375,10 @@
       if (!camInit) { camPos.copy(want); camInit = true; }
       camPos.lerp(want, 0.14);
       const look = world.clone().addScaledVector(flat, 3).add(new THREE.Vector3(0, 1.1, 0)).sub(camPos);
-      // the faster, the wider the view and the more it trembles
       const kmh = Math.abs(st.speed) * 3.6, sh = Math.max(0, kmh - 90) / 3000 + (st.knock || 0) * 0.05;
       return { x: camPos.x + (Math.random() - 0.5) * sh, y: camPos.y + (Math.random() - 0.5) * sh, z: camPos.z, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, fov: 1 + Math.min(0.2, kmh / 900) };
     }
 
-    // ---- Speed, on screen while you drive.
     const hudEl = document.createElement("div");
     hudEl.style.cssText = "position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font:600 22px/1 system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000a;pointer-events:none;display:none;letter-spacing:0.02em";
     document.body.appendChild(hudEl);
@@ -377,7 +388,6 @@
       if (on) hudEl.textContent = `${Math.round(Math.abs(st.speed) * 3.6)} km/h  ·  ${st.speed < -0.5 ? "R" : gear + 1}`;
     }
 
-    // ---- The car on screen: body and wheels where physics has them.
     const wq = new THREE.Quaternion(), wv = new THREE.Vector3();
     function pose() {
       root.position.copy(st.pos).add(O);
@@ -390,7 +400,6 @@
           w.quaternion.setFromAxisAngle(wv.set(0, 1, 0), i < 2 ? st.steer : 0).multiply(wq.setFromAxisAngle(wv.set(1, 0, 0), vc.wheelRotation(i) ?? 0));
         } else w.position.y = 0.35 - CAR.REST;
       }
-      // the steering wheel turns with the front wheels (about 6 times more)
       wheelSpin.rotation.z = -st.steer * 6;
       if (st.driving && st.view === 1 && performance.now() / 1000 - dials.at > 0.1) {
         dials.at = performance.now() / 1000;
@@ -414,7 +423,6 @@
       const night = C.cityU.uNight.value;
       headM.color.setRGB(1, 0.95, 0.85).multiplyScalar(0.6 + night * 2.2);
       tailM.color.setRGB(1, 0.16, 0.08).multiplyScalar((0.5 + night * 1.5) * (st.skid > 0 || (st.throttle === 0 && st.driving && Math.abs(st.speed) > 1) ? 2.2 : 1));
-      // the headlights' pool on the road ahead after dark
       fwd.set(0, 0, 1).applyQuaternion(st.q);
       const ax = st.pos.x + fwd.x * 9, az = st.pos.z + fwd.z * 9;
       beam.position.set(ax + O.x, groundAt(ax, az) + O.y + 0.06, az + O.z);
@@ -427,11 +435,7 @@
     beam.frustumCulled = false;
     R.add(beam);
 
-    // ---- Its sound: an engine that climbs through five gears (two
-    // oscillators at the firing rate, filtered, louder on the throttle),
-    // tyres squealing when it slides or locks up, wind with speed, a thud
-    // when it hits something. Only while you're driving.
-    const GEARS = [13, 23, 34, 46, 60]; // m/s at the top of each
+    const GEARS = [13, 23, 34, 46, 60];
     let snd = null, gear = 0, rpm = 900;
     function sound(dt) {
       if (!audio || audio.ctx.state !== "running") return;
@@ -452,13 +456,12 @@
         snd = { bus, lp, o1, o2, eng, tyres, wind, thud };
       }
       const on = st.driving ? 1 : 0, v = Math.abs(st.speed);
-      // the gearbox: up near the top of a gear, down when it falls well below
       if (gear < GEARS.length - 1 && v > GEARS[gear] * 0.95) gear++;
       if (gear > 0 && v < GEARS[gear - 1] * 0.6) gear--;
       const lo = gear ? GEARS[gear - 1] * 0.55 : 0;
       const target = 900 + Math.max(0, Math.min(1, (v - lo) / (GEARS[gear] - lo))) * 5600 + (st.throttle || 0) * (v < 2 ? 1800 : 300);
       rpm += (target - rpm) * Math.min(1, dt * 7);
-      const f = rpm / 30; // a four-cylinder's firing rate
+      const f = rpm / 30;
       snd.bus.gain.setTargetAtTime(on * 0.55, now, 0.2);
       snd.o1.frequency.setTargetAtTime(f, now, 0.03);
       snd.o2.frequency.setTargetAtTime(f * 0.5, now, 0.03);
@@ -475,7 +478,6 @@
       }
     }
 
-    // Put it somewhere (city u, v; heading along +u turned by `a`), at rest.
     function teleport(u, v, a = 0) {
       if (!body) return;
       const [x, z] = toXZ(u, v), [fx, fz] = toXZ(Math.cos(a), Math.sin(a));
@@ -485,7 +487,6 @@
     return {
       st, root, board, view, reset, init, teleport,
       get label() { return st.driving ? "Get out" : st.near ? "Drive" : ""; },
-      // the core hands over the controls while you're in it
       drive(dt, input) {
         if (!st.driving || !st.ready) return false;
         acc = Math.min(acc + dt, 4 / 60);
@@ -497,7 +498,6 @@
         return true;
       },
       update(t, dt, here) {
-        // load the physics when you come near; offer the car when you're by it
         const dx = me.x - (st.pos.x + O.x), dz = me.z - (st.pos.z + O.z), dy = me.y - (st.pos.y + O.y);
         const d = Math.hypot(dx, dz);
         if (!st.ready && !st.loading && d < 120 && Math.abs(dy) < 60) init();
@@ -505,12 +505,10 @@
         st.near = !st.driving && here && d < 4 && Math.abs(dy) < 3;
         if (st.near && !was) toast("City car", TOUCH ? "Tap Drive to get in" : "Press F to drive");
         if (st.ready && !st.driving) {
-          // parked: let it settle on its wheels
           physics(Math.min(dt, 1 / 30), null);
           readPose();
         }
         if (st.ready) {
-          // fallen through, or on its roof for a while: back on its wheels
           up.set(0, 1, 0).applyQuaternion(st.q);
           st.upsideT = up.y < 0.3 ? st.upsideT + dt : 0;
           const g = groundAt(st.pos.x, st.pos.z);
@@ -518,7 +516,6 @@
           else if (st.upsideT > 2.5) { st.upsideT = 0; reset(false); }
           else if (up.y > 0.8 && t - lastGood.t > 1) { lastGood.pos.copy(st.pos); lastGood.q.copy(st.q); lastGood.t = t; }
         }
-        // driving in through the Gate's portal: a welcome (look-and-feel pass 9)
         if (st.driving) {
           const [u] = toUV(st.pos.x, st.pos.z), side = u < C.R - 7;
           if (st.inside === false && side) toast("Sky City", "Through the Gate · the avenue runs straight to the plaza and the Seven Spires");

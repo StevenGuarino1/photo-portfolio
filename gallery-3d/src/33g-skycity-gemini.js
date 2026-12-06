@@ -1,10 +1,16 @@
-  // ===== Gemini's redesign of the sky city (2026-12-05, from Steven's AI Studio chat "Sky City Road Network Redesign"). Open it with ?city=gemini; the default is still ours (33-skycity.js). =====
-  // ---------- The sky city ----------
-  // Built from the lobby's build(R): buildSkyCity makes the city in its
-  // glass bubble (road network, districts, landmarks, the Sky Well, the
-  // Rim Skyway, the canal, life), buildCityPad the landing pad, bridge
-  // and ramp in, and the city's floors and walls. Each takes what it
-  // needs from the lobby as one object.
+  // Gemini's sky city, round 2: procedural road network (tensor field, road graph,
+  // faces -> lots). From AI Studio 2026-12-05, parts 1-3; ?city=gemini. Renamed *G.
+// ---------- The sky city ----------
+  // Procedural urban layout built road-graph-first:
+  //   1) Tensor field (Chen et al. 2008): rim-parallel, landmark radial pulls,
+  //      topographic contour following, district grids, and organic curl noise.
+  //   2) Backbone arterials & ring boulevards + RK2 streamline tracing for
+  //      collectors, local streets, and Old Quarter alleys -> planarized into
+  //      C.roads = { nodes: [[u, v], ...], edges: [[a, b, width, cls], ...] }.
+  //   3) Road-elevation smoothing & terrain grading baked into C.H(u, v).
+  //   4) Half-edge planar face extraction -> width-aware polygon insetting ->
+  //      recursive oriented-bounding-box (OBB) lot splitting -> rectangular &
+  //      true extruded irregular-footprint buildings.
 
   function buildSkyCityG(env) {
     const { R, farLayer, hzHeight } = env;
@@ -29,11 +35,9 @@
       return mesh;
     };
 
-    // ---------- Coordinate frame & helpers ----------
-    // Laid out in the city's (u, v) frame: +u toward the gallery (the Gate),
-    // +v 90 deg CCW across.
-    const D = new THREE.Vector2(-19 - C.x, 31 - C.z).normalize();
-    const P = new THREE.Vector2(-D.y, D.x);
+    // ---------- Coordinate Frame & Helpers ----------
+    const D = new THREE.Vector2(-19 - C.x, 31 - C.z).normalize(); // +u toward the gallery (Gate)
+    const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
     const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
     C.D = D; C.P = P;
     const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) } };
@@ -45,50 +49,37 @@
     const e1 = (a) => [Math.cos(a), Math.sin(a)];
     const e2 = (a) => [-Math.sin(a), Math.cos(a)];
 
-    // ---------- Road Network & City Geometry ----------
-    // Four-tier driving hierarchy:
-    // 1) Rim Skyway (r = 1420..1440): 20 m 4-lane coastal viaduct + 1.7 km
-    //    Engine Works tunnel, with 4 full street-level interchanges (J1-J4).
-    // 2) Primary Spine, Rings & Radials:
-    //    - Grand Avenue (0 deg, Gate -> Plaza Roundabout)
-    //    - Central Plaza Roundabout (r = 160..188 around the Seven Spires)
-    //    - Downtown Ring Boulevard (rD ~ 610 m, 26 m 4-lane boulevard)
-    //    - Grand Scenic Ring (rO ~ 1050..1280 m, 22 m 4-lane parkway)
-    //    - 6 Radial Arterials (48, 122 Canal, 166 North Spine, 228 Engine,
-    //      278 Harbour, 322 Museum Park) linking Plaza -> rD -> rO -> Rim
-    // 3) Outer Collector Ring (rC = 1365 m, 12 m), District Seam Connectors
-    //    (so no local grids dead-end at district borders), and 4 Landmark
-    //    Feature Loops (Sky Well Ring, Clock Tower Summit Pass, Engine Core
-    //    Overlook Loop, Museum Forecourt Drive).
-    // 4) District Local Grids aligned to each district's arterial.
-    const PLAZA = 190;       // outer radius of Central Plaza Roundabout
-    const PLAZA_IN = 158;    // inner monument island radius (roadway 160..188)
-    const PLAZA_MID = 174;   // roundabout centreline
-    const AV = 24;           // Grand Avenue half-width incl. sidewalks (road 2.5..19.5 each way)
-    const ARRIVAL_U0 = 1110; // Arrival Forecourt at foot of the Gate ramp (ramp ends at 1180)
-    const ARRIVAL_U1 = 1205;
-    const rC = 1365;         // Outer Collector Ring centreline (12 m wide, 2 lanes)
+    // Deterministic smooth 2D value noise for organic tensor curl & variation
+    const hash2 = (ix, iy) => {
+      let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    const noise2 = (x, y) => {
+      const ix = Math.floor(x), iy = Math.floor(y);
+      const fx = x - ix, fy = y - iy;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+      const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+      return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+    };
+    const fbm2 = (x, y) => noise2(x, y) * 0.65 + noise2(x * 2.07 + 13.7, y * 2.07 - 9.2) * 0.35;
 
-    // Landmarks & major landform centres
-    const WELL = { c: pol(122, 1005), r: 160, ro: 163.5 };
-    const WELL_RING = { c: WELL.c, r: 212, hw: 8 }; // 16 m road around Sky Well (204..220)
-    const HILL = { c: pol(184, 940), r0: 96, r1: 360, top: 30 }; // Clock Tower summit (+58 m)
-    const SUMMIT_RING = { c: HILL.c, r: 84, hw: 7 }; // 14 m overlook circle at +58 m
-    const OLDHILL = { c: pol(68, 950), r0: 60, r1: 350, top: 24 }; // Old Quarter crown (+50 m)
-    const BOWL = { c: pol(232, 845), r0: 95, r1: 152, depth: 36 }; // Engine Core pit (-54 m)
-    const CORE_RING = { c: BOWL.c, r: 160, hw: 8 }; // 16 m overlook loop on the -18 m rim
-    const GTOWER = { c: pol(159, 1235) };
-    const MUSEUM = { c: pol(328, 1215) };
-    const PADS = [pol(269, 1235), pol(290, 1245), pol(301, 1220)];
-
-    // Rim Skyway: 20 m wide (r = 1420..1440), 4 street-level junctions at the
-    // 4 outer radial arterials (J1 48, J2 166, J3 278, J4 322), viaducts at
-    // +12 m/+10 m, and a 1.7 km underground tunnel at -12 m under Engine Works.
-    const RIM = { r0: C.R - 80, r1: C.R - 60 };
+    // ---------- Fixed Landmarks, Rim Skyway & Canal ----------
+    const PLAZA = 190;
+    const AV = 24;
+    const HILL = { c: [-891, 125], r0: 110, r1: 480, top: 64 };
+    const OLDHILL = { c: [485, 875], r: 340, top: 40 };
+    const BOWL = { c: [-468, -599], r0: 120, r1: 420, depth: 46 };
+    const WELL = { c: [-546, 873], r: 160, ro: 163.5 };
+    const GTOWER = { c: [-1148, 351] };
+    const MUSEUM = { c: [1009, -788] };
+    const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)]; // Harbour pads at v ~ -1160
+    const RIM = { r0: C.R - 78, r1: C.R - 62 }; // 1422..1438
     const RIMK = [
-      [0, 12], [26, 12], [41, 0], [55, 0], [70, 12],
-      [144, 12], [159, 0], [173, 0], [188, -12], [256, -12],
-      [271, 0], [285, 0], [298, 10], [304, 10], [315, 0], [329, 0], [344, 12], [360, 12],
+      [0, 12], [25, 12], [40, 0], [54, 0], [68, 12],
+      [148, 12], [163, 0], [176, 0], [190, -12], [250, -12],
+      [263, 0], [276, 0], [290, 10], [304, 10], [316, 0], [328, 0], [342, 12], [360, 12],
     ];
     const hR = (th) => {
       let d = (th / DEG) % 360;
@@ -102,42 +93,13 @@
     const inRim = (u, v) => { const r = Math.hypot(u, v); return r >= RIM.r0 && r < RIM.r1; };
     C.hR = hR; C.RIM = RIM; C.inRim = inRim;
 
-    // Ring Boulevards: Downtown Ring (rD) and Grand Scenic Ring (rO)
-    const rD = (th) => 610 + 28 * Math.sin(3 * th + 0.6) + 12 * Math.sin(2 * th - 0.5);
-    const rO = (th) => {
-      const dWell = angDiff(th, 122 * DEG);
-      const dHill = angDiff(th, 184 * DEG);
-      const dGate = angDiff(th, 0);
-      return (
-        1070
-        + 24 * Math.sin(2 * th + 0.9)
-        + 12 * Math.sin(3 * th - 0.5)
-        + 235 * Math.exp(-((dWell / 0.24) ** 2))
-        + 95 * Math.exp(-((dHill / 0.24) ** 2))
-        - 35 * Math.exp(-((dGate / 0.24) ** 2))
-      );
-    };
-    C.rO = rO;
-
-    // Primary Radial Arterials (all radiate from the Plaza Roundabout)
-    // toRim: true connects straight into a street-level Rim Skyway interchange.
-    const RADIALS = [
-      { id: "old",    deg: 48,  hw: 9,  r0: PLAZA - 4, r1: RIM.r0 + 2, toRim: true,  name: "Old Quarter Radial" },
-      { id: "north",  deg: 166, hw: 10, r0: PLAZA - 4, r1: RIM.r0 + 2, toRim: true,  name: "North Terrace Spine" },
-      { id: "engine", deg: 228, hw: 9,  r0: PLAZA - 4, r1: rC + 4,     toRim: false, name: "Engine Canyon Arterial" },
-      { id: "harb",   deg: 278, hw: 10, r0: PLAZA - 4, r1: RIM.r0 + 2, toRim: true,  name: "Harbour Way" },
-      { id: "museum", deg: 322, hw: 9,  r0: PLAZA - 4, r1: RIM.r0 + 2, toRim: true,  name: "Museum Park Drive" },
-    ];
-    // District Seam Collectors: run along every district boundary between rD and rC,
-    // giving every district's local street grid a clean through-road with zero dead ends.
-    const SEAMS = [26, 90, 148, 206, 264, 308].map((deg) => ({ deg, hw: 6, r0: rD(deg * DEG) - 4, r1: rC + 4 }));
-
-    // The Canal: ceremonial waterway along 122 deg from Plaza Roundabout to the
-    // Sky Well culvert bulkhead (just inside Sky Well Ring Road), flanked on
-    // both sides by Canal Boulevard (twin 9 m roadways).
-    const CANAL_ANG = 122 * DEG;
-    const CANAL = [pol(122, PLAZA + 2), pol(122, 485), pol(122, 780)];
-    const CANAL_W = 7.5; // half water width (15 m water)
+    // Canal polyline (kept from original plan, running from Plaza to Sky Well culvert)
+    const CANAL = [pol(112, PLAZA), pol(106, 360), pol(118, 520), pol(113, 650)];
+    {
+      const [px, py] = CANAL[CANAL.length - 1], dx = px - WELL.c[0], dy = py - WELL.c[1], l = Math.hypot(dx, dy);
+      CANAL.push([WELL.c[0] + (dx / l) * (WELL.ro + 14), WELL.c[1] + (dy / l) * (WELL.ro + 14)]);
+    }
+    const CANAL_W = 7;
     C.canalW = CANAL_W;
     const segDist = (u, v, pts) => {
       let best = Infinity;
@@ -151,24 +113,33 @@
     };
     C.canalD = (u, v) => segDist(u, v, CANAL);
 
-    // Districts: clean sector borders aligned with the Seam Collectors, and each
-    // district's street grid aligned with its Radial Arterial.
-    const LEVEL = { gate: 0, old: 26, canal: 0, terr: 28, works: -18, harb: -12, park: 10 };
-    const SEAM_BLEND = 14;
-    const DOWN = { id: "down", name: "Downtown", ang: 0, bu: 114, bv: 94, st: 14, su: 2, sv: 2, park: 0.05, jit: 0, tones: [0xb9b2a6, 0x8e959c, 0xcfc7b6, 0x6f767d, 0x9aa3a8, 0x7d8a96] };
+    // Downtown ring & outer scenic ring curves (used as real border boulevards)
+    const rD = (th) => 635 + 32 * Math.sin(3 * th + 0.7) + 14 * Math.sin(5 * th);
+    const rO = (th) => {
+      const d = angDiff(th, 122 * DEG);
+      return 1075 + 32 * Math.sin(2 * th + 1) + 14 * Math.sin(5 * th + 2) + 185 * Math.exp(-((d / 0.25) ** 2));
+    };
+    C.rO = rO;
+
+    // Districts & elevation levels
+    const LEVEL = { gate: 0, old: 34, canal: 0, terr: 32, works: -18, harb: -14, park: 12 };
+    const SEAM = 11;
+    const DOWN = { id: "down", name: "Downtown", tones: [0xb9b2a6, 0x8e959c, 0xcfc7b6, 0x6f767d, 0x9aa3a8, 0x7d8a96], park: 0.06, lotArea: 2200, minW: 26, fl: [8, 22] };
     const DIST = [
-      { id: "gate",  name: "Gate Quarter",    a0: -26, a1: 26,  ang: 0,   bu: 88,  bv: 72, st: 12, fl: [2, 5], su: 3, sv: 2, park: 0.1,  jit: 0, tones: [0xd6cbb6, 0xc9b79c, 0xe2dccf, 0xb8a58b] },
-      { id: "old",   name: "Old Quarter",     a0: 26,  a1: 90,  ang: 48,  bu: 62,  bv: 52, st: 10, fl: [3, 6], su: 3, sv: 2, park: 0.05, jit: 2, tones: [0x9a5b44, 0xb07a52, 0x8a4b3a, 0xc29a6a, 0xa86a4c] },
-      { id: "canal", name: "Canal District",  a0: 90,  a1: 148, ang: 122, bu: 90,  bv: 68, st: 12, fl: [4, 8], su: 3, sv: 2, park: 0.08, jit: 0, tones: [0xe0d6c2, 0xa7b4bd, 0xcbbfa8, 0x8fa2ad] },
-      { id: "terr",  name: "Garden Terraces", a0: 148, a1: 206, ang: 166, bu: 78,  bv: 64, st: 11, fl: [3, 7], su: 2, sv: 2, park: 0.16, jit: 0, tones: [0xeeeae0, 0xded5c0, 0xd2c8b0] },
-      { id: "works", name: "Engine Works",    a0: 206, a1: 264, ang: 228, bu: 124, bv: 88, st: 14, fl: [2, 4], su: 2, sv: 2, park: 0,    jit: 0, tones: [0x5e5650, 0x6e4a3a, 0x4c5054, 0x7a6a5a] },
-      { id: "harb",  name: "Harbour",         a0: 264, a1: 308, ang: 278, bu: 140, bv: 74, st: 14, fl: [2, 3], su: 1, sv: 1, park: 0,    jit: 0, tones: [0x6f7d88, 0x8a96a0, 0x5d6b78, 0xa0a8ae] },
-      { id: "park",  name: "Museum Park",     a0: 308, a1: 334 },
+      { id: "gate",  name: "Gate Quarter",    a0: -30, a1: 30,  tones: [0xd6cbb6, 0xc9b79c, 0xe2dccf, 0xb8a58b], park: 0.11, lotArea: 1150, minW: 19, fl: [2, 5] },
+      { id: "old",   name: "Old Quarter",     a0: 30,  a1: 92,  tones: [0x9a5b44, 0xb07a52, 0x8a4b3a, 0xc29a6a, 0xa86a4c], park: 0.05, lotArea: 520,  minW: 13, fl: [3, 6] },
+      { id: "canal", name: "Canal District",  a0: 92,  a1: 150, tones: [0xe0d6c2, 0xa7b4bd, 0xcbbfa8, 0x8fa2ad], park: 0.09, lotArea: 980,  minW: 17, fl: [4, 8] },
+      { id: "terr",  name: "Garden Terraces", a0: 150, a1: 208, tones: [0xeeeae0, 0xded5c0, 0xd2c8b0],             park: 0.18, lotArea: 960,  minW: 18, fl: [3, 7] },
+      { id: "works", name: "Engine Works",    a0: 208, a1: 266, tones: [0x5e5650, 0x6e4a3a, 0x4c5054, 0x7a6a5a], park: 0.02, lotArea: 2600, minW: 26, fl: [2, 4] },
+      { id: "harb",  name: "Harbour",         a0: 266, a1: 306, tones: [0x6f7d88, 0x8a96a0, 0x5d6b78, 0xa0a8ae], park: 0.02, lotArea: 3000, minW: 28, fl: [2, 3] },
+      { id: "park",  name: "Museum Park",     a0: 306, a1: 330, tones: [0xd6cbb6],                               park: 1.0,  lotArea: 2000, minW: 26, fl: [2, 3] },
     ];
+    const DIST_BY_ID = Object.fromEntries([DOWN, ...DIST].map((d) => [d.id, d]));
     const angOf = (u, v) => {
-      let a = Math.atan2(v, u) / DEG;
-      while (a < -26) a += 360;
-      while (a >= 334) a -= 360;
+      const r = Math.hypot(u, v);
+      let a = Math.atan2(v, u) / DEG + 8 * Math.sin(r / 130) + 4 * Math.sin(r / 57 + 1);
+      while (a < -30) a += 360;
+      while (a >= 330) a -= 360;
       return a;
     };
     const district = (u, v) => {
@@ -185,382 +156,886 @@
       let sw = 0, sl = 0, park = 0;
       for (const d of DIST) for (const off of [-360, 0, 360]) {
         const a0 = d.a0 + off, a1 = d.a1 + off;
-        const w = sm((a - (a0 - SEAM_BLEND)) / (2 * SEAM_BLEND)) * (1 - sm((a - (a1 - SEAM_BLEND)) / (2 * SEAM_BLEND)));
+        const w = sm((a - (a0 - SEAM)) / (2 * SEAM)) * (1 - sm((a - (a1 - SEAM)) / (2 * SEAM)));
         if (w > 0) { sw += w; sl += w * LEVEL[d.id]; if (d.id === "park") park += w; }
       }
       return sw ? [sl / sw, park / sw] : [0, 0];
     };
-
-    // Base un-graded topography: preserves the high/low drama (Clock Tower +58 m,
-    // Old Quarter +50 m, Engine Core pit -54 m, level Downtown/Canal/Sky Well/Rim)
-    // with wide, gentle transitions so major roads stay under ~8-9% grade.
     const Hbase = (u, v) => {
       const r = Math.hypot(u, v), th = Math.atan2(v, u);
       const [lv, parkW] = outerLevel(angOf(u, v));
-      const out = sm((r - (rD(th) - 60)) / 240);
+      const out = sm((r - (rD(th) - 90)) / 220);
       let h = lv * out;
-      h += 6 * Math.sin(u / 140 + 1) * Math.cos(v / 170) * parkW * out;
+      h += 8 * Math.sin(u / 135 + 1) * Math.cos(v / 170) * parkW * out;
       const dh = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
       if (dh < HILL.r1) h += HILL.top * sm((HILL.r1 - dh) / (HILL.r1 - HILL.r0));
       const doh = Math.hypot(u - OLDHILL.c[0], v - OLDHILL.c[1]);
-      if (doh < OLDHILL.r1) h += OLDHILL.top * sm((OLDHILL.r1 - doh) / (OLDHILL.r1 - OLDHILL.r0));
+      if (doh < OLDHILL.r) h += OLDHILL.top * sm((OLDHILL.r - doh) / (OLDHILL.r * 0.85));
       const db = Math.hypot(u - BOWL.c[0], v - BOWL.c[1]);
       if (db < BOWL.r1) h -= BOWL.depth * sm((BOWL.r1 - db) / (BOWL.r1 - BOWL.r0));
-      // Flatten around the Sky Well (including Sky Well Ring Road)
-      h *= sm((Math.hypot(u - WELL.c[0], v - WELL.c[1]) - WELL.ro - 68) / 70);
-      // Flatten along Grand Avenue south & Arrival Forecourt
-      if (u > 140 && Math.abs(v) < 55) h *= sm((Math.abs(v) - 28) / 27);
-      // Flatten down to 0 approaching Outer Collector Ring (1365) & Rim Skyway (1420)
-      h *= 1 - sm((r - 1215) / 140);
+      h *= sm((Math.hypot(u - WELL.c[0], v - WELL.c[1]) - WELL.ro - 45) / 70);
+      if (u > 900 && Math.abs(v) < 60) h *= sm((Math.abs(v) - 30) / 30);
+      h *= 1 - sm((r - 1255) / 155);
       return h;
     };
-
-    // ---------- Curved Scenic Splines (Clock Tower Summit Pass, Museum Drive, Sky Well Connectors) ----------
-    const sampleCubic = (p0, p1, p2, p3, n, y0, y1) => {
-      const pts = [];
-      for (let i = 0; i <= n; i++) {
-        const t = i / n, mt = 1 - t;
-        const u = mt * mt * mt * p0[0] + 3 * mt * mt * t * p1[0] + 3 * mt * t * t * p2[0] + t * t * t * p3[0];
-        const v = mt * mt * mt * p0[1] + 3 * mt * mt * t * p1[1] + 3 * mt * t * t * p2[1] + t * t * t * p3[1];
-        const y = y0 != null ? y0 + (y1 - y0) * sm(t) : null;
-        pts.push([u, v, y]);
-      }
-      return pts;
-    };
-    const makeSplineRoad = (id, pts, hw, opts = {}) => {
-      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
-      for (const p of pts) { minU = Math.min(minU, p[0]); maxU = Math.max(maxU, p[0]); minV = Math.min(minV, p[1]); maxV = Math.max(maxV, p[1]); }
-      const cu = (minU + maxU) / 2, cv = (minV + maxV) / 2;
-      const rad = Math.hypot((maxU - minU) / 2, (maxV - minV) / 2) + hw + 28;
-      return { id, pts, hw, cu, cv, rad, grade: !!opts.grade, closed: !!opts.closed, dashes: opts.dashes !== false, yellow: !!opts.yellow };
+    const gradH = (u, v) => {
+      const e = 8;
+      return [(Hbase(u + e, v) - Hbase(u - e, v)) / (2 * e), (Hbase(u, v + e) - Hbase(u, v - e)) / (2 * e)];
     };
 
-    // Clock Tower Summit Pass:
-    // West Climb branches off North Spine (166 deg, r=680), curves ~460 m around
-    // the south-west shoulder up to the +58 m Clock Tower Summit Circle;
-    // East Descent sweeps ~440 m from the north-east of the Summit Circle down
-    // into Grand Scenic Ring (rO) at 198 deg.
-    const SUMMIT_Y = Hbase(HILL.c[0], HILL.c[1]);
-    const SPLINE_ROADS = (() => {
-      const list = [];
-      // West Climb
-      const wStart = pol(166, 680);
-      const wAng = -55 * DEG;
-      const wEnd = [HILL.c[0] + Math.cos(wAng) * SUMMIT_RING.r, HILL.c[1] + Math.sin(wAng) * SUMMIT_RING.r];
-      const wTanEnd = [-Math.sin(wAng), Math.cos(wAng)]; // CCW tangent into circle
-      const wDirStart = [Math.cos(166 * DEG), Math.sin(166 * DEG)];
-      const wP1 = [wStart[0] + wDirStart[0] * 130 - wDirStart[1] * 115, wStart[1] + wDirStart[1] * 130 + wDirStart[0] * 115];
-      const wP2 = [wEnd[0] - wTanEnd[0] * 145, wEnd[1] - wTanEnd[1] * 145];
-      list.push(makeSplineRoad("summitWest", sampleCubic(wStart, wP1, wP2, wEnd, 44, Hbase(...wStart), SUMMIT_Y), 7, { grade: true }));
+    // Neighbourhood Hearts (squares / local plazas that streets bend toward)
+    const HEARTS = [
+      { id: "gateSq",    c: [915, 0],     r: 42,  pull: 240, w: 1.5 }, // Gate Square
+      { id: "oldCrown",  c: [485, 875],   r: 36,  pull: 240, w: 1.8 }, // Old Hill Crown Square
+      { id: "oldMarket", c: [640, 490],   r: 28,  pull: 190, w: 1.3 }, // Lower Old Market
+      { id: "canalSq",   c: [-260, 560],  r: 30,  pull: 180, w: 1.2 }, // Canal Quay Square
+      { id: "well",      c: WELL.c,       r: 205, pull: 330, w: 2.6 }, // Sky Well
+      { id: "clock",     c: HILL.c,       r: 72,  pull: 290, w: 2.2 }, // Clock Tower Hilltop
+      { id: "gardenT",   c: GTOWER.c,     r: 36,  pull: 170, w: 1.2 }, // Hanging Garden Tower
+      { id: "engine",    c: BOWL.c,       r: 175, pull: 310, w: 2.4 }, // Engine Core Bowl
+      { id: "foundry",   c: [-860, -640], r: 34,  pull: 200, w: 1.3 }, // Engine Works Foundry Sq
+      { id: "harbSq",    c: [280, -960],  r: 38,  pull: 210, w: 1.3 }, // Harbour Quay Square
+      { id: "museum",    c: MUSEUM.c,     r: 92,  pull: 230, w: 1.6 }, // Photo Museum Lawn
+    ];
 
-      // East Descent
-      const eAng = 145 * DEG;
-      const eStart = [HILL.c[0] + Math.cos(eAng) * SUMMIT_RING.r, HILL.c[1] + Math.sin(eAng) * SUMMIT_RING.r];
-      const eTanStart = [-Math.sin(eAng), Math.cos(eAng)];
-      const eEndTh = 198 * DEG, eEndR = rO(eEndTh);
-      const eEnd = [Math.cos(eEndTh) * eEndR, Math.sin(eEndTh) * eEndR];
-      const eTanEnd = [-Math.sin(eEndTh), Math.cos(eEndTh)];
-      const eP1 = [eStart[0] + eTanStart[0] * 145, eStart[1] + eTanStart[1] * 145];
-      const eP2 = [eEnd[0] - eTanEnd[0] * 135 - Math.cos(eEndTh) * 28, eEnd[1] - eTanEnd[1] * 135 - Math.sin(eEndTh) * 28];
-      list.push(makeSplineRoad("summitEast", sampleCubic(eStart, eP1, eP2, eEnd, 44, SUMMIT_Y, Hbase(...eEnd)), 7, { grade: true }));
-
-      // Sky Well North Connector: joins Sky Well Ring (122 deg outer side) straight
-      // across Grand Scenic Ring (rO) to the Outer Collector Ring (rC).
-      const sw0 = [WELL.c[0] + Math.cos(122 * DEG) * (WELL_RING.r - 2), WELL.c[1] + Math.sin(122 * DEG) * (WELL_RING.r - 2)];
-      const sw1 = pol(122, rC + 4);
-      list.push(makeSplineRoad("wellNorth", [sw0, [(sw0[0] + sw1[0]) / 2, (sw0[1] + sw1[1]) / 2], sw1], 7, { grade: false }));
-      // Two flanking diagonals from Sky Well Ring to Grand Scenic Ring
-      for (const deg of [104, 140]) {
-        const a = deg * DEG;
-        const p0 = [WELL.c[0] + Math.cos(a) * (WELL_RING.r - 2), WELL.c[1] + Math.sin(a) * (WELL_RING.r - 2)];
-        const t = Math.atan2(p0[1], p0[0]);
-        const p1 = [Math.cos(t) * (rO(t) + 4), Math.sin(t) * (rO(t) + 4)];
-        list.push(makeSplineRoad("wellLink" + deg, [p0, [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2], p1], 6, { grade: false }));
-      }
-
-      // Museum Forecourt Drive: gentle semicircular loop off Museum Park Drive (322 deg)
-      // passing right in front of the Photo Museum entrance.
-      const m0 = pol(322, 1110), m3 = pol(322, 1300);
-      const mIn = pol(327.5, 1148), mOut = pol(327.5, 1262);
-      list.push(makeSplineRoad("museumLoop", sampleCubic(m0, mIn, mOut, m3, 28, null, null), 6, { grade: true }));
-
-      return list;
-    })();
-
-    // Nearest point on a polyline (returns { d, y, u, v })
-    const splineClosest = (u, v, sp) => {
-      const pts = sp.pts;
-      let bestD2 = Infinity, bestY = 0, bestU = u, bestV = v;
-      for (let i = 0; i + 1 < pts.length; i++) {
-        const a = pts[i], b = pts[i + 1];
-        const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
-        const k = l2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / l2)) : 0;
-        const pu = a[0] + dx * k, pv = a[1] + dy * k;
-        const d2 = (u - pu) * (u - pu) + (v - pv) * (v - pv);
-        if (d2 < bestD2) {
-          bestD2 = d2; bestU = pu; bestV = pv;
-          bestY = a[2] != null && b[2] != null ? a[2] + (b[2] - a[2]) * k : null;
-        }
-      }
-      return { d: Math.sqrt(bestD2), y: bestY, u: bestU, v: bestV };
-    };
-
-    // Graded terrain height H(u, v):
-    // Eliminates off-camber cross-slopes across all major rings, radials, seam
-    // collectors, and scenic climbs while preserving smooth intersections.
-    const H = (u, v) => {
+    // ---------- Tensor Field (Chen et al. 2008) ----------
+    // Symmetric traceless 2D tensor [a, b] = w * [cos(2*theta), sin(2*theta)].
+    // Returns normalized major & minor perpendicular eigenvectors.
+    const tensorAt = (u, v) => {
+      let a = 0, b = 0;
+      const addT = (theta, w) => { a += w * Math.cos(2 * theta); b += w * Math.sin(2 * theta); };
       const r = Math.hypot(u, v), th = Math.atan2(v, u);
-      let h = Hbase(u, v);
-      if (r < 540 || r > 1390) return h; // Downtown, Plaza, and Rim are already dead flat (0)
 
-      let wSum = 0, hSum = 0;
-      const blend = (d, hw, margin, target) => {
-        if (d >= hw + margin) return;
-        const w = d <= hw ? 1 : 1 - sm((d - hw) / margin);
-        wSum += w;
-        hSum += w * target;
+      // 1) District grid character + organic low-frequency bend
+      const nLow = (fbm2(u / 340 + 4.1, v / 340 - 2.3) - 0.5) * 2;
+      const nMed = (fbm2(u / 160 - 7.3, v / 160 + 5.9) - 0.5) * 2;
+      const dn = district(u, v);
+      if (dn === "down" || dn === "plaza") {
+        // Dense slightly curved monumental grid
+        addT(nLow * 0.22, 1.35);
+      } else if (dn === "old") {
+        // Organic medieval hill-town twist
+        addT(38 * DEG + nLow * 0.65 + nMed * 0.42, 1.15);
+      } else if (dn === "canal") {
+        // Aligned with Canal (115 deg) with gentle bends
+        addT(115 * DEG + nLow * 0.28, 1.25);
+      } else if (dn === "terr") {
+        // Sweeping hill-contour terraces
+        addT(172 * DEG + nLow * 0.35, 0.75);
+      } else if (dn === "works") {
+        // Heavy industrial orientation
+        addT(42 * DEG + nLow * 0.16, 1.3);
+      } else if (dn === "harb") {
+        // Long dockside grain parallel to the starship pads (v ~ -1160)
+        addT(-8 * DEG + nLow * 0.12, 1.55);
+      } else if (dn === "park") {
+        // Curving scenic park drives
+        addT(322 * DEG + nLow * 0.55, 1.0);
+      } else {
+        // Gate Quarter: formal avenue alignment warming gently toward Old & Park
+        addT(nLow * 0.24, 1.25);
+      }
+
+      // 2) Rim-parallel field near the glass edge (streets curve smoothly along the rim)
+      const rimW = sm((r - 1020) / 360) * 2.1;
+      if (rimW > 0.01) addT(th + Math.PI / 2, rimW);
+
+      // 3) Central Seven Spires radial pull near the core
+      if (r < 420) {
+        const cw = Math.exp(-((r - 190) ** 2) / (2 * 130 * 130)) * 1.4;
+        addT(th, cw);
+      }
+
+      // 4) Topographic contour field (strong on hillsides: Garden Terraces & Old Hill)
+      const [gu, gv] = gradH(u, v);
+      const slope = Math.hypot(gu, gv);
+      if (slope > 0.025) {
+        const contourAng = Math.atan2(-gu, gv);
+        const cw = Math.min(2.6, (slope - 0.025) * (dn === "terr" ? 18 : dn === "old" ? 11 : 7));
+        addT(contourAng, cw);
+      }
+
+      // 5) Radial pulls around every Neighbourhood Heart / Landmark
+      for (const H2 of HEARTS) {
+        const du = u - H2.c[0], dv = v - H2.c[1], d = Math.hypot(du, dv);
+        if (d < 1e-3 || d > H2.pull * 2.2) continue;
+        const w = H2.w * Math.exp(-(d * d) / (2 * H2.pull * H2.pull));
+        addT(Math.atan2(dv, du), w);
+      }
+
+      const len = Math.hypot(a, b);
+      const phi = len > 1e-5 ? 0.5 * Math.atan2(b, a) : 0;
+      const mx = Math.cos(phi), my = Math.sin(phi);
+      return { mx, my, nx: -my, ny: mx };
+    };
+
+    // ---------- Procedural Planar Road Graph (C.roads) ----------
+    // Built in 3 passes:
+    //   A) Backbone arterials & ring boulevards (continuous, readable from air)
+    //   B) Tensor-field streamlines (collectors 14 m -> locals 9 m -> Old Quarter alleys 5 m)
+    //   C) Exact segment planarization, intersection splitting & node welding
+    const ROAD_CLS_RANK = { alley: 0, local: 1, collector: 2, arterial: 3 };
+    const inForbidden = (u, v, margin = 0) => {
+      const r = Math.hypot(u, v);
+      if (r < PLAZA - 8 - margin || r > RIM.r0 - 20 + margin) return true;
+      if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 28 - margin) return true;
+      if (Math.hypot(u - BOWL.c[0], v - BOWL.c[1]) < 155 - margin) return true;
+      if (Math.hypot(u - HILL.c[0], v - HILL.c[1]) < 52 - margin) return true;
+      if (Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) < 78 - margin) return true;
+      if (Math.hypot(u - GTOWER.c[0], v - GTOWER.c[1]) < 32 - margin) return true;
+      for (const p of PADS) if (Math.hypot(u - p[0], v - p[1]) < 58 - margin) return true;
+      return false;
+    };
+
+    const roadGen = (() => {
+      const r = rng(2026);
+      const rawSegs = []; // { ax, ay, bx, by, w, cls }
+      const GCELL = 28;
+      const segGrid = new Map();
+      const gk = (ix, iy) => ix * 8192 + iy;
+
+      const addRawSeg = (ax, ay, bx, by, w, cls) => {
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 2) return -1;
+        const id = rawSegs.length;
+        const s = { ax, ay, bx, by, w, cls };
+        rawSegs.push(s);
+        const i0 = Math.floor((Math.min(ax, bx) - 2) / GCELL), i1 = Math.floor((Math.max(ax, bx) + 2) / GCELL);
+        const j0 = Math.floor((Math.min(ay, by) - 2) / GCELL), j1 = Math.floor((Math.max(ay, by) + 2) / GCELL);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const k = gk(i, j);
+          let arr = segGrid.get(k);
+          if (!arr) segGrid.set(k, (arr = []));
+          arr.push(id);
+        }
+        return id;
+      };
+      const addPolyline = (pts, w, cls, closed = false) => {
+        const n = closed ? pts.length : pts.length - 1;
+        for (let i = 0; i < n; i++) {
+          const a = pts[i], b = pts[(i + 1) % pts.length];
+          addRawSeg(a[0], a[1], b[0], b[1], w, cls);
+        }
+      };
+      const sampleCurve = (p0, p1, p2, p3, steps) => {
+        const out = [];
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps, mt = 1 - t;
+          out.push([
+            mt * mt * mt * p0[0] + 3 * mt * mt * t * p1[0] + 3 * mt * t * t * p2[0] + t * t * t * p3[0],
+            mt * mt * mt * p0[1] + 3 * mt * mt * t * p1[1] + 3 * mt * t * t * p2[1] + t * t * t * p3[1],
+          ]);
+        }
+        return out;
+      };
+      const circlePts = (cx, cy, rad, n) => Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * Math.PI * 2;
+        return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
+      });
+
+      // --- Pass A: Iconic Backbone Arterials & District Border Boulevards ---
+      // 1) Central Plaza Roundabout (r = 186)
+      addPolyline(circlePts(0, 0, PLAZA - 4, 48), 24, "arterial", true);
+      // 2) Downtown Ring Boulevard (border between Downtown & outer districts)
+      addPolyline(Array.from({ length: 84 }, (_, i) => { const a = (i / 84) * Math.PI * 2; const rr = rD(a); return [Math.cos(a) * rr, Math.sin(a) * rr]; }), 22, "arterial", true);
+      // 3) Outer Scenic Ring Parkway (continuous panoramic loop through all districts)
+      addPolyline(Array.from({ length: 120 }, (_, i) => { const a = (i / 120) * Math.PI * 2; const rr = rO(a); return [Math.cos(a) * rr, Math.sin(a) * rr]; }), 22, "arterial", true);
+      // 4) Inner Rim Collector (r = 1368, ties every outer street together inside the Rim)
+      addPolyline(circlePts(0, 0, 1368, 128), 14, "collector", true);
+
+      // 5) Grand Avenue (24 m): Gate Ramp foot -> Gate Square -> Plaza Roundabout
+      addPolyline([[RIM.r0 - 2, 0], [1185, 0], [915, 0], [635, 0], [PLAZA - 4, 0]], 24, "arterial");
+      // Gate Square Roundabout
+      addPolyline(circlePts(915, 0, 34, 24), 16, "collector", true);
+
+      // 6) Curving Arterial 1 — North Spine: Plaza -> Clock Tower Hill flank -> Garden Tower -> Rim J2 (169 deg)
+      addPolyline(sampleCurve(pol(174, PLAZA - 4), [-460, 50], [-740, 20], [-810, 185], 16), 24, "arterial");
+      addPolyline(sampleCurve([-810, 185], [-920, 290], [-1080, 290], pol(169, RIM.r0 + 2), 16), 22, "arterial");
+      // Clock Tower Summit Loop + contour spur
+      addPolyline(circlePts(HILL.c[0], HILL.c[1], 76, 30), 14, "collector", true);
+      addPolyline(sampleCurve([-810, 185], [-820, 155], [-818, 132], [HILL.c[0] + 76, HILL.c[1]], 8), 14, "collector");
+      addPolyline(sampleCurve([HILL.c[0] - 58, HILL.c[1] - 48], [-980, -30], [-1045, -120], pol(194, rO(194 * DEG)), 12), 14, "collector");
+
+      // 7) Curving Arterial 2 — Old Quarter Spine: Gate Square -> Lower Market -> Old Hill -> Rim J1 (47 deg)
+      addPolyline(sampleCurve([915, 0], [820, 240], [720, 390], [640, 490], 12), 22, "arterial");
+      addPolyline(sampleCurve([640, 490], [560, 620], [520, 740], [485, 875], 12), 20, "arterial");
+      addPolyline(sampleCurve([485, 875], [640, 990], [800, 1080], pol(47, RIM.r0 + 2), 12), 20, "arterial");
+      // Diagonal from Plaza into Old Quarter (Old Quarter / Gate border boulevard)
+      addPolyline(sampleCurve(pol(42, PLAZA - 4), [330, 280], [470, 395], [640, 490], 10), 18, "arterial");
+      // Old Hill Crown Square loop
+      addPolyline(circlePts(485, 875, 32, 20), 12, "collector", true);
+
+      // 8) Curving Arterial 3 — Canal Boulevards & Sky Well Ring -> Rim
+      // Twin quay boulevards flanking the Canal polyline, plus Sky Well Ring
+      for (const sgn of [-1, 1]) {
+        const qPts = CANAL.map((p, i) => {
+          const prev = CANAL[Math.max(0, i - 1)], next = CANAL[Math.min(CANAL.length - 1, i + 1)];
+          const dx = next[0] - prev[0], dy = next[1] - prev[1], l = Math.hypot(dx, dy) || 1;
+          return [p[0] - (dy / l) * sgn * 16.5, p[1] + (dx / l) * sgn * 16.5];
+        });
+        addPolyline(qPts, 14, "collector");
+      }
+      // Sky Well Ring Road (r = 205 around WELL.c) + connectors to Outer Ring & Rim
+      addPolyline(circlePts(WELL.c[0], WELL.c[1], 205, 44), 16, "collector", true);
+      addPolyline([[WELL.c[0] + Math.cos(122 * DEG) * 205, WELL.c[1] + Math.sin(122 * DEG) * 205], pol(122, 1368)], 16, "collector");
+      addPolyline([[WELL.c[0] + Math.cos(96 * DEG) * 205, WELL.c[1] + Math.sin(96 * DEG) * 205], pol(100, rO(100 * DEG))], 14, "collector");
+      addPolyline([[WELL.c[0] + Math.cos(146 * DEG) * 205, WELL.c[1] + Math.sin(146 * DEG) * 205], pol(144, rO(144 * DEG))], 14, "collector");
+
+      // 9) Curving Arterial 4 — Engine Canyon & Core Overlook Loop
+      addPolyline(sampleCurve(pol(232, PLAZA - 4), [-240, -290], [-300, -370], [-355, -455], 10), 20, "arterial");
+      addPolyline(circlePts(BOWL.c[0], BOWL.c[1], 182, 40), 16, "collector", true);
+      addPolyline(sampleCurve([BOWL.c[0] - 135, BOWL.c[1] - 122], [-720, -760], [-860, -640], pol(222, 1368), 14), 18, "arterial");
+
+      // 10) Curving Arterial 5 — Museum Park & Harbour Drive: Gate Square -> Museum -> Harbour -> Rim J3 (270 deg) & J4 (322 deg)
+      addPolyline(sampleCurve([915, 0], [920, -260], [875, -520], [895, -720], 14), 22, "arterial");
+      addPolyline(sampleCurve([895, -720], [720, -860], [500, -960], [280, -960], 14), 22, "arterial");
+      addPolyline(sampleCurve([280, -960], [160, -985], [60, -1080], pol(270, RIM.r0 + 2), 14), 22, "arterial");
+      // Branch from Museum Park to Rim J4 (322 deg) & sweeping Museum Forecourt Drive
+      addPolyline(sampleCurve([895, -720], [980, -840], [1050, -890], pol(322, RIM.r0 + 2), 10), 18, "arterial");
+      addPolyline(sampleCurve([915, -660], [965, -725], [965, -830], [840, -850], 10), 12, "collector");
+      // Plaza -> Harbour direct curving arterial
+      addPolyline(sampleCurve(pol(286, PLAZA - 4), [130, -400], [220, -680], [280, -960], 14), 20, "arterial");
+
+      // 11) District Border Boulevards (real avenues along seams, never empty gaps!)
+      addPolyline(sampleCurve(pol(92, rD(92 * DEG)), [-20, 820], [-30, 1060], pol(92, 1368), 12), 16, "collector");  // Old / Canal seam
+      addPolyline(sampleCurve(pol(150, rD(150 * DEG)), [-710, 420], [-950, 540], pol(150, 1368), 12), 16, "collector"); // Canal / Terraces seam
+      addPolyline(sampleCurve(pol(208, rD(208 * DEG)), [-760, -370], [-990, -510], pol(208, 1368), 12), 16, "collector"); // Terraces / Works seam
+      addPolyline(sampleCurve(pol(266, rD(266 * DEG)), [-60, -830], [-75, -1080], pol(266, 1368), 12), 16, "collector"); // Works / Harbour seam
+      addPolyline(sampleCurve(pol(306, rD(306 * DEG)), [510, -680], [640, -880], pol(306, 1368), 12), 16, "collector"); // Harbour / Park seam
+      addPolyline(sampleCurve(pol(330, rD(330 * DEG)), [720, -400], [960, -540], pol(330, 1368), 12), 16, "collector"); // Park / Gate seam
+
+      // --- Pass B: Tensor-Field Streamline Tracing (Collectors -> Locals -> Old Quarter Alleys) ---
+      const distToSeg = (px, py, s) => {
+        const dx = s.bx - s.ax, dy = s.by - s.ay, d2 = dx * dx + dy * dy;
+        const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((px - s.ax) * dx + (py - s.ay) * dy) / d2)) : 0;
+        const qx = s.ax + dx * k, qy = s.ay + dy * k;
+        return { d: Math.hypot(px - qx, py - qy), qx, qy, k };
+      };
+      const nearestRoad = (px, py, maxD, skipSet) => {
+        const rad = Math.ceil(maxD / GCELL);
+        const cx = Math.floor(px / GCELL), cy = Math.floor(py / GCELL);
+        let best = { d: Infinity, id: -1, qx: px, qy: py };
+        for (let i = cx - rad; i <= cx + rad; i++) for (let j = cy - rad; j <= cy + rad; j++) {
+          const arr = segGrid.get(gk(i, j));
+          if (!arr) continue;
+          for (const id of arr) {
+            if (skipSet && skipSet.has(id)) continue;
+            const res = distToSeg(px, py, rawSegs[id]);
+            if (res.d < best.d) best = { d: res.d, id, qx: res.qx, qy: res.qy };
+          }
+        }
+        return best;
+      };
+      const crossesExisting = (ax, ay, bx, by, skipSet) => {
+        const i0 = Math.floor((Math.min(ax, bx) - 2) / GCELL), i1 = Math.floor((Math.max(ax, bx) + 2) / GCELL);
+        const j0 = Math.floor((Math.min(ay, by) - 2) / GCELL), j1 = Math.floor((Math.max(ay, by) + 2) / GCELL);
+        let bestT = 2, hit = null;
+        const r1x = bx - ax, r1y = by - ay;
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const arr = segGrid.get(gk(i, j));
+          if (!arr) continue;
+          for (const id of arr) {
+            if (skipSet && skipSet.has(id)) continue;
+            const s = rawSegs[id];
+            const s1x = s.bx - s.ax, s1y = s.by - s.ay;
+            const den = r1x * s1y - r1y * s1x;
+            if (Math.abs(den) < 1e-6) continue;
+            const qpx = s.ax - ax, qpy = s.ay - ay;
+            const t = (qpx * s1y - qpy * s1x) / den;
+            const u = (qpx * r1y - qpy * r1x) / den;
+            if (t > 0.01 && t <= 1.0 && u >= -0.02 && u <= 1.02 && t < bestT) {
+              bestT = t;
+              hit = [ax + r1x * t, ay + r1y * t];
+            }
+          }
+        }
+        return hit;
       };
 
-      // 1) Grand Scenic Ring (rO): 0% lateral tilt across its 22 m roadbed
-      const ro = rO(th);
-      const dRo = Math.abs(r - ro);
-      if (dRo < 24) blend(dRo, 11, 13, Hbase(Math.cos(th) * ro, Math.sin(th) * ro));
+      const dSepFor = (u, v, cls) => {
+        const dn = district(u, v);
+        if (cls === "collector") return dn === "old" ? 115 : dn === "park" ? 210 : dn === "works" || dn === "harb" ? 185 : 155;
+        if (cls === "alley") return 34;
+        // local
+        if (dn === "down") return 88;
+        if (dn === "old") return 54;
+        if (dn === "canal") return 76;
+        if (dn === "terr") return 78;
+        if (dn === "works") return 118;
+        if (dn === "harb") return 126;
+        if (dn === "park") return 9999; // Museum Park stays open lawn + scenic collector drives
+        return 82; // gate
+      };
 
-      // 2) Radial Arterials
-      for (const rad of RADIALS) {
-        const a = rad.deg * DEG, ca = Math.cos(a), sa = Math.sin(a);
-        const along = u * ca + v * sa;
-        if (along < rad.r0 - 10 || along > rad.r1 + 10) continue;
-        const lat = Math.abs(-u * sa + v * ca);
-        if (lat < rad.hw + 12) blend(lat, rad.hw, 12, Hbase(ca * along, sa * along));
+      const pickDir = (u, v, useMajor, prevDx, prevDy) => {
+        const tf = tensorAt(u, v);
+        let dx = useMajor ? tf.mx : tf.nx;
+        let dy = useMajor ? tf.my : tf.ny;
+        if (prevDx !== 0 || prevDy !== 0) {
+          // Pick eigenvector closest to current heading so streamlines never snap 90 deg unexpectedly
+          const dMaj = Math.abs(tf.mx * prevDx + tf.my * prevDy);
+          const dMin = Math.abs(tf.nx * prevDx + tf.ny * prevDy);
+          if (dMin > dMaj) { dx = tf.nx; dy = tf.ny; } else { dx = tf.mx; dy = tf.my; }
+          if (dx * prevDx + dy * prevDy < 0) { dx = -dx; dy = -dy; }
+        }
+        return [dx, dy];
+      };
+
+      const traceStreamline = (su, sv, useMajor, sign, cls, width, maxSteps, allowDeadEnd) => {
+        if (inForbidden(su, sv)) return;
+        const dSep0 = dSepFor(su, sv, cls);
+        if (dSep0 > 1000) return;
+        if (cls === "alley" && district(su, sv) !== "old") return;
+        const n0 = nearestRoad(su, sv, dSep0 * 0.72);
+        if (n0.d < dSep0 * 0.55) return;
+
+        const own = new Set();
+        const pts = [[su, sv]];
+        let [dx, dy] = pickDir(su, sv, useMajor, 0, 0);
+        dx *= sign; dy *= sign;
+        let u = su, v = sv;
+        const step = cls === "alley" ? 13 : cls === "local" ? 18 : 24;
+
+        // If seed is close to an existing road behind it, anchor the start cleanly onto that road
+        const backHit = crossesExisting(u, v, u - dx * (step * 1.4), v - dy * (step * 1.4), own);
+        if (backHit) pts.unshift(backHit);
+
+        for (let k = 0; k < maxSteps; k++) {
+          const [d1x, d1y] = pickDir(u, v, useMajor, dx, dy);
+          const midU = u + d1x * (step * 0.5), midV = v + d1y * (step * 0.5);
+          const [d2x, d2y] = pickDir(midU, midV, useMajor, d1x, d1y);
+          const nu = u + d2x * step, nv = v + d2y * step;
+          dx = d2x; dy = d2y;
+
+          if (cls === "alley" && district(nu, nv) !== "old") break;
+          if (district(nu, nv) === "park" && cls === "local") break;
+
+          // Check intersection with existing road -> clean T-junction!
+          const hit = crossesExisting(u, v, nu, nv, own);
+          if (hit) { pts.push(hit); break; }
+
+          // Avoid running into Canal water unless crossing cleanly (allow collectors/locals to bridge occasionally)
+          if (segDist(nu, nv, CANAL) < CANAL_W + 4 && cls === "alley") break;
+
+          if (inForbidden(nu, nv)) {
+            // Try snapping cleanly to nearby boundary road (e.g. Plaza Roundabout, Sky Well Ring)
+            const snap = nearestRoad(u, v, step * 1.6, own);
+            if (snap.d < step * 1.5) pts.push([snap.qx, snap.qy]);
+            break;
+          }
+
+          // Separation test against other roads
+          const dSep = dSepFor(nu, nv, cls);
+          const near = nearestRoad(nu, nv, dSep * 0.85, own);
+          if (near.d < dSep * 0.62) {
+            // Snap to form a clean T-junction unless intentionally stopping as a quiet dead-end lane
+            if (!allowDeadEnd || r() > 0.35) {
+              const exHit = crossesExisting(u, v, nu + dx * (step * 1.5), nv + dy * (step * 1.5), own);
+              if (exHit) pts.push(exHit);
+              else if (near.d < step * 1.45) pts.push([near.qx, near.qy]);
+            }
+            break;
+          }
+
+          pts.push([nu, nv]);
+          u = nu; v = nv;
+        }
+
+        // Discard very short stubs
+        let totalL = 0;
+        for (let i = 1; i < pts.length; i++) totalL += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        if (totalL < (cls === "alley" ? 26 : 36)) return;
+
+        for (let i = 1; i < pts.length; i++) {
+          const id = addRawSeg(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], width, cls);
+          if (id >= 0) own.add(id);
+        }
+      };
+
+      // Generate seeds along existing roads & in district rings, tracing both major & minor streamlines
+      const runTier = (cls, width, seedStep, maxSteps, allowDeadEnd) => {
+        const seeds = [];
+        const snapshot = rawSegs.length;
+        for (let i = 0; i < snapshot; i++) {
+          const s = rawSegs[i];
+          const len = Math.hypot(s.bx - s.ax, s.by - s.ay);
+          const n = Math.max(1, Math.floor(len / seedStep));
+          const nx = -(s.by - s.ay) / len, ny = (s.bx - s.ax) / len;
+          for (let k = 0; k < n; k++) {
+            const t = (k + 0.5) / n;
+            const mu = s.ax + (s.bx - s.ax) * t, mv = s.ay + (s.by - s.ay) * t;
+            const off = Math.max(14, dSepFor(mu, mv, cls) * 0.72);
+            if (off > 1000) continue;
+            seeds.push([mu + nx * off, mv + ny * off], [mu - nx * off, mv - ny * off]);
+          }
+        }
+        // Extra interior grid seeds so every pocket fills organically
+        const gridStep = cls === "collector" ? 175 : cls === "alley" ? 46 : 86;
+        for (let u = -1340; u <= 1340; u += gridStep) for (let v = -1340; v <= 1340; v += gridStep) {
+          if (u * u + v * v > 1345 * 1345) continue;
+          const ju = u + (r() - 0.5) * gridStep * 0.55, jv = v + (r() - 0.5) * gridStep * 0.55;
+          if (cls === "alley" && district(ju, jv) !== "old") continue;
+          seeds.push([ju, jv]);
+        }
+        // Deterministic Fisher-Yates shuffle for balanced, organic growth
+        for (let i = seeds.length - 1; i > 0; i--) {
+          const j = Math.floor(r() * (i + 1));
+          const tmp = seeds[i]; seeds[i] = seeds[j]; seeds[j] = tmp;
+        }
+        for (const [su, sv] of seeds) {
+          const maj = r() < 0.5;
+          traceStreamline(su, sv, maj, 1, cls, width, maxSteps, allowDeadEnd);
+          traceStreamline(su, sv, maj, -1, cls, width, maxSteps, allowDeadEnd);
+          traceStreamline(su, sv, !maj, 1, cls, width, Math.round(maxSteps * 0.7), allowDeadEnd);
+        }
+      };
+
+      runTier("collector", 14, 150, 26, false);
+      runTier("local", 9, 78, 18, true);
+      runTier("alley", 5, 38, 10, true);
+
+      // --- Pass C: Exact Planarization (split crossings + weld nearby nodes) ---
+      const splits = Array.from({ length: rawSegs.length }, () => [0, 1]);
+      const pGrid = new Map();
+      const PCELL = 45;
+      const pk = (ix, iy) => ix * 8192 + iy;
+      rawSegs.forEach((s, id) => {
+        const i0 = Math.floor((Math.min(s.ax, s.bx) - 8) / PCELL), i1 = Math.floor((Math.max(s.ax, s.bx) + 8) / PCELL);
+        const j0 = Math.floor((Math.min(s.ay, s.by) - 8) / PCELL), j1 = Math.floor((Math.max(s.ay, s.by) + 8) / PCELL);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const k = pk(i, j);
+          let arr = pGrid.get(k);
+          if (!arr) pGrid.set(k, (arr = []));
+          arr.push(id);
+        }
+      });
+      const tested = new Set();
+      for (const arr of pGrid.values()) {
+        for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) {
+          const i = arr[a] < arr[b] ? arr[a] : arr[b];
+          const j = arr[a] < arr[b] ? arr[b] : arr[a];
+          const pairK = i * 65536 + j;
+          if (tested.has(pairK)) continue;
+          tested.add(pairK);
+          const s1 = rawSegs[i], s2 = rawSegs[j];
+          const r1x = s1.bx - s1.ax, r1y = s1.by - s1.ay;
+          const r2x = s2.bx - s2.ax, r2y = s2.by - s2.ay;
+          const den = r1x * r2y - r1y * r2x;
+          if (Math.abs(den) > 1e-5) {
+            const qpx = s2.ax - s1.ax, qpy = s2.ay - s1.ay;
+            const t = (qpx * r2y - qpy * r2x) / den;
+            const u = (qpx * r1y - qpy * r1x) / den;
+            if (t >= -0.02 && t <= 1.02 && u >= -0.02 && u <= 1.02) {
+              if (t > 0.01 && t < 0.99) splits[i].push(t);
+              if (u > 0.01 && u < 0.99) splits[j].push(u);
+            }
+          }
+          // Snap endpoints that fall within 7 m of another segment's interior
+          for (const [px, py] of [[s1.ax, s1.ay], [s1.bx, s1.by]]) {
+            const res = distToSeg(px, py, s2);
+            if (res.d < 7 && res.k > 0.03 && res.k < 0.97) splits[j].push(res.k);
+          }
+          for (const [px, py] of [[s2.ax, s2.ay], [s2.bx, s2.by]]) {
+            const res = distToSeg(px, py, s1);
+            if (res.d < 7 && res.k > 0.03 && res.k < 0.97) splits[i].push(res.k);
+          }
+        }
       }
 
-      // 3) District Seam Collectors
-      for (const smR of SEAMS) {
-        const a = smR.deg * DEG, ca = Math.cos(a), sa = Math.sin(a);
-        const along = u * ca + v * sa;
-        if (along < smR.r0 - 8 || along > smR.r1 + 8) continue;
-        const lat = Math.abs(-u * sa + v * ca);
-        if (lat < smR.hw + 10) blend(lat, smR.hw, 10, Hbase(ca * along, sa * along));
+      // Weld nodes within WELD_R into clean intersection vertices
+      const WELD_R = 8.5, WCELL = 12;
+      const nodes = [], nodeGrid = new Map();
+      const getNode = (u, v) => {
+        const cx = Math.floor(u / WCELL), cy = Math.floor(v / WCELL);
+        let best = -1, bestD = WELD_R;
+        for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) {
+          const arr = nodeGrid.get(pk(i, j));
+          if (!arr) continue;
+          for (const id of arr) {
+            const d = Math.hypot(nodes[id][0] - u, nodes[id][1] - v);
+            if (d < bestD) { bestD = d; best = id; }
+          }
+        }
+        if (best >= 0) return best;
+        const id = nodes.length;
+        nodes.push([u, v]);
+        const k = pk(cx, cy);
+        let arr = nodeGrid.get(k);
+        if (!arr) nodeGrid.set(k, (arr = []));
+        arr.push(id);
+        return id;
+      };
+
+      const edgeMap = new Map();
+      for (let i = 0; i < rawSegs.length; i++) {
+        const s = rawSegs[i];
+        const ts = splits[i].sort((a, b) => a - b);
+        for (let k = 0; k + 1 < ts.length; k++) {
+          if (ts[k + 1] - ts[k] < 1e-4) continue;
+          const au = s.ax + (s.bx - s.ax) * ts[k], av = s.ay + (s.by - s.ay) * ts[k];
+          const bu = s.ax + (s.bx - s.ax) * ts[k + 1], bv = s.ay + (s.by - s.ay) * ts[k + 1];
+          const na = getNode(au, av), nb = getNode(bu, bv);
+          if (na === nb) continue;
+          const lo = na < nb ? na : nb, hi = na < nb ? nb : na;
+          const ek = lo * 65536 + hi;
+          const prev = edgeMap.get(ek);
+          if (!prev || ROAD_CLS_RANK[s.cls] > ROAD_CLS_RANK[prev[3]] || s.w > prev[2]) {
+            edgeMap.set(ek, [lo, hi, s.w, s.cls]);
+          }
+        }
       }
+      const edges = [...edgeMap.values()];
+      return { nodes, edges };
+    })();
 
-      // 4) Clock Tower Summit Circle (flat +58 m plateau)
-      const dHill = Math.hypot(u - HILL.c[0], v - HILL.c[1]);
-      if (Math.abs(dHill - SUMMIT_RING.r) < 20) blend(Math.abs(dHill - SUMMIT_RING.r), SUMMIT_RING.hw + 1, 12, SUMMIT_Y);
+    C.roads = roadGen;
 
-      // 5) Engine Core Overlook Loop (leveled along the -18 m rim)
-      const dBowl = Math.hypot(u - BOWL.c[0], v - BOWL.c[1]);
-      if (Math.abs(dBowl - CORE_RING.r) < 18) {
-        const ba = Math.atan2(v - BOWL.c[1], u - BOWL.c[0]);
-        blend(Math.abs(dBowl - CORE_RING.r), CORE_RING.hw, 10, Hbase(BOWL.c[0] + Math.cos(ba) * CORE_RING.r, BOWL.c[1] + Math.sin(ba) * CORE_RING.r));
+    // Spatial hash over C.roads for fast O(1) road-distance queries, H grading, lamps & trees
+    const RCELL = 36;
+    const roadGrid = new Map();
+    const rk = (ix, iy) => ix * 8192 + iy;
+    C.roads.edges.forEach((e, idx) => {
+      const a = C.roads.nodes[e[0]], b = C.roads.nodes[e[1]], pad = e[2] / 2 + 16;
+      const i0 = Math.floor((Math.min(a[0], b[0]) - pad) / RCELL), i1 = Math.floor((Math.max(a[0], b[0]) + pad) / RCELL);
+      const j0 = Math.floor((Math.min(a[1], b[1]) - pad) / RCELL), j1 = Math.floor((Math.max(a[1], b[1]) + pad) / RCELL);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const k = rk(i, j);
+        let arr = roadGrid.get(k);
+        if (!arr) roadGrid.set(k, (arr = []));
+        arr.push(idx);
       }
-
-      // 6) Graded Spline Roads (Clock Tower West Climb, East Descent, Museum Drive)
-      for (const sp of SPLINE_ROADS) {
-        if (!sp.grade) continue;
-        if (Math.hypot(u - sp.cu, v - sp.cv) > sp.rad) continue;
-        const cl = splineClosest(u, v, sp);
-        if (cl.d < sp.hw + 14) blend(cl.d, sp.hw + 1, 13, cl.y != null ? cl.y : Hbase(cl.u, cl.v));
+    });
+    const onRoad = (u, v, pad = 0) => {
+      if (inRim(u, v)) return true;
+      const arr = roadGrid.get(rk(Math.floor(u / RCELL), Math.floor(v / RCELL)));
+      if (!arr) return false;
+      for (const idx of arr) {
+        const [ia, ib, w] = C.roads.edges[idx];
+        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
+        const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / d2)) : 0;
+        if (Math.hypot(u - a[0] - dx * k, v - a[1] - dy * k) < w * 0.5 + pad) return true;
       }
+      return false;
+    };
+    C.onRoad = onRoad;
 
+    // ---------- Road-Smoothed Elevations & Graded Terrain H(u, v) ----------
+    // Smooth node elevations along arterials/collectors so longitudinal grades
+    // are gentle, then grade H(u, v) laterally across road widths for 0% off-camber tilt.
+    const nodeY = C.roads.nodes.map(([u, v]) => Hbase(u, v));
+    {
+      const adj = Array.from({ length: C.roads.nodes.length }, () => []);
+      for (const [a, b, w, cls] of C.roads.edges) {
+        const wt = cls === "arterial" ? 4 : cls === "collector" ? 2 : 0.6;
+        adj[a].push([b, wt]); adj[b].push([a, wt]);
+      }
+      for (let pass = 0; pass < 3; pass++) {
+        const next = nodeY.slice();
+        for (let i = 0; i < nodeY.length; i++) {
+          const [u, v] = C.roads.nodes[i];
+          const r = Math.hypot(u, v);
+          // Pin flat zones (Downtown, Plaza, Sky Well, Rim)
+          if (r < 540 || r > 1340 || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 65) continue;
+          let ws = 1.5, hs = nodeY[i] * 1.5;
+          for (const [nb, wt] of adj[i]) { ws += wt; hs += nodeY[nb] * wt; }
+          next[i] = hs / ws;
+        }
+        for (let i = 0; i < nodeY.length; i++) nodeY[i] = next[i];
+      }
+    }
+    const H = (u, v) => {
+      let h = Hbase(u, v);
+      const r = Math.hypot(u, v);
+      if (r < 520 || r > 1380) return h;
+      const arr = roadGrid.get(rk(Math.floor(u / RCELL), Math.floor(v / RCELL)));
+      if (!arr) return h;
+      let wSum = 0, hSum = 0;
+      for (const idx of arr) {
+        const [ia, ib, width, cls] = C.roads.edges[idx];
+        if (cls === "alley") continue;
+        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
+        const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / d2)) : 0;
+        const d = Math.hypot(u - a[0] - dx * k, v - a[1] - dy * k);
+        const hw = width * 0.5 + 1.5, blendW = cls === "arterial" ? 13 : cls === "collector" ? 10 : 6;
+        if (d < hw + blendW) {
+          const w = (d <= hw ? 1 : 1 - sm((d - hw) / blendW)) * (cls === "arterial" ? 3 : cls === "collector" ? 1.8 : 0.8);
+          wSum += w;
+          hSum += w * (nodeY[ia] + (nodeY[ib] - nodeY[ia]) * k);
+        }
+      }
       if (wSum > 0) {
-        const a = Math.min(1, wSum);
-        h = h * (1 - a) + (hSum / wSum) * a;
+        const alpha = Math.min(1, wSum);
+        h = h * (1 - alpha) + (hSum / wSum) * alpha;
       }
       return h;
     };
     C.H = H;
 
-    // Unified road-footprint test: keeps lamps, trees, and buildings completely
-    // clear of every road lane, junction, and merge apron.
-    const onCanalBlvd = (u, v, pad = 0) => {
-      const ca = Math.cos(CANAL_ANG), sa = Math.sin(CANAL_ANG);
-      const along = u * ca + v * sa;
-      if (along < PLAZA - 4 || along > 794) return false;
-      const lat = Math.abs(-u * sa + v * ca);
-      return lat < 21.5 + pad; // water (7.5) + quay (4.5) + 9.5 m road each side
-    };
-    const onPrimaryRoad = (u, v, pad = 0) => {
-      const r = Math.hypot(u, v), th = Math.atan2(v, u);
-      // Central Plaza Roundabout
-      if (r > PLAZA_IN - pad && r < PLAZA + pad) return true;
-      // Grand Avenue south & Arrival Forecourt
-      if (u > PLAZA - 6 && u < RIM.r0 + 2 && Math.abs(v) < (AV - 4) + pad) return true;
-      if (u > ARRIVAL_U0 - pad && u < ARRIVAL_U1 + pad && Math.abs(v) < 23 + pad) return true;
-      // Downtown Ring Boulevard (rD)
-      if (Math.abs(r - rD(th)) < 13 + pad) return true;
-      // Grand Scenic Ring (rO)
-      if (Math.abs(r - rO(th)) < 11 + pad) return true;
-      // Rim Skyway
-      if (r >= RIM.r0 - pad && r <= RIM.r1 + pad) return true;
-      // Radial Arterials
-      for (const rad of RADIALS) {
-        const a = rad.deg * DEG, ca = Math.cos(a), sa = Math.sin(a);
-        const along = u * ca + v * sa;
-        if (along >= rad.r0 - pad && along <= rad.r1 + pad && Math.abs(-u * sa + v * ca) < rad.hw + pad) return true;
+    // ---------- Half-Edge Planar Face Extraction -> Blocks -> Recursive OBB Lots ----------
+    const polyArea = (pts) => {
+      let a = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], q = pts[(i + 1) % pts.length];
+        a += p[0] * q[1] - q[0] * p[1];
       }
-      // Canal & twin Canal Boulevards
-      if (onCanalBlvd(u, v, pad)) return true;
-      return false;
+      return a * 0.5;
     };
-    const onAnyRoad = (u, v, pad = 0) => {
-      if (onPrimaryRoad(u, v, pad)) return true;
-      const r = Math.hypot(u, v);
-      // Outer Collector Ring (rC)
-      if (Math.abs(r - rC) < 6 + pad) return true;
-      // District Seam Collectors
-      for (const smR of SEAMS) {
-        const a = smR.deg * DEG, ca = Math.cos(a), sa = Math.sin(a);
-        const along = u * ca + v * sa;
-        if (along >= smR.r0 - pad && along <= smR.r1 + pad && Math.abs(-u * sa + v * ca) < smR.hw + pad) return true;
+    const polyCenter = (pts) => {
+      let u = 0, v = 0;
+      for (const p of pts) { u += p[0]; v += p[1]; }
+      return [u / pts.length, v / pts.length];
+    };
+    const pointInPoly = (pt, poly) => {
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+        if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi + 1e-9) + xi) inside = !inside;
       }
-      // Landmark Feature Loops
-      if (Math.abs(Math.hypot(u - WELL_RING.c[0], v - WELL_RING.c[1]) - WELL_RING.r) < WELL_RING.hw + pad) return true;
-      if (Math.abs(Math.hypot(u - SUMMIT_RING.c[0], v - SUMMIT_RING.c[1]) - SUMMIT_RING.r) < SUMMIT_RING.hw + pad) return true;
-      if (Math.abs(Math.hypot(u - CORE_RING.c[0], v - CORE_RING.c[1]) - CORE_RING.r) < CORE_RING.hw + pad) return true;
-      for (const sp of SPLINE_ROADS) {
-        if (Math.hypot(u - sp.cu, v - sp.cv) > sp.rad + pad) continue;
-        if (splineClosest(u, v, sp).d < sp.hw + pad) return true;
+      return inside;
+    };
+    // Offset CCW polygon edges inward by per-edge distances `dists`
+    const insetPoly = (pts, dists) => {
+      const n = pts.length;
+      if (n < 3) return null;
+      const lines = [];
+      for (let i = 0; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % n];
+        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+        if (l < 0.2) return null;
+        const ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
+        const d = dists[i];
+        lines.push({ px: a[0] + nx * d, py: a[1] + ny * d, ux, uy, d });
       }
-      return false;
-    };
-
-    C.layout = { rD, rO, rC, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL, RADIALS, SEAMS, WELL_RING, CORE_RING, SUMMIT_RING };
-    C.carSpawn = [1148, -9]; // parked cleanly in the Arrival Forecourt at the foot of the Gate ramp
-
-    const SITES = [
-      { c: WELL.c, r: WELL_RING.r + WELL_RING.hw + 6 },
-      { c: HILL.c, r: SUMMIT_RING.r + SUMMIT_RING.hw + 6 },
-      { c: BOWL.c, r: CORE_RING.r + CORE_RING.hw + 6 },
-      { c: MUSEUM.c, r: 86 },
-      { c: GTOWER.c, r: 34 },
-      ...PADS.map((c) => ({ c, r: 60 })),
-    ];
-    const reserved = (u, v) => {
-      const r = Math.hypot(u, v);
-      if (r < PLAZA + 6 || r > rC - 11) return true;
-      if (onAnyRoad(u, v, 4.5)) return true;
-      if (segDist(u, v, CANAL) < 25) return true;
-      for (const s of SITES) if (Math.hypot(u - s.c[0], v - s.c[1]) < s.r) return true;
-      return false;
-    };
-
-    // ---------- Blocks & Lots ----------
-    const blocks = [], lots = [];
-    C.solid = []; // footprints you bump into: { c: [[u, v] x n], b, t }
-    const CELL = 60, cellMap = new Map();
-    const cellKey = (i, j) => i * 4096 + j;
-    const rectOverlap = (A, B) => {
-      const du = B.u - A.u, dv = B.v - A.v;
-      const ext = (R2, x, y) => { const p1 = e1(R2.a), p2 = e2(R2.a); return R2.hx * Math.abs(p1[0] * x + p1[1] * y) + R2.hy * Math.abs(p2[0] * x + p2[1] * y); };
-      for (const [x, y] of [e1(A.a), e2(A.a), e1(B.a), e2(B.a)]) if (Math.abs(du * x + dv * y) >= ext(A, x, y) + ext(B, x, y) - 0.5) return false;
-      return true;
-    };
-    const eachNear = (u, v, rad, fn) => {
-      for (let i = Math.floor((u - rad) / CELL); i <= Math.floor((u + rad) / CELL); i++)
-        for (let j = Math.floor((v - rad) / CELL); j <= Math.floor((v + rad) / CELL); j++) {
-          const L2 = cellMap.get(cellKey(i, j));
-          if (L2) for (const o of L2) if (fn(o)) return true;
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        const L1 = lines[(i + n - 1) % n], L2 = lines[i];
+        const den = L1.ux * L2.uy - L1.uy * L2.ux;
+        let x, y;
+        if (Math.abs(den) < 0.08) {
+          x = (L1.px + L2.px) * 0.5; y = (L1.py + L2.py) * 0.5;
+        } else {
+          const t = ((L2.px - L1.px) * L2.uy - (L2.py - L1.py) * L2.ux) / den;
+          x = L1.px + L1.ux * t; y = L1.py + L1.uy * t;
         }
-      return false;
+        // Clamp extreme sharp-corner miters
+        const maxM = Math.max(L1.d, L2.d) * 2.4;
+        const mvx = x - pts[i][0], mvy = y - pts[i][1], ml = Math.hypot(mvx, mvy);
+        if (ml > maxM) { x = pts[i][0] + (mvx / ml) * maxM; y = pts[i][1] + (mvy / ml) * maxM; }
+        out.push([x, y]);
+      }
+      const origA = polyArea(pts), newA = polyArea(out);
+      if (newA < 85 || newA >= origA * 0.98) return null;
+      // Verify vertices didn't invert across the polygon
+      const c = polyCenter(out);
+      if (!pointInPoly(c, pts)) return null;
+      for (let i = 0; i < out.length; i++) {
+        const a = out[i], b = out[(i + 1) % out.length];
+        const oa = pts[i], ob = pts[(i + 1) % pts.length];
+        if ((b[0] - a[0]) * (ob[0] - oa[0]) + (b[1] - a[1]) * (ob[1] - oa[1]) < -0.5) return null;
+      }
+      return out;
     };
-    const addCell = (o) => {
-      const rad = Math.hypot(o.hx, o.hy);
-      for (let i = Math.floor((o.u - rad) / CELL); i <= Math.floor((o.u + rad) / CELL); i++)
-        for (let j = Math.floor((o.v - rad) / CELL); j <= Math.floor((o.v + rad) / CELL); j++) {
-          const k = cellKey(i, j);
-          if (!cellMap.has(k)) cellMap.set(k, []);
-          cellMap.get(k).push(o);
+    const clipHalfPlane = (poly, pu, pv, nx, ny) => {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const da = (a[0] - pu) * nx + (a[1] - pv) * ny;
+        const db = (b[0] - pu) * nx + (b[1] - pv) * ny;
+        if (da >= 0) out.push(a);
+        if ((da >= 0) !== (db >= 0)) {
+          const t = da / (da - db);
+          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
         }
+      }
+      return out;
     };
-    const onBlocks = (u, v, m = 0) => eachNear(u, v, 0, (o) => {
-      const du = u - o.u, dv = v - o.v, p1 = e1(o.a), p2 = e2(o.a);
-      return Math.abs(du * p1[0] + dv * p1[1]) < o.hx + m && Math.abs(du * p2[0] + dv * p2[1]) < o.hy + m;
-    });
-    C.onBlocks = onBlocks;
+    const minOBB = (poly) => {
+      let best = { area: Infinity, ang: 0, w: 0, h: 0, cu: 0, cv: 0 };
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        if (dx * dx + dy * dy < 1e-4) continue;
+        const ang = Math.atan2(dy, dx), ca = Math.cos(ang), sa = Math.sin(ang);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const p of poly) {
+          const x = p[0] * ca + p[1] * sa, y = -p[0] * sa + p[1] * ca;
+          if (x < x0) x0 = x; if (x > x1) x1 = x;
+          if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        const w = x1 - x0, h = y1 - y0, area = w * h;
+        if (area < best.area) {
+          const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
+          best = { area, ang, w, h, cu: mx * ca - my * sa, cv: mx * sa + my * ca };
+        }
+      }
+      return best;
+    };
+
+    const faces = []; // { outer, walk, inner, dd, park, area, center, obb }
+    const blocks = [], lots = [], polyLots = [];
+    C.solid = [];
     {
-      const r = rng(902);
-      const tryCell = (dd, a, x0, x1, y0, y1, depth) => {
-        const [ca, sa] = e1(a);
-        const inset = dd.st / 2 + 3;
-        const hx = (x1 - x0) / 2 - inset, hy = (y1 - y0) / 2 - inset;
-        if (hx < 8 || hy < 8) return;
-        const gx = (x0 + x1) / 2, gy = (y0 + y1) / 2;
-        const cu = gx * ca - gy * sa, cv = gx * sa + gy * ca;
-        if (Math.hypot(cu, cv) - Math.hypot(hx, hy) > rC - 8) return;
-        const ba = a + (dd.jit && depth === 0 ? (r() - 0.5) * 2 * dd.jit * DEG : 0);
-        const [f1, f2] = [e1(ba), e2(ba)];
-        const at = (x, y) => [cu + f1[0] * x + f2[0] * y, cv + f1[1] * x + f2[1] * y];
-        let inD = 0;
-        for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) if (district(...at(hx * sx, hy * sy)) === dd.id) inD++;
-        if (!inD) return;
-        const cell = { u: cu, v: cv, a: ba, hx: hx + inset - 1, hy: hy + inset - 1, dd };
-        let ok = district(cu, cv) === dd.id && inD >= 5;
-        if (ok) {
-          const nx = Math.ceil(hx / 8), ny = Math.ceil(hy / 8);
-          for (let i = 0; i <= nx && ok; i++) for (let j = 0; j <= ny && ok; j++) {
-            const [pu, pv] = at(-hx + (2 * hx * i) / nx, -hy + (2 * hy * j) / ny);
-            const dp = district(pu, pv);
-            if (Math.hypot(pu, pv) > rC - 11 || reserved(pu, pv) || dp === "plaza" || (dp === "down") !== (dd.id === "down")) ok = false;
+      const r = rng(908);
+      const N = C.roads.nodes.length, E = C.roads.edges.length;
+      // Strip degree-1 dead-end twigs iteratively for clean cycle extraction
+      const deg = new Int32Array(N);
+      const alive = new Uint8Array(E).fill(1);
+      const inc = Array.from({ length: N }, () => []);
+      C.roads.edges.forEach(([a, b], i) => { deg[a]++; deg[b]++; inc[a].push(i); inc[b].push(i); });
+      const q = [];
+      for (let i = 0; i < N; i++) if (deg[i] === 1) q.push(i);
+      while (q.length) {
+        const u = q.pop();
+        for (const ei of inc[u]) if (alive[ei]) {
+          alive[ei] = 0;
+          const [a, b] = C.roads.edges[ei];
+          const v = a === u ? b : a;
+          if (--deg[v] === 1) q.push(v);
+        }
+      }
+
+      // Build sorted outgoing half-edges at each node
+      const outHE = Array.from({ length: N }, () => []);
+      for (let ei = 0; ei < E; ei++) if (alive[ei]) {
+        const [a, b] = C.roads.edges[ei];
+        const pa = C.roads.nodes[a], pb = C.roads.nodes[b];
+        outHE[a].push({ he: ei * 2, to: b, ei, ang: Math.atan2(pb[1] - pa[1], pb[0] - pa[0]) });
+        outHE[b].push({ he: ei * 2 + 1, to: a, ei, ang: Math.atan2(pa[1] - pb[1], pa[0] - pb[0]) });
+      }
+      const heIndex = new Map();
+      for (let i = 0; i < N; i++) {
+        outHE[i].sort((x, y) => x.ang - y.ang);
+        outHE[i].forEach((o, k) => heIndex.set(o.he, k));
+      }
+
+      const visited = new Uint8Array(E * 2);
+      for (let start = 0; start < E * 2; start++) {
+        const ei0 = start >> 1;
+        if (!alive[ei0] || visited[start]) continue;
+        const pts = [], widths = [], classes = [];
+        let cur = start, steps = 0, closed = false;
+        while (steps++ < 900) { // (Claude 12-05: was 56; curved blocks have hundreds of edges)
+          if (visited[cur]) { closed = cur === start; break; }
+          visited[cur] = 1;
+          const ei = cur >> 1, dir = cur & 1;
+          const [a, b, w, cls] = C.roads.edges[ei];
+          const u = dir ? b : a, v = dir ? a : b;
+          pts.push(C.roads.nodes[u]);
+          widths.push(w);
+          classes.push(cls);
+          const twin = cur ^ 1;
+          const list = outHE[v], idx = heIndex.get(twin);
+          if (idx == null || !list.length) break;
+          cur = list[(idx - 1 + list.length) % list.length].he;
+        }
+        if (!closed || pts.length < 3) continue;
+        const area = polyArea(pts);
+        if (area < 320 || area > 600000) continue; // (Claude: was 95000)
+        const center = polyCenter(pts);
+        const rc = Math.hypot(center[0], center[1]);
+        if (rc < PLAZA + 8 || rc > 1365) continue;
+        if (Math.hypot(center[0] - WELL.c[0], center[1] - WELL.c[1]) < WELL.ro + 40) continue;
+        if (Math.hypot(center[0] - BOWL.c[0], center[1] - BOWL.c[1]) < 180) continue;
+        if (Math.hypot(center[0] - HILL.c[0], center[1] - HILL.c[1]) < 78) continue;
+        if (Math.hypot(center[0] - MUSEUM.c[0], center[1] - MUSEUM.c[1]) < 92) continue;
+        if (Math.hypot(center[0] - GTOWER.c[0], center[1] - GTOWER.c[1]) < 42) continue;
+        if (PADS.some((p) => Math.hypot(center[0] - p[0], center[1] - p[1]) < 68)) continue;
+        if (segDist(center[0], center[1], CANAL) < CANAL_W + 10) continue;
+        // Skip Arrival Forecourt & Gate Square island
+        if (Math.hypot(center[0] - 915, center[1]) < 38) continue;
+        if (Math.hypot(center[0] - 485, center[1] - 875) < 35) continue;
+
+        const dn = district(center[0], center[1]);
+        const dd = DIST_BY_ID[dn] || DOWN;
+        const walkD = widths.map((w) => w * 0.5 + 0.3);
+        const buildD = widths.map((w, i) => w * 0.5 + (classes[i] === "alley" ? 1.4 : classes[i] === "local" ? 2.6 : 3.4));
+        const walkPoly = insetPoly(pts, walkD);
+        const innerPoly = insetPoly(pts, buildD);
+        if (!walkPoly) continue;
+        const isPark = dn === "park" || !innerPoly || polyArea(innerPoly) < 280 || r() < dd.park;
+        const obb = minOBB(innerPoly || walkPoly);
+        const face = { outer: pts, walk: walkPoly, inner: innerPoly, dd, park: isPark, area, center, obb };
+        faces.push(face);
+        blocks.push({ dd, u: center[0], v: center[1], a: obb.ang, hx: obb.w * 0.5, hy: obb.h * 0.5, park: isPark, poly: walkPoly });
+        if (isPark || !innerPoly) continue;
+
+        // Recursive OBB lot splitting
+        const splitLot = (poly, depth) => {
+          const a2 = polyArea(poly);
+          if (a2 < 95) return;
+          const ob = minOBB(poly);
+          if (depth >= 10 || a2 <= dd.lotArea * (0.75 + r() * 0.55) || Math.min(ob.w, ob.h) < dd.minW) {
+            const lc = polyCenter(poly);
+            if (onRoad(lc[0], lc[1], 3.0) || segDist(lc[0], lc[1], CANAL) < CANAL_W + 6) return;
+            // Small chance of an empty courtyard / pocket garden inside large blocks
+            if (depth >= 2 && r() < 0.06) return;
+            let h;
+            if (dd.id === "down") {
+              const d = Math.hypot(lc[0], lc[1]);
+              h = 3.6 * Math.round(5 + r() * 8);
+              h += 3.6 * Math.round(Math.pow(Math.max(0, 1 - d / 700), 1.2) * (28 + 105 * Math.pow(r(), 1.3)));
+            } else {
+              h = 3.6 * Math.round(dd.fl[0] + r() * (dd.fl[1] - dd.fl[0]));
+            }
+            const tone = dd.tones[Math.floor(r() * dd.tones.length)];
+            const fillRatio = a2 / Math.max(1, ob.area);
+            const [f1, f2] = [e1(ob.ang), e2(ob.ang)];
+            const lhx = Math.max(4, ob.w * 0.5 - 0.8), lhy = Math.max(4, ob.h * 0.5 - 0.8);
+            const rectC = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [ob.cu + f1[0] * lhx * sx + f2[0] * lhy * sy, ob.cv + f1[1] * lhx * sx + f2[1] * lhy * sy]);
+            const rectFits = fillRatio > 0.78 && rectC.every((pt) => pointInPoly(pt, poly) && !onRoad(pt[0], pt[1], 1.2));
+
+            if (rectFits) {
+              const b = Math.min(...rectC.map(([pu, pv]) => H(pu, pv))) - 1.5;
+              const t = H(ob.cu, ob.cv) + h;
+              const lot = { dd, u: ob.cu, v: ob.cv, a: ob.ang, hx: lhx, hy: lhy, h, b, t, c: rectC, tone };
+              lots.push(lot);
+              C.solid.push({ c: rectC, b, t });
+            } else {
+              // True irregular footprint (Flatiron triangles, curved Parisian wedges, trapezoids!)
+              const foot = insetPoly(poly, poly.map(() => 0.9)) || poly;
+              if (polyArea(foot) < 75) return;
+              if (foot.some((pt) => onRoad(pt[0], pt[1], 0.8))) return;
+              const b = Math.min(...foot.map(([pu, pv]) => H(pu, pv))) - 1.5;
+              const gy = H(lc[0], lc[1]);
+              const t = gy + h;
+              polyLots.push({ dd, poly: foot, u: lc[0], v: lc[1], a: ob.ang, h, b, t, gy, tone });
+              C.solid.push({ c: foot, b, t });
+            }
+            return;
           }
-        }
-        if (ok && eachNear(cu, cv, Math.hypot(cell.hx, cell.hy), (o) => o.dd !== dd && rectOverlap(cell, o))) ok = false;
-        if (!ok) {
-          if (depth >= 2) return;
-          const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-          const xs = (x1 - x0) / 4 - inset >= 8 ? [x0, mx, x1] : [x0, x1];
-          const ys = (y1 - y0) / 4 - inset >= 8 ? [y0, my, y1] : [y0, y1];
-          if (xs.length + ys.length === 4) return;
-          for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < ys.length; j++) tryCell(dd, a, xs[i], xs[i + 1], ys[j], ys[j + 1], depth + 1);
-          return;
-        }
-        addCell(cell);
-        const blk = { dd, u: cu, v: cv, a: ba, hx, hy, park: r() < dd.park * (depth ? 1.6 : 1) };
-        blocks.push(blk);
-        if (blk.park) return;
-        const nu = Math.max(1, Math.min(1 + Math.floor(r() * dd.su), Math.floor(hx / 7))), nv = Math.max(1, Math.min(1 + Math.floor(r() * dd.sv), Math.floor(hy / 7)));
-        for (let p = 0; p < nu; p++) for (let q2 = 0; q2 < nv; q2++) {
-          const gap = r() < 0.5 ? 0 : 2 + r() * 4;
-          const lx0 = -hx + (2 * hx * p) / nu + (p ? gap / 2 : 0), lx1 = -hx + (2 * hx * (p + 1)) / nu - (p < nu - 1 ? gap / 2 : 0);
-          const ly0 = -hy + (2 * hy * q2) / nv + (q2 ? gap / 2 : 0), ly1 = -hy + (2 * hy * (q2 + 1)) / nv - (q2 < nv - 1 ? gap / 2 : 0);
-          const lx = (lx0 + lx1) / 2, ly = (ly0 + ly1) / 2;
-          const lu = cu + f1[0] * lx + f2[0] * ly, lv = cv + f1[1] * lx + f2[1] * ly;
-          const lhx = (lx1 - lx0) / 2, lhy = (ly1 - ly0) / 2;
-          let h;
-          if (dd.id === "down") {
-            const d = Math.hypot(lu, lv);
-            h = 3.6 * Math.round(4 + r() * 8);
-            h += 3.6 * Math.round(Math.pow(Math.max(0, 1 - d / 680), 1.2) * (30 + 110 * Math.pow(r(), 1.3)));
-          } else h = 3.6 * Math.round(dd.fl[0] + r() * (dd.fl[1] - dd.fl[0]));
-          const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [lu + f1[0] * lhx * sx + f2[0] * lhy * sy, lv + f1[1] * lhx * sx + f2[1] * lhy * sy]);
-          const b = Math.min(...c.map(([pu, pv]) => H(pu, pv))) - 1.5;
-          const t = H(lu, lv) + h;
-          const lot = { dd, u: lu, v: lv, a: ba, hx: lhx, hy: lhy, h, b, t, c, tone: dd.tones[Math.floor(r() * dd.tones.length)] };
-          lots.push(lot);
-          C.solid.push({ c, b, t });
-        }
-      };
-      for (const dd of [DOWN, ...DIST]) {
-        if (!dd.bu) continue;
-        const a = dd.ang * DEG;
-        const ou = dd.id === "down" || dd.id === "gate" ? 0 : r() * dd.bu;
-        const ov = dd.id === "down" || dd.id === "gate" ? 0 : r() * dd.bv;
-        const n = Math.ceil(C.R / Math.min(dd.bu, dd.bv)) + 2;
-        for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
-          const x0 = i * dd.bu + ou, y0 = j * dd.bv + ov;
-          const [ca, sa] = e1(a), gx = x0 + dd.bu / 2, gy = y0 + dd.bv / 2;
-          if (Math.hypot(gx * ca - gy * sa, gx * sa + gy * ca) > rC) continue;
-          tryCell(dd, a, x0, x0 + dd.bu, y0, y0 + dd.bv, 0);
-        }
+          const alongX = ob.w >= ob.h;
+          const [f1, f2] = [e1(ob.ang), e2(ob.ang)];
+          const axis = alongX ? f1 : f2;
+          const span = alongX ? ob.w : ob.h;
+          const shift = (r() - 0.5) * span * 0.18;
+          const pu = ob.cu + axis[0] * shift, pv = ob.cv + axis[1] * shift;
+          const pA = clipHalfPlane(poly, pu, pv, axis[0], axis[1]);
+          const pB = clipHalfPlane(poly, pu, pv, -axis[0], -axis[1]);
+          if (pA.length >= 3) splitLot(pA, depth + 1);
+          if (pB.length >= 3) splitLot(pB, depth + 1);
+        };
+        splitLot(innerPoly, 0);
       }
     }
-    C.lots = lots;
+    C.faces = faces;
     C.blocks = blocks;
-
-    // ---------- Buildings ----------
-    const boxes = [];
+    C.lots = lots;
+    C.polyLots = polyLots;
+    C.onBlocks = (u, v) => faces.some((f) => Math.hypot(u - f.center[0], v - f.center[1]) < Math.max(f.obb.w, f.obb.h) * 0.65 && pointInPoly([u, v], f.walk));
+    C.layout = { rD, rO, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL, HEARTS };
+    C.carSpawn = [1148, -9];
+// ---------- Buildings (Instanced Towers/Houses + True Extruded Irregular Lots) ----------
+    const boxes = []; // { u, v, a, sx, sz, y0, y1, tone, style, top, gy, roof }
     const styleOf = (id, tall) => (id === "down" ? (tall ? 4 : 0) : id === "old" ? 2 : id === "works" || id === "harb" ? 3 : id === "terr" ? 5 : 1);
-    const ROOFS = { old: [0.7, 0.34, [0x9c4a30, 0x8a3f2a, 0xa85a3a, 0x6e3b2c, 0x7a5040, 0xb0603c]], gate: [0.55, 0.3, [0x4a4f57, 0x3d4249, 0x5a5550, 0x6a4a3a, 0x8a4a34]], canal: [0.15, 0.28, [0x3d4249, 0x4a4f57, 0x5b6a6e]], works: [0.45, 0.1, [0x6a7078, 0x5a6168, 0x7d6a55, 0x4f6a6a]], harb: [0.6, 0.1, [0x6a7078, 0x8a4a3a, 0x4f6a6a, 0x7d8a90]] };
+    const ROOFS = {
+      old:   [0.72, 0.34, [0x9c4a30, 0x8a3f2a, 0xa85a3a, 0x6e3b2c, 0x7a5040, 0xb0603c]],
+      gate:  [0.55, 0.30, [0x4a4f57, 0x3d4249, 0x5a5550, 0x6a4a3a, 0x8a4a34]],
+      canal: [0.18, 0.28, [0x3d4249, 0x4a4f57, 0x5b6a6e]],
+      works: [0.45, 0.10, [0x6a7078, 0x5a6168, 0x7d6a55, 0x4f6a6a]],
+      harb:  [0.60, 0.10, [0x6a7078, 0x8a4a3a, 0x4f6a6a, 0x7d8a90]],
+    };
     const stacks = [];
     {
       const r = rng(907);
@@ -605,22 +1080,26 @@
           stacks.push({ u: l.u + f1[0] * ox + f2[0] * oy, v: l.v + f1[1] * ox + f2[1] * oy, rad: 3 + r() * 4, y0: l.b, y1: l.t + 25 + r() * 55 });
         }
       }
-      // Sky bridges between tall downtown towers
-      const tall = lots.filter((l) => l.dd.id === "down" && l.h > 150);
+      // Smokestacks on irregular Engine Works lots too
+      for (const pl of polyLots) if (pl.dd.id === "works" && r() < 0.28) {
+        stacks.push({ u: pl.u, v: pl.v, rad: 3 + r() * 3.5, y0: pl.b, y1: pl.t + 25 + r() * 50 });
+      }
+      // Sky bridges between tall Downtown towers
+      const tall = lots.filter((l) => l.dd.id === "down" && l.h > 145);
       let nb = 0;
-      for (let i = 0; i < tall.length && nb < 18; i++) for (let j = i + 1; j < tall.length && nb < 18; j++) {
+      for (let i = 0; i < tall.length && nb < 16; i++) for (let j = i + 1; j < tall.length && nb < 16; j++) {
         const A = tall[i], B = tall[j];
         const du = B.u - A.u, dv = B.v - A.v, d = Math.hypot(du, dv);
-        if (d < 95 || d > 135 || (Math.abs(du) > 8 && Math.abs(dv) > 8)) continue;
-        if (r() < 0.5) continue;
+        if (d < 85 || d > 135) continue;
+        if (r() < 0.65) continue;
         const y = Math.min(A.t, B.t) * (0.45 + r() * 0.3);
-        boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.75, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
+        boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.72, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
         nb++;
       }
-      // The Sky Well's edge ring of small cafés & apartments (inside the Sky Well Ring Road)
+      // Sky Well edge ring of cafés & homes (inside the Sky Well Ring Road)
       {
         const R0 = WELL.ro + 20, DEPTH = 11, N = 44;
-        const [ex, ey] = [CANAL[CANAL.length - 1][0] - WELL.c[0], CANAL[CANAL.length - 1][1] - WELL.c[1]];
+        const [ex, ey] = [CANAL[CANAL.length - 2][0] - WELL.c[0], CANAL[CANAL.length - 2][1] - WELL.c[1]];
         const canalA = Math.atan2(ey, ex);
         const angGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
         C.wellRing = { R0, DEPTH, canalA, gaps: [] };
@@ -628,7 +1107,7 @@
         for (let i = 0; i < N; i++) {
           const a = ((i + 0.5) / N) * Math.PI * 2;
           if (angGap(a, canalA) < 0.16) continue;
-          if ([0.785, 2.356, 3.1416, 3.927, 5.498].some((g) => angGap(a, canalA + g) < 0.065)) continue;
+          if ([0.785, 2.356, 3.927, 5.498].some((g) => angGap(a, canalA + g) < 0.06)) continue;
           const rm = R0 + DEPTH / 2, u = WELL.c[0] + Math.cos(a) * rm, v = WELL.c[1] + Math.sin(a) * rm;
           const sx = ((Math.PI * 2 * R0) / N) * (0.86 + r() * 0.1), floors = 2 + Math.floor(r() * 3);
           const g0 = H(u, v), h = 3.4 * floors;
@@ -643,7 +1122,7 @@
     }
     const rotFor = (a) => { const [eu, ev] = e1(a); const dx = D.x * eu + P.x * ev, dz = D.y * eu + P.y * ev; return Math.atan2(-dz, dx); };
 
-    // Surface textures (ambientCG CC0 sets in tex/)
+    // CC0 Surface textures (tex/)
     const TX = (() => {
       const L = new THREE.TextureLoader(), out = {};
       for (const k of ["brick", "plaster", "concrete", "asphalt", "grass"]) for (const s of ["col", "nrm"]) {
@@ -656,14 +1135,165 @@
       return out;
     })();
     C.TX = TX;
+
+    // Shared building fragment shader (used by both instanced boxes & extruded irregular polygons)
+    const patchBldFragment = (sh) => {
+      Object.assign(sh.uniforms, { tBrC: { value: TX.brick_col }, tBrN: { value: TX.brick_nrm }, tPlC: { value: TX.plaster_col }, tPlN: { value: TX.plaster_nrm }, tCoC: { value: TX.concrete_col }, tCoN: { value: TX.concrete_nrm } });
+      Object.assign(sh.uniforms, cityU);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vCP;
+        varying vec3 vCN;
+        varying vec2 vSeed;
+        varying float vStyle;
+        varying float vTop;
+        varying float vBase;
+        varying float vFoot;
+        uniform float uNight;
+        uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
+        float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float cNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(cHash(vec3(i, 7.0)), cHash(vec3(i + vec2(1.0, 0.0), 7.0)), f.x), mix(cHash(vec3(i + vec2(0.0, 1.0), 7.0)), cHash(vec3(i + vec2(1.0), 7.0)), f.x), f.y);
+        }`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+        float cRoof = step(0.5, vCN.y);
+        float st = floor(vStyle + 0.5);
+        float h1 = cHash(vec3(vSeed, 1.0)), h2 = cHash(vec3(vSeed, 2.0)), h3 = cHash(vec3(vSeed, 5.0));
+        float green = step(4.5, st);
+        if (green > 0.5) st = 1.0;
+        if (st < 0.5 && h2 < 0.3) st = 4.0;
+        vec2 cT = vec2(-vCN.z, vCN.x) / max(length(vCN.xz), 1e-3);
+        float along = dot(vCP.xz, cT);
+        float cSet = st > 3.5 ? 0.0 : (st > 1.5 && st < 2.5) ? 1.0 : (st > 0.5 && st < 1.5) ? 2.0 : 3.0;
+        vec2 cUV = vec2(mod(along, 600.0), vCP.y - vBase) / (cSet < 1.5 ? 1.5 : cSet < 2.5 ? 2.5 : 3.0);
+        vec2 cDx = dFdx(cUV), cDy = dFdy(cUV);
+        vec3 cTexN = vec3(0.0, 0.0, 1.0);
+        float cTexL = 1.0;
+        if (cRoof < 0.5 && cSet > 0.5) {
+          vec3 tc, tn;
+          if (cSet < 1.5) { tc = textureGrad(tBrC, cUV, cDx, cDy).rgb; tn = textureGrad(tBrN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.605; }
+          else if (cSet < 2.5) { tc = textureGrad(tPlC, cUV, cDx, cDy).rgb; tn = textureGrad(tPlN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.831; }
+          else { tc = textureGrad(tCoC, cUV, cDx, cDy).rgb; tn = textureGrad(tCoN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.723; }
+          cTexN = tn * 2.0 - 1.0;
+        }
+        float gy = vCP.y - vBase - 1.5;
+        float topD = vTop - vCP.y;
+        vec3 wallC = diffuseColor.rgb;
+        vec3 col = wallC;
+        vec3 cEm = vec3(0.0);
+        float cGlass = 0.0;
+        if (cRoof > 0.5) {
+          float n = cHash(vec3(floor(vCP.xz * 1.5), 3.0));
+          col = mix(vec3(0.17, 0.17, 0.18), vec3(0.47, 0.45, 0.42), h2) * (0.9 + n * 0.15) * mix(vec3(1.0), wallC * 1.6, 0.25);
+          if (green > 0.5 && h3 > 0.15) {
+            float path = max(step(0.88, fract(vCP.x / 7.0)), step(0.88, fract(vCP.z / 7.0)));
+            col = mix(mix(vec3(0.13, 0.24, 0.09), vec3(0.24, 0.34, 0.13), n), vec3(0.55, 0.52, 0.46), path);
+          }
+        } else {
+          float FH = st < 0.5 ? 3.8 : st < 1.5 ? 3.0 : st < 2.5 ? 3.4 : st < 3.5 ? 6.0 : 3.6;
+          float BW = st < 0.5 ? 3.0 : st < 1.5 ? 3.2 : st < 2.5 ? 2.6 : st < 3.5 ? 12.0 : 1.5;
+          vec4 WB = st < 0.5 ? vec4(0.06, 0.94, 0.2, 0.92) : st < 1.5 ? vec4(0.22, 0.78, 0.3, 0.82) : st < 2.5 ? vec4(0.3, 0.7, 0.14, 0.84) : st < 3.5 ? vec4(0.04, 0.96, 0.6, 0.78) : vec4(0.05, 0.95, 0.14, 0.98);
+          if (st < 3.5) BW *= 0.8 + 0.45 * h2;
+          if (st > 0.5 && st < 2.5) { float ws = (h3 - 0.5) * 0.18; WB.xy += vec2(ws, -ws); }
+          if (st > 0.5 && st < 1.5 && h3 < 0.18) WB = vec4(0.0, 1.0, 0.32, 0.78);
+          float WA = (WB.y - WB.x) * (WB.w - WB.z);
+          float fl = gy / FH, bay = along / BW;
+          float fy = fract(fl), fx = fract(bay);
+          float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
+          float upper = max(step(4.4, gy), step(gy, -0.4) * step(2.6, vCP.y - vFoot));
+          float win = step(WB.x, fx) * step(fx, WB.y) * step(WB.z, fy) * step(fy, WB.w);
+          float w = mix(win, WA, aa) * upper;
+          float sl = mix(1.0 - step(0.07, fy), 0.07, aa) * upper;
+          if (st > 1.5 && st < 2.5) col *= mix(0.9 + 0.1 * step(0.5, fract(vCP.y * 4.0)), 0.95, clamp(fwidth(vCP.y * 4.0) - 0.3, 0.0, 1.0));
+          if (st > 2.5 && st < 3.5) col *= mix(0.86 + 0.14 * step(0.5, fract(along / 0.6)), 0.93, clamp(fwidth(along / 0.6) - 0.3, 0.0, 1.0));
+          float nK = 1.0 - clamp(fwidth(along) * 4.0, 0.0, 1.0);
+          vec2 wp = vec2(mod(along, 512.0), gy);
+          if (nK > 0.0 && st < 3.5) {
+            float vn = cNoise(wp * 1.3) * 0.45 + cNoise(wp * 0.35 + h1 * 9.0) * 0.55;
+            col *= 1.0 + (vn - 0.5) * 0.16 * nK;
+            float streak = cNoise(vec2(wp.x * 2.2, wp.y * 0.08 + h2 * 20.0));
+            col *= 1.0 - 0.12 * smoothstep(0.5, 0.95, streak) * nK * (st > 0.5 ? 1.0 : 0.5);
+          }
+          col *= mix(1.0, cTexL * cTexL, cSet < 1.5 ? 0.95 : 0.55);
+          vec3 glassC = (st < 0.5 || st > 3.5) ? vec3(0.1, 0.14, 0.18) : vec3(0.05, 0.06, 0.07);
+          float wW = (WB.y - WB.x) * BW, wH = (WB.w - WB.z) * FH;
+          float wx = (fx - WB.x) * BW, wy = (fy - WB.z) * FH;
+          float wK = nK * upper * (1.0 - aa);
+          float wFrame = 0.0, curt = 0.0;
+          if (wK > 0.0 && st < 3.5) {
+            float wid = cHash(vec3(floor(bay), floor(fl), vSeed.x * 0.37 + 2.0));
+            glassC += vec3(0.1, 0.13, 0.17) * smoothstep(0.2, 1.0, wy / wH) * (1.0 - uNight) * wK;
+            curt = step(wid, 0.35) * max(step(wx, wW * (0.18 + 0.1 * wid)), step(wW * (0.82 - 0.1 * wid), wx));
+            glassC = mix(glassC, mix(vec3(0.5, 0.45, 0.36), vec3(0.42, 0.2, 0.16), step(0.15, wid)) * 0.6, curt * win * wK);
+            float fr = 0.06;
+            float inner = step(fr, wx) * step(wx, wW - fr) * step(fr, wy) * step(wy, wH - fr);
+            float bars = st > 0.5 && wW > 0.9 ? max(step(abs(wx - wW * 0.5), 0.03), step(abs(wy - wH * 0.74), 0.03)) : 0.0;
+            wFrame = win * max(1.0 - inner, bars) * wK;
+            float sill = step(-0.09, wy) * step(wy, 0.0) * step(-0.07, wx) * step(wx, wW + 0.07) * wK * step(st, 2.5) * step(0.5, st);
+            col = mix(col, wallC * 1.2 + 0.06, sill);
+          }
+          col = mix(col, glassC, w);
+          if (wK > 0.0 && st < 3.5) {
+            vec3 frameC = st < 0.5 ? vec3(0.1, 0.11, 0.12) : h1 > 0.45 ? vec3(0.82, 0.81, 0.77) : vec3(0.22, 0.17, 0.13);
+            col = mix(col, frameC, wFrame);
+            float rev = win * max(1.0 - smoothstep(0.0, 0.16, wH - wy), 1.0 - smoothstep(0.0, 0.1, wx)) * (1.0 - wFrame);
+            col *= 1.0 - 0.45 * rev * wK;
+          }
+          col = mix(col, col * 0.62, sl * (1.0 - w) * step(st, 3.5));
+          if (st < 1.5 && st > 0.5) {
+            float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * step(0.02, fy) * step(fy, 0.3) * upper * (1.0 - aa);
+            col = mix(col, mix(wallC * 0.45, vec3(0.2, 0.33, 0.13), green), bal * 0.85);
+          }
+          float corn = step(topD, 0.9) * step(st, 3.5);
+          col = mix(col, st > 1.5 && st < 2.5 ? wallC * 1.15 + 0.06 : wallC * 0.55, corn);
+          float ground = 1.0 - upper;
+          if (st > 2.5 && st < 3.5) {
+            float dr = ground * step(0.3, fract(along / 24.0)) * step(fract(along / 24.0), 0.7) * step(gy, 4.0) * step(-0.5, gy);
+            col = mix(col, vec3(0.15, 0.16, 0.17), dr);
+          } else {
+            float bayS = fract(along / 6.0);
+            float sp = ground * step(0.4, gy) * step(gy, 3.6) * step(0.06, bayS) * step(bayS, 0.94);
+            float aw = ground * step(3.75, gy) * step(gy, 4.35);
+            vec3 awC = mix(mix(vec3(0.55, 0.16, 0.12), vec3(0.12, 0.32, 0.22), step(0.4, h1)), vec3(0.75, 0.6, 0.3), step(0.75, h1));
+            col = mix(col, vec3(0.035, 0.04, 0.045), sp);
+            col = mix(col, awC, aw);
+            cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed)));
+            w = max(w, sp * 0.35);
+          }
+          float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
+          float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
+          vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh);
+          float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK);
+          cEm += glow * upper * (win * inside * (1.0 - wFrame) * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
+          cGlass = w * (1.0 - wFrame);
+          float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
+          col = mix(col, wallC * 0.5 + vec3(0.03), plinth);
+          cGlass *= 1.0 - plinth;
+          col *= 0.72 + 0.28 * smoothstep(-2.0, 7.0, gy) * mix(1.0, 0.85, plinth);
+          col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
+          float pool = 0.55 + 0.45 * cos(6.2832 * (wp.x / 30.0 + h1));
+          cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
+        }
+        diffuseColor.rgb = col;`)
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;")
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+        if (cRoof < 0.5 && cSet > 0.5) {
+          float nS = cSet < 1.5 ? 1.0 : 0.6;
+          vec3 nw = normalize(vec3(cT.x, 0.0, cT.y) * cTexN.x * nS + vec3(0.0, 1.0, 0.0) * cTexN.y * nS + normalize(vCN) * cTexN.z);
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), 1.0 - cGlass));
+        }`);
+    };
+
+    // 1) Instanced rectangular boxes + roofs + stacks
     {
       const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
       const mat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.1 }), "cityBlds", kU);
       const prev = mat.onBeforeCompile;
       mat.onBeforeCompile = (sh, rr) => {
         prev(sh, rr);
-        Object.assign(sh.uniforms, { tBrC: { value: TX.brick_col }, tBrN: { value: TX.brick_nrm }, tPlC: { value: TX.plaster_col }, tPlN: { value: TX.plaster_nrm }, tCoC: { value: TX.concrete_col }, tCoN: { value: TX.concrete_nrm } });
-        Object.assign(sh.uniforms, cityU);
         sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;\nattribute float aStyle;\nattribute float aGround;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
           vCP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
           vFoot = instanceMatrix[3].y;
@@ -672,157 +1302,13 @@
           vStyle = aStyle;
           vBase = aGround > 1.0 ? aGround - 10000.0 : instanceMatrix[3].y;
           vTop = instanceMatrix[3].y + length(instanceMatrix[1].xyz);`);
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-          varying vec3 vCP;
-          varying vec3 vCN;
-          varying vec2 vSeed;
-          varying float vStyle;
-          varying float vTop;
-          varying float vBase;
-          varying float vFoot;
-          uniform float uNight;
-          uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
-          float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-          float cNoise(vec2 p) {
-            vec2 i = floor(p), f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(cHash(vec3(i, 7.0)), cHash(vec3(i + vec2(1.0, 0.0), 7.0)), f.x), mix(cHash(vec3(i + vec2(0.0, 1.0), 7.0)), cHash(vec3(i + vec2(1.0), 7.0)), f.x), f.y);
-          }`)
-          .replace("#include <color_fragment>", `#include <color_fragment>
-          float cRoof = step(0.5, vCN.y);
-          float st = floor(vStyle + 0.5);
-          float h1 = cHash(vec3(vSeed, 1.0)), h2 = cHash(vec3(vSeed, 2.0)), h3 = cHash(vec3(vSeed, 5.0));
-          float green = step(4.5, st);
-          if (green > 0.5) st = 1.0;
-          if (st < 0.5 && h2 < 0.3) st = 4.0;
-          vec2 cT = vec2(-vCN.z, vCN.x) / max(length(vCN.xz), 1e-3);
-          float along = dot(vCP.xz, cT);
-          float cSet = st > 3.5 ? 0.0 : (st > 1.5 && st < 2.5) ? 1.0 : (st > 0.5 && st < 1.5) ? 2.0 : 3.0;
-          vec2 cUV = vec2(mod(along, 600.0), vCP.y - vBase) / (cSet < 1.5 ? 1.5 : cSet < 2.5 ? 2.5 : 3.0);
-          vec2 cDx = dFdx(cUV), cDy = dFdy(cUV);
-          vec3 cTexN = vec3(0.0, 0.0, 1.0);
-          float cTexL = 1.0;
-          if (cRoof < 0.5 && cSet > 0.5) {
-            vec3 tc, tn;
-            if (cSet < 1.5) { tc = textureGrad(tBrC, cUV, cDx, cDy).rgb; tn = textureGrad(tBrN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.605; }
-            else if (cSet < 2.5) { tc = textureGrad(tPlC, cUV, cDx, cDy).rgb; tn = textureGrad(tPlN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.831; }
-            else { tc = textureGrad(tCoC, cUV, cDx, cDy).rgb; tn = textureGrad(tCoN, cUV, cDx, cDy).rgb; cTexL = dot(tc, vec3(0.3, 0.59, 0.11)) / 0.723; }
-            cTexN = tn * 2.0 - 1.0;
-          }
-          float gy = vCP.y - vBase - 1.5;
-          float topD = vTop - vCP.y;
-          vec3 wallC = diffuseColor.rgb;
-          vec3 col = wallC;
-          vec3 cEm = vec3(0.0);
-          float cGlass = 0.0;
-          if (cRoof > 0.5) {
-            float n = cHash(vec3(floor(vCP.xz * 1.5), 3.0));
-            col = mix(vec3(0.17, 0.17, 0.18), vec3(0.47, 0.45, 0.42), h2) * (0.9 + n * 0.15) * mix(vec3(1.0), wallC * 1.6, 0.25);
-            if (green > 0.5 && h3 > 0.15) {
-              float path = max(step(0.88, fract(vCP.x / 7.0)), step(0.88, fract(vCP.z / 7.0)));
-              col = mix(mix(vec3(0.13, 0.24, 0.09), vec3(0.24, 0.34, 0.13), n), vec3(0.55, 0.52, 0.46), path);
-            }
-          } else {
-            float FH = st < 0.5 ? 3.8 : st < 1.5 ? 3.0 : st < 2.5 ? 3.4 : st < 3.5 ? 6.0 : 3.6;
-            float BW = st < 0.5 ? 3.0 : st < 1.5 ? 3.2 : st < 2.5 ? 2.6 : st < 3.5 ? 12.0 : 1.5;
-            vec4 WB = st < 0.5 ? vec4(0.06, 0.94, 0.2, 0.92) : st < 1.5 ? vec4(0.22, 0.78, 0.3, 0.82) : st < 2.5 ? vec4(0.3, 0.7, 0.14, 0.84) : st < 3.5 ? vec4(0.04, 0.96, 0.6, 0.78) : vec4(0.05, 0.95, 0.14, 0.98);
-            if (st < 3.5) BW *= 0.8 + 0.45 * h2;
-            if (st > 0.5 && st < 2.5) { float ws = (h3 - 0.5) * 0.18; WB.xy += vec2(ws, -ws); }
-            if (st > 0.5 && st < 1.5 && h3 < 0.18) WB = vec4(0.0, 1.0, 0.32, 0.78);
-            float WA = (WB.y - WB.x) * (WB.w - WB.z);
-            float fl = gy / FH, bay = along / BW;
-            float fy = fract(fl), fx = fract(bay);
-            float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
-            float upper = max(step(4.4, gy), step(gy, -0.4) * step(2.6, vCP.y - vFoot));
-            float win = step(WB.x, fx) * step(fx, WB.y) * step(WB.z, fy) * step(fy, WB.w);
-            float w = mix(win, WA, aa) * upper;
-            float sl = mix(1.0 - step(0.07, fy), 0.07, aa) * upper;
-            if (st > 1.5 && st < 2.5) col *= mix(0.9 + 0.1 * step(0.5, fract(vCP.y * 4.0)), 0.95, clamp(fwidth(vCP.y * 4.0) - 0.3, 0.0, 1.0));
-            if (st > 2.5 && st < 3.5) col *= mix(0.86 + 0.14 * step(0.5, fract(along / 0.6)), 0.93, clamp(fwidth(along / 0.6) - 0.3, 0.0, 1.0));
-            float nK = 1.0 - clamp(fwidth(along) * 4.0, 0.0, 1.0);
-            vec2 wp = vec2(mod(along, 512.0), gy);
-            if (nK > 0.0 && st < 3.5) {
-              float vn = cNoise(wp * 1.3) * 0.45 + cNoise(wp * 0.35 + h1 * 9.0) * 0.55;
-              col *= 1.0 + (vn - 0.5) * 0.16 * nK;
-              float streak = cNoise(vec2(wp.x * 2.2, wp.y * 0.08 + h2 * 20.0));
-              col *= 1.0 - 0.12 * smoothstep(0.5, 0.95, streak) * nK * (st > 0.5 ? 1.0 : 0.5);
-            }
-            col *= mix(1.0, cTexL * cTexL, cSet < 1.5 ? 0.95 : 0.55);
-            vec3 glassC = (st < 0.5 || st > 3.5) ? vec3(0.1, 0.14, 0.18) : vec3(0.05, 0.06, 0.07);
-            float wW = (WB.y - WB.x) * BW, wH = (WB.w - WB.z) * FH;
-            float wx = (fx - WB.x) * BW, wy = (fy - WB.z) * FH;
-            float wK = nK * upper * (1.0 - aa);
-            float wFrame = 0.0, curt = 0.0;
-            if (wK > 0.0 && st < 3.5) {
-              float wid = cHash(vec3(floor(bay), floor(fl), vSeed.x * 0.37 + 2.0));
-              glassC += vec3(0.1, 0.13, 0.17) * smoothstep(0.2, 1.0, wy / wH) * (1.0 - uNight) * wK;
-              curt = step(wid, 0.35) * max(step(wx, wW * (0.18 + 0.1 * wid)), step(wW * (0.82 - 0.1 * wid), wx));
-              glassC = mix(glassC, mix(vec3(0.5, 0.45, 0.36), vec3(0.42, 0.2, 0.16), step(0.15, wid)) * 0.6, curt * win * wK);
-              float fr = 0.06;
-              float inner = step(fr, wx) * step(wx, wW - fr) * step(fr, wy) * step(wy, wH - fr);
-              float bars = st > 0.5 && wW > 0.9 ? max(step(abs(wx - wW * 0.5), 0.03), step(abs(wy - wH * 0.74), 0.03)) : 0.0;
-              wFrame = win * max(1.0 - inner, bars) * wK;
-              float sill = step(-0.09, wy) * step(wy, 0.0) * step(-0.07, wx) * step(wx, wW + 0.07) * wK * step(st, 2.5) * step(0.5, st);
-              col = mix(col, wallC * 1.2 + 0.06, sill);
-            }
-            col = mix(col, glassC, w);
-            if (wK > 0.0 && st < 3.5) {
-              vec3 frameC = st < 0.5 ? vec3(0.1, 0.11, 0.12) : h1 > 0.45 ? vec3(0.82, 0.81, 0.77) : vec3(0.22, 0.17, 0.13);
-              col = mix(col, frameC, wFrame);
-              float rev = win * max(1.0 - smoothstep(0.0, 0.16, wH - wy), 1.0 - smoothstep(0.0, 0.1, wx)) * (1.0 - wFrame);
-              col *= 1.0 - 0.45 * rev * wK;
-            }
-            col = mix(col, col * 0.62, sl * (1.0 - w) * step(st, 3.5));
-            if (st < 1.5 && st > 0.5) {
-              float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * step(0.02, fy) * step(fy, 0.3) * upper * (1.0 - aa);
-              col = mix(col, mix(wallC * 0.45, vec3(0.2, 0.33, 0.13), green), bal * 0.85);
-            }
-            float corn = step(topD, 0.9) * step(st, 3.5);
-            col = mix(col, st > 1.5 && st < 2.5 ? wallC * 1.15 + 0.06 : wallC * 0.55, corn);
-            float ground = 1.0 - upper;
-            if (st > 2.5 && st < 3.5) {
-              float dr = ground * step(0.3, fract(along / 24.0)) * step(fract(along / 24.0), 0.7) * step(gy, 4.0) * step(-0.5, gy);
-              col = mix(col, vec3(0.15, 0.16, 0.17), dr);
-            } else {
-              float bayS = fract(along / 6.0);
-              float sp = ground * step(0.4, gy) * step(gy, 3.6) * step(0.06, bayS) * step(bayS, 0.94);
-              float aw = ground * step(3.75, gy) * step(gy, 4.35);
-              vec3 awC = mix(mix(vec3(0.55, 0.16, 0.12), vec3(0.12, 0.32, 0.22), step(0.4, h1)), vec3(0.75, 0.6, 0.3), step(0.75, h1));
-              col = mix(col, vec3(0.035, 0.04, 0.045), sp);
-              col = mix(col, awC, aw);
-              cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed)));
-              w = max(w, sp * 0.35);
-            }
-            float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
-            float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
-            vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh);
-            float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK);
-            cEm += glow * upper * (win * inside * (1.0 - wFrame) * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
-            cGlass = w * (1.0 - wFrame);
-            float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
-            col = mix(col, wallC * 0.5 + vec3(0.03), plinth);
-            cGlass *= 1.0 - plinth;
-            col *= 0.72 + 0.28 * smoothstep(-2.0, 7.0, gy) * mix(1.0, 0.85, plinth);
-            col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
-            float pool = 0.55 + 0.45 * cos(6.2832 * (wp.x / 30.0 + h1));
-            cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
-          }
-          diffuseColor.rgb = col;`)
-          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
-          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
-          .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;")
-          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-          if (cRoof < 0.5 && cSet > 0.5) {
-            float nS = cSet < 1.5 ? 1.0 : 0.6;
-            vec3 nw = normalize(vec3(cT.x, 0.0, cT.y) * cTexN.x * nS + vec3(0.0, 1.0, 0.0) * cTexN.y * nS + normalize(vCN) * cTexN.z);
-            normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), 1.0 - cGlass));
-          }`);
+        patchBldFragment(sh);
       };
       mat.customProgramCacheKey = () => "cityBlds10";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
-      const mesh = new THREE.InstancedMesh(geo, mat, boxes.length);
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, boxes.length));
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
       const col = new THREE.Color();
       const rc = rng(911), shade = new Map();
@@ -837,6 +1323,8 @@
         mesh.setColorAt(k, col.setHex(o.tone).offsetHSL(dh, ds, dl));
       });
       add(mesh, 0);
+
+      // Pitched hipped roofs on rectangular houses/sheds
       const roofed = boxes.filter((o) => o.roof);
       if (roofed.length) {
         const rg = new THREE.BufferGeometry();
@@ -890,6 +1378,71 @@
       }
     }
 
+    // 2) True Extruded Polygon Buildings for triangles, curved wedges & irregular corner lots (1 draw call!)
+    if (polyLots.length) {
+      const pPos = [], pNrm = [], pCol = [], pSeed = [], pStyle = [], pGround = [], pTop = [], pFoot = [];
+      const rp = rng(915), col = new THREE.Color();
+      const pushVert = (x, y, z, nx, ny, nz, c, sx, sz, st, g0, topY, footY) => {
+        pPos.push(x, y, z); pNrm.push(nx, ny, nz); pCol.push(c.r, c.g, c.b);
+        pSeed.push(sx, sz); pStyle.push(st); pGround.push(g0); pTop.push(topY); pFoot.push(footY);
+      };
+      for (const pl of polyLots) {
+        const ptsXZ = pl.poly.map(([u, v]) => toXZ(u, v));
+        const [sx, sz] = toXZ(pl.u, pl.v);
+        const st = styleOf(pl.dd.id, pl.dd.id === "down" && pl.h > 95 && rp() < 0.5);
+        col.setHex(pl.tone).offsetHSL((rp() - 0.5) * 0.03, (rp() - 0.5) * 0.12, (rp() - 0.5) * 0.12);
+        const y0 = pl.b, y1 = pl.t, g0 = pl.gy - 1.5;
+        // Extruded outward-facing walls
+        for (let i = 0; i < ptsXZ.length; i++) {
+          const [ax, az] = ptsXZ[i], [bx, bz] = ptsXZ[(i + 1) % ptsXZ.length];
+          const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+          if (l < 0.2) continue;
+          const nx = dz / l, nz = -dx / l; // outward normal for CCW (u, v) mapped to (x, z)
+          pushVert(ax, y0, az, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+          pushVert(ax, y1, az, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+          pushVert(bx, y0, bz, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+          pushVert(ax, y1, az, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+          pushVert(bx, y1, bz, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+          pushVert(bx, y0, bz, nx, 0, nz, col, sx, sz, st, g0, y1, y0);
+        }
+        // Roof cap via ShapeUtils.triangulateShape
+        const v2s = ptsXZ.map(([x, z]) => new THREE.Vector2(x, z));
+        const tris = THREE.ShapeUtils.triangulateShape(v2s, []);
+        for (const [ia, ib, ic] of tris) {
+          const A2 = ptsXZ[ia], B2 = ptsXZ[ib], C2 = ptsXZ[ic];
+          // Ensure upward normal (+y)
+          const crossY = (B2[1] - A2[1]) * (C2[0] - A2[0]) - (B2[0] - A2[0]) * (C2[1] - A2[1]);
+          const ord = crossY >= 0 ? [A2, B2, C2] : [A2, C2, B2];
+          for (const pt of ord) pushVert(pt[0], y1, pt[1], 0, 1, 0, col, sx, sz, st, g0, y1, y0);
+        }
+      }
+      const pg = new THREE.BufferGeometry();
+      pg.setAttribute("position", new THREE.Float32BufferAttribute(pPos, 3));
+      pg.setAttribute("normal", new THREE.Float32BufferAttribute(pNrm, 3));
+      pg.setAttribute("color", new THREE.Float32BufferAttribute(pCol, 3));
+      pg.setAttribute("aSeed", new THREE.Float32BufferAttribute(pSeed, 2));
+      pg.setAttribute("aStyle", new THREE.Float32BufferAttribute(pStyle, 1));
+      pg.setAttribute("aGround", new THREE.Float32BufferAttribute(pGround, 1));
+      pg.setAttribute("aTop", new THREE.Float32BufferAttribute(pTop, 1));
+      pg.setAttribute("aFoot", new THREE.Float32BufferAttribute(pFoot, 1));
+      const pMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.1 }), "cityBldsPoly", kU);
+      const pPrev = pMat.onBeforeCompile;
+      pMat.onBeforeCompile = (sh, rr) => {
+        pPrev(sh, rr);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nattribute vec2 aSeed;\nattribute float aStyle;\nattribute float aGround;\nattribute float aTop;\nattribute float aFoot;\nvarying vec2 vSeed;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          vCP = transformed;
+          vCN = normalize(objectNormal);
+          vSeed = aSeed;
+          vStyle = aStyle;
+          vBase = aGround;
+          vTop = aTop;
+          vFoot = aFoot;`);
+        patchBldFragment(sh);
+      };
+      pMat.customProgramCacheKey = () => "cityBldsPoly1";
+      add(new THREE.Mesh(pg, pMat), 0);
+    }
+
     // ---------- Landmarks ----------
     const seeThrough = (m) => {
       const p = m.onBeforeCompile;
@@ -915,7 +1468,7 @@
     const glowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityGlow", kU);
     C.glowM = glowM;
 
-    // Seven Spires at the centre of the Plaza Roundabout
+    // Seven Spires
     {
       const r = rng(906);
       const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
@@ -983,7 +1536,7 @@
       landmarks.push({ name: "Seven Spires", u: 0, v: 0 });
     }
 
-    // The Sky Well
+    // Sky Well at (-546, 873)
     const [wx, wz] = toXZ(...WELL.c);
     C.well = { x: wx, z: wz, r: WELL.r, ro: WELL.ro, c: WELL.c };
     C.lines = C.lines ?? [];
@@ -1058,7 +1611,6 @@
       }
       for (const rr of [55, 110]) ringAt(rr - 0.4, rr + 0.4, 0.08, metalM, 128);
     }
-    // Sky Well shaft, pods, lifts, café terrace, vines & waterfall plume
     {
       const top = 0, bot = -440;
       add(new THREE.Mesh(new THREE.CylinderGeometry(WELL.r, WELL.r, top - bot, 160, 1, true).translate(wx, (top + bot) / 2, wz), homeWall("cityShaftHomes", { floor: 3.6, bay: 3, y0: top, clip: true })), 0);
@@ -1189,25 +1741,22 @@
       landmarks.push({ name: "Sky Well", u: WELL.c[0], v: WELL.c[1] });
     }
 
-    // Engine Core + safety guardrail around the Engine Core Overlook Loop lip
+    // Engine Core at (-468, -599) + inner safety barrier on the Overlook Loop
     {
       const coreM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffb070 }), "cityCore", kU);
       C.coreM = coreM;
       const y0 = H(...BOWL.c);
-      put(new THREE.SphereGeometry(42, 32, 16), coreM, BOWL.c[0], BOWL.c[1], y0 + 14);
+      put(new THREE.SphereGeometry(42, 32, 16), coreM, BOWL.c[0], BOWL.c[1], y0 + 10);
       put(new THREE.RingGeometry(46, 72, 48).rotateX(-Math.PI / 2), metalM, BOWL.c[0], BOWL.c[1], y0 + 0.3);
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI * 2;
-        const pu = BOWL.c[0] + Math.cos(a) * 104, pv = BOWL.c[1] + Math.sin(a) * 104;
-        const py = H(pu, pv);
-        put(new THREE.BoxGeometry(6, 52, 6).translate(0, 26, 0), metalM, pu, pv, py - 2, a);
-        put(new THREE.BoxGeometry(6.4, 1.6, 6.4), coreM, pu, pv, py + 50, a);
-        rect(pu, pv, a, 3, 3, py - 2, py + 52);
+        const pu = BOWL.c[0] + Math.cos(a) * 95, pv = BOWL.c[1] + Math.sin(a) * 95;
+        put(new THREE.BoxGeometry(6, 46, 6).translate(0, 23, 0), metalM, pu, pv, H(pu, pv) - 1, a);
+        put(new THREE.BoxGeometry(6.4, 1.5, 6.4), coreM, pu, pv, H(pu, pv) + 45, a);
+        rect(pu, pv, a, 3, 3, H(pu, pv) - 2, H(pu, pv) + 46);
       }
       ring(BOWL.c[0], BOWL.c[1], 74, y0 - 2, y0 + 60, 24);
-      // Guardrail along the inner pit rim of the Engine Core Overlook Loop
-      const guardR = CORE_RING.r - CORE_RING.hw - 1.2, N = 72;
-      const railG = [];
+      const guardR = 171, N = 64, railG = [];
       for (let i = 0; i < N; i++) {
         const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
         const u0 = BOWL.c[0] + Math.cos(a0) * guardR, v0 = BOWL.c[1] + Math.sin(a0) * guardR;
@@ -1226,7 +1775,7 @@
       landmarks.push({ name: "Engine Core", u: BOWL.c[0], v: BOWL.c[1] });
     }
 
-    // Clock Tower on top of Garden Terraces hill, framed by the Summit Circle
+    // Clock Tower at (-891, 125)
     {
       const y0 = H(...HILL.c);
       put(new THREE.BoxGeometry(14, 95, 14).translate(0, 47.5, 0), stoneM, HILL.c[0], HILL.c[1], y0 - 1, 0.3);
@@ -1241,7 +1790,7 @@
       landmarks.push({ name: "Clock Tower", u: HILL.c[0], v: HILL.c[1] });
     }
 
-    // Hanging Garden Tower beside the North Terrace Spine
+    // Hanging Garden Tower at (-1148, 351)
     {
       const [gu, gv] = GTOWER.c, y0 = H(gu, gv) - 2;
       put(new THREE.BoxGeometry(20, 150, 20).translate(0, 75, 0), whiteM, gu, gv, y0);
@@ -1250,21 +1799,21 @@
       landmarks.push({ name: "Garden Tower", u: gu, v: gv });
     }
 
-    // Photo Museum in Museum Park, facing Museum Forecourt Drive
+    // Photo Museum at (1009, -788)
     {
-      const [mu, mv] = MUSEUM.c, a = 322 * DEG, y0 = H(mu, mv) - 1;
+      const [mu, mv] = MUSEUM.c, a = Math.atan2(-mv, -mu) + Math.PI / 2, y0 = H(mu, mv) - 1;
       put(new THREE.BoxGeometry(100, 15, 44).translate(0, 7.5, 0), whiteM, mu, mv, y0, a);
       put(new THREE.BoxGeometry(100.4, 3, 44.4).translate(0, 5.5, 0), farLayer(new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.1, metalness: 0.6 }), "cityGlassBand", kU), mu, mv, y0, a);
-      put(new THREE.BoxGeometry(30, 0.8, 16).translate(0, 6, -30), whiteM, mu, mv, y0, a);
+      put(new THREE.BoxGeometry(30, 0.8, 16).translate(0, 6, 30), whiteM, mu, mv, y0, a);
       rect(mu, mv, a, 50, 22, y0 - 1, y0 + 15);
       landmarks.push({ name: "Photo Museum", u: mu, v: mv });
     }
 
-    // Harbour: three starships on pads flanking Harbour Way
+    // Harbour: three starships on pads at v ~ -1160
     {
       const r = rng(913);
       PADS.forEach(([pu, pv], k) => {
-        const a = Math.atan2(pv, pu) + Math.PI / 2 + (r() - 0.5) * 0.35, y0 = H(pu, pv);
+        const a = Math.atan2(pv, pu) + Math.PI / 2 + (r() - 0.5) * 0.4, y0 = H(pu, pv);
         put(new THREE.CapsuleGeometry(11, 46, 6, 16).rotateZ(Math.PI / 2).translate(0, 16, 0), k === 1 ? metalM : whiteM, pu, pv, y0, a);
         for (const s of [-1, 1]) for (const t2 of [-1, 1]) put(new THREE.BoxGeometry(1.2, 8, 1.2).translate(s * 18, 4, t2 * 6), metalM, pu, pv, y0, a);
         const [, f2] = [e1(a), e2(a)];
@@ -1275,33 +1824,34 @@
       landmarks.push({ name: "Harbour", u: PADS[1][0], v: PADS[1][1] });
     }
 
-    // Market Street: roofed Old Quarter street near the Old Quarter Radial
+    // Market Street: roofed arcade over an Old Quarter street near Lower Market / Old Hill
     {
-      const dd = DIST[1];
-      const [mu, mv] = pol(58, 860);
-      const oldBlks = blocks.filter((b) => b.dd === dd && !b.park);
-      const blk = oldBlks.sort((p, q2) => Math.hypot(p.u - mu, p.v - mv) - Math.hypot(q2.u - mu, q2.v - mv))[0];
-      if (blk) {
-        const ba = blk.a, [f1, f2] = [e1(ba), e2(ba)];
-        const su = blk.u + f1[0] * (blk.hx + 3 + dd.st / 2), sv = blk.v + f1[1] * (blk.hx + 3 + dd.st / 2);
-        const roofM = farLayer(new THREE.MeshStandardMaterial({ color: 0xb8743c, roughness: 0.7 }), "cityMarketRoof", kU);
-        const L = Math.min(180, blk.hy * 2 + 24);
-        for (let k = -L / 2; k <= L / 2; k += 11.5) {
-          const cu = su + f2[0] * k, cv = sv + f2[1] * k;
-          if (onAnyRoad(cu, cv, 1.5)) continue;
-          const y0 = H(cu, cv);
-          if (k + 11.5 <= L / 2) put(new THREE.BoxGeometry(dd.st + 3.5, 0.5, 11.6).translate(0, 7.5, 5.75), roofM, cu, cv, y0, ba);
+      const roofM = farLayer(new THREE.MeshStandardMaterial({ color: 0xb8743c, roughness: 0.7 }), "cityMarketRoof", kU);
+      const marketEdges = C.roads.edges.filter(([a, b, w, cls]) => {
+        if (cls !== "local" && cls !== "alley") return false;
+        const pa = C.roads.nodes[a], pb = C.roads.nodes[b];
+        const mu = (pa[0] + pb[0]) * 0.5, mv = (pa[1] + pb[1]) * 0.5;
+        return Math.hypot(mu - 560, mv - 680) < 170 && Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 24;
+      }).slice(0, 5);
+      for (const [ia, ib, w] of marketEdges) {
+        const pa = C.roads.nodes[ia], pb = C.roads.nodes[ib];
+        const dx = pb[0] - pa[0], dy = pb[1] - pa[1], len = Math.hypot(dx, dy);
+        const ba = Math.atan2(dy, dx) - Math.PI / 2, [f1] = [e1(ba)];
+        const steps = Math.max(2, Math.round(len / 11));
+        for (let k = 0; k < steps; k++) {
+          const t = (k + 0.5) / steps, cu = pa[0] + dx * t, cv = pa[1] + dy * t, y0 = H(cu, cv);
+          put(new THREE.BoxGeometry(w + 2.5, 0.45, len / steps + 0.4).translate(0, 7.2, 0), roofM, cu, cv, y0, ba);
           for (const s of [-1, 1]) {
-            const pu = cu + f1[0] * s * (dd.st / 2 + 1.5), pv = cv + f1[1] * s * (dd.st / 2 + 1.5);
-            put(new THREE.BoxGeometry(0.35, 7.5, 0.35).translate(0, 3.75, 0), metalM, pu, pv, H(pu, pv));
+            const pu = cu + f1[0] * s * (w * 0.5 + 0.8), pv = cv + f1[1] * s * (w * 0.5 + 0.8);
+            put(new THREE.BoxGeometry(0.3, 7.2, 0.3).translate(0, 3.6, 0), metalM, pu, pv, H(pu, pv));
           }
-          put(new THREE.SphereGeometry(0.3, 6, 4), glowM, cu, cv, y0 + 6.8);
+          put(new THREE.SphereGeometry(0.3, 6, 4), glowM, cu, cv, y0 + 6.5);
         }
-        landmarks.push({ name: "Market Street", u: su, v: sv });
       }
+      landmarks.push({ name: "Market Street", u: 560, v: 680 });
     }
 
-    // ---------- The Rim Skyway (20 m wide viaduct + 4 street-level interchanges + 1.7 km tunnel) ----------
+    // ---------- The Rim Skyway (r = 1422..1438: viaduct + 4 street-level interchanges + tunnel) ----------
     const stripGeo = (rows) => {
       const pos = [], uv = [], idx = [];
       const k = rows[0].length;
@@ -1352,7 +1902,6 @@
       const road = [], under = [], sideIn = [], sideOut = [];
       for (let i = 0; i <= N; i++) {
         const a = th(i), h = hR(a), s2 = (a * RM) / 32;
-        // Flush (+0.05 m) at street-level interchanges so cars transition smoothly
         road.push([[...P3(RIM.r0, a, h + 0.05), 0, s2], [...P3(RIM.r1, a, h + 0.05), 1, s2]]);
         const ub = h > 0 ? Math.max(0.02, h - 1.4) : h - 0.3;
         under.push([[...P3(RIM.r0, a, ub), 0, s2], [...P3(RIM.r1, a, ub), 1, s2]]);
@@ -1381,7 +1930,6 @@
           add(new THREE.Mesh(stripGeo([[[x0, -1.2, z0, 0, 0], [x1, -1.2, z1, 1, 0]], [[x0, 0.05, z0, 0, 1], [x1, 0.05, z1, 1, 1]]]), concM), 0);
         }
       }
-      // Viaduct piers (skip Grand Avenue span so cars drive freely beneath the overpass)
       const piers = [], tl = [], studs = [];
       for (let a = 0; a < Math.PI * 2; a += 36 / RM) {
         const h = hR(a);
@@ -1389,15 +1937,8 @@
         if (u > 0 && Math.abs(v) < AV + 5) continue;
         if (h > 3) {
           piers.push({ u, v, a, h: h - 1.4 });
-          rect(u, v, a, 1.5, 2.8, -1, h - 1.4);
+          rect(u, v, a, 1.5, 2.6, -1, h - 1.4);
         }
-      }
-      // Flanking portal piers framing the Grand Avenue underpass
-      for (const sgn of [-1, 1]) {
-        const a = Math.atan2(sgn * (AV + 5), RM);
-        const u = Math.cos(a) * RM, v = Math.sin(a) * RM, h = hR(a) - 1.4;
-        piers.push({ u, v, a, h });
-        rect(u, v, a, 1.8, 3.0, -1, h);
       }
       for (let a = 0; a < Math.PI * 2; a += 12 / RM) {
         const h = hR(a);
@@ -1410,7 +1951,7 @@
         piers.forEach((o, k) => {
           const [x, z] = toXZ(o.u, o.v);
           q.setFromAxisAngle(Y1, rotFor(o.a));
-          pm.setMatrixAt(k, m4.compose(new THREE.Vector3(x, -1, z), q, new THREE.Vector3(3, o.h + 1, 5.6)));
+          pm.setMatrixAt(k, m4.compose(new THREE.Vector3(x, -1, z), q, new THREE.Vector3(3, o.h + 1, 5.2)));
         });
         add(pm, 0);
       }
@@ -1434,11 +1975,11 @@
         else { if (p < 0.3) continue; lo = h - 0.5; hi = 1.2; }
         for (const rr of [RIM.r0, RIM.r1]) C.lines.push([Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, lo, hi]);
       }
-      landmarks.push({ name: "Rim Tunnel", u: Math.cos(222 * DEG) * RM, v: Math.sin(222 * DEG) * RM });
-      landmarks.push({ name: "Rim Skyway", u: Math.cos(108 * DEG) * RM, v: Math.sin(108 * DEG) * RM });
+      landmarks.push({ name: "Rim Tunnel", u: Math.cos(220 * DEG) * RM, v: Math.sin(220 * DEG) * RM });
+      landmarks.push({ name: "Rim Viaduct", u: Math.cos(110 * DEG) * RM, v: Math.sin(110 * DEG) * RM });
     }
 
-    // ---------- The Canal & Flush Bridges ----------
+    // ---------- The Canal & Flush Bridges (synced to C.roads crossings) ----------
     C.bridges = [];
     {
       const WY = -2.2, W = CANAL_W;
@@ -1479,26 +2020,39 @@
           return { u: ax + (bx - ax) * t, v: ay + (by - ay) * t, tu: (bx - ax) / l, tv: (by - ay) / l };
         }
       };
-      // Bridge positions: Downtown Ring Boulevard (wide 30 m) + 3 flush cross-streets (14 m)
       const totalL = len[len.length - 1];
-      let bestD = null;
+      let best = null;
       for (let s2 = 0; s2 < totalL; s2 += 2) {
         const p = at(s2), d = Math.abs(Math.hypot(p.u, p.v) - rD(Math.atan2(p.v, p.u)));
-        if (!bestD || d < bestD.d) bestD = { s: s2, d };
+        if (!best || d < best.d) best = { s: s2, d };
       }
-      const spots = [
-        { s: bestD.s, w: 30 },
-        { s: 135, w: 14 },
-        { s: 285, w: 14 },
-        { s: totalL - 55, w: 14 },
-      ].filter((sp) => sp.s > 30 && sp.s < totalL - 25 && (sp.w >= 30 || Math.abs(sp.s - bestD.s) > 45));
+      // Place bridges at the Downtown Ring crossing + wherever road graph edges cross the canal
+      const spots = [{ s: best.s, w: 28 }];
+      for (const [ia, ib, rw] of C.roads.edges) {
+        const pa = C.roads.nodes[ia], pb = C.roads.nodes[ib];
+        for (let i = 0; i + 1 < CANAL.length; i++) {
+          const [ax, ay] = CANAL[i], [bx, by] = CANAL[i + 1];
+          const r1x = bx - ax, r1y = by - ay, r2x = pb[0] - pa[0], r2y = pb[1] - pa[1];
+          const den = r1x * r2y - r1y * r2x;
+          if (Math.abs(den) < 1e-4) continue;
+          const t = ((pa[0] - ax) * r2y - (pa[1] - ay) * r2x) / den;
+          const u = ((pa[0] - ax) * r1y - (pa[1] - ay) * r1x) / den;
+          if (t > 0.05 && t < 0.95 && u >= 0 && u <= 1) {
+            const sHit = len[i] + t * (len[i + 1] - len[i]);
+            if (sHit > 24 && sHit < totalL - 22 && spots.every((sp) => Math.abs(sp.s - sHit) > 34)) {
+              spots.push({ s: sHit, w: Math.max(10, rw + 2) });
+            }
+          }
+        }
+      }
+      for (let s2 = 75; s2 < totalL - 35; s2 += 125) if (spots.every((sp) => Math.abs(sp.s - s2) > 48)) spots.push({ s: s2, w: 12 });
 
       const deckM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3b3d42, roughness: 0.85 }), "cityBridge", kU);
       const trimM = farLayer(new THREE.MeshStandardMaterial({ color: 0x8c8578, roughness: 0.85 }), "cityBridgeTrim", kU);
       for (const sp of spots) {
         const p = at(sp.s), a = Math.atan2(p.tv, p.tu) + Math.PI / 2;
-        const span = W * 2 + 5;
-        // Flush deck top at y = +0.06 m (matching asphalt streets, zero vertical step!)
+        const span = W * 2 + 5.5;
+        // Flush deck top at y = +0.06 m (zero vertical step for cars!)
         put(new THREE.BoxGeometry(span, 0.9, sp.w).translate(0, -0.39, 0), deckM, p.u, p.v, 0, a);
         put(new THREE.BoxGeometry(span - 5, 1.3, sp.w * 0.92).translate(0, -1.45, 0), trimM, p.u, p.v, 0, a);
         for (const s3 of [-1, 1]) put(new THREE.BoxGeometry(span, 0.95, 0.28).translate(0, 0.54, s3 * (sp.w / 2 - 0.14)), metalM, p.u, p.v, 0, a);
@@ -1529,51 +2083,37 @@
       }
       if (railG.length) add(new THREE.Mesh(mergeGeometries(railG), metalM), 0);
       C.canalAt = at;
-      landmarks.push({ name: "Canal bridges", u: at(bestD.s).u, v: at(bestD.s).v });
+      landmarks.push({ name: "Canal bridges", u: at(best.s).u, v: at(best.s).v });
     }
-
-    // ---------- Street Lamps (strictly clear of all roads & intersections) ----------
+// ---------- Street Lamps (derived from block edges, strictly clear of C.roads) ----------
     {
       const lamps = [];
       const addLamp = (u, v) => {
         if (Math.hypot(u, v) > C.R - 18) return;
-        if (onAnyRoad(u, v, 0.9)) return;
+        if (onRoad(u, v, 0.9)) return;
         if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2.5) return;
         if (segDist(u, v, CANAL) < CANAL_W + 1.2) return;
         lamps.push([u, v]);
       };
-      // Block sidewalks
-      for (const b of blocks) {
-        const [f1, f2] = [e1(b.a), e2(b.a)];
-        const ex = b.hx + 2.4, ey = b.hy + 2.4;
-        for (const [ax, ay, bx2, by2] of [[-ex, -ey, ex, -ey], [ex, -ey, ex, ey], [ex, ey, -ex, ey], [-ex, ey, -ex, -ey]]) {
-          const n = Math.max(1, Math.round(Math.hypot(bx2 - ax, by2 - ay) / 36));
+      // Along every block face sidewalk edge (inset 1.2 m from the kerb)
+      for (const f of faces) {
+        const wPts = f.walk;
+        for (let i = 0; i < wPts.length; i++) {
+          const a = wPts[i], b = wPts[(i + 1) % wPts.length];
+          const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+          if (len < 16) continue;
+          const nx = -dy / len, ny = dx / len; // inward normal
+          const n = Math.max(1, Math.round(len / 38));
           for (let k = 0; k < n; k++) {
-            const x = ax + ((bx2 - ax) * k) / n, y = ay + ((by2 - ay) * k) / n;
-            addLamp(b.u + f1[0] * x + f2[0] * y, b.v + f1[1] * x + f2[1] * y);
+            const t = (k + 0.5) / n;
+            addLamp(a[0] + dx * t + nx * 1.1, a[1] + dy * t + ny * 1.1);
           }
         }
       }
-      // Grand Avenue, Plaza Roundabout, Rim Promenade
-      for (let u = PLAZA + 20; u < RIM.r0 - 20; u += 32) for (const s of [-1, 1]) addLamp(u, s * (AV - 2.2));
-      for (let a = 0; a < Math.PI * 2; a += 34 / (PLAZA + 4)) addLamp(Math.cos(a) * (PLAZA + 3.5), Math.sin(a) * (PLAZA + 3.5));
+      // Promenade against the glass, Plaza island edge, Sky Well rim, and Canal bridge lamps
       for (let a = 0; a < Math.PI * 2; a += 34 / (C.R - 55)) addLamp(...pol(a / DEG, C.R - 55));
-      // Downtown Ring (rD), Grand Scenic Ring (rO), Outer Collector (rC)
-      for (let a = 0; a < Math.PI * 2; a += 36 / 610) for (const s2 of [-15, 15]) addLamp(Math.cos(a) * (rD(a) + s2), Math.sin(a) * (rD(a) + s2));
-      for (let a = 0; a < Math.PI * 2; a += 36 / 1100) for (const s2 of [-13, 13]) addLamp(Math.cos(a) * (rO(a) + s2), Math.sin(a) * (rO(a) + s2));
-      for (let a = 0; a < Math.PI * 2; a += 42 / rC) for (const s2 of [-8.2, 8.2]) addLamp(Math.cos(a) * (rC + s2), Math.sin(a) * (rC + s2));
-      // Radial Arterials
-      for (const rad of RADIALS) {
-        const ca = Math.cos(rad.deg * DEG), sa = Math.sin(rad.deg * DEG);
-        for (let rr = rad.r0 + 25; rr < rad.r1 - 15; rr += 36) for (const s2 of [-1, 1]) {
-          addLamp(ca * rr - sa * s2 * (rad.hw + 2.2), sa * rr + ca * s2 * (rad.hw + 2.2));
-        }
-      }
-      // Sky Well rim, Sky Well Ring, Clock Tower Summit, Engine Core Overlook
+      for (let a = 0; a < Math.PI * 2; a += 30 / (PLAZA - 18)) addLamp(Math.cos(a) * (PLAZA - 18), Math.sin(a) * (PLAZA - 18));
       for (let a = 0.03; a < Math.PI * 2; a += 0.1) addLamp(WELL.c[0] + Math.cos(a) * (WELL.ro + 4), WELL.c[1] + Math.sin(a) * (WELL.ro + 4));
-      for (let a = 0; a < Math.PI * 2; a += 34 / WELL_RING.r) addLamp(WELL.c[0] + Math.cos(a) * (WELL_RING.r + WELL_RING.hw + 2.2), WELL.c[1] + Math.sin(a) * (WELL_RING.r + WELL_RING.hw + 2.2));
-      for (let a = 0; a < Math.PI * 2; a += 28 / SUMMIT_RING.r) addLamp(HILL.c[0] + Math.cos(a) * (SUMMIT_RING.r - SUMMIT_RING.hw - 2.2), HILL.c[1] + Math.sin(a) * (SUMMIT_RING.r - SUMMIT_RING.hw - 2.2));
-      for (let a = 0; a < Math.PI * 2; a += 32 / CORE_RING.r) addLamp(BOWL.c[0] + Math.cos(a) * (CORE_RING.r + CORE_RING.hw + 2.2), BOWL.c[1] + Math.sin(a) * (CORE_RING.r + CORE_RING.hw + 2.2));
       for (const q of C.extraLamps) addLamp(q[0], q[1]);
 
       const poleG = mergeGeometries([
@@ -1583,8 +2123,8 @@
       const headG = new THREE.BoxGeometry(0.35, 0.14, 0.6).translate(0, 7.36, 1.15);
       const poleM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), "cityPole", kU);
       const headM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityLampHead", kU);
-      const poles = new THREE.InstancedMesh(poleG, poleM, lamps.length);
-      const heads = new THREE.InstancedMesh(headG, headM, lamps.length);
+      const poles = new THREE.InstancedMesh(poleG, poleM, Math.max(1, lamps.length));
+      const heads = new THREE.InstancedMesh(headG, headM, Math.max(1, lamps.length));
       const m4 = new THREE.Matrix4();
       lamps.forEach(([u, v], k) => {
         const [x, z] = toXZ(u, v);
@@ -1598,235 +2138,139 @@
       C.lampPts = lamps;
     }
 
-    // ---------- 3D Streets, Pavements, Kerbs & Markings ----------
-    // Layered cleanly by road hierarchy so intersections have flush asphalt,
-    // zero stray kerbs/yellow lines across junctions, and crisp lane markings.
+    // ---------- 3D Streets, Junction Caps, Lane Markings, Sidewalks & Kerbs from C.roads ----------
     {
       const buf = { road: [], walk: [], kerb: [], white: [], yellow: [] };
-      const skipBase = (u, v) => segDist(u, v, CANAL) < CANAL_W + 0.8 || inRim(u, v) || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2 || Math.hypot(u, v) > RIM.r0 + 2;
+      const skipRoad = (u, v) => segDist(u, v, CANAL) < CANAL_W + 0.6 || inRim(u, v) || Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 2 || Math.hypot(u, v) > RIM.r0 + 2;
+      const clsY = { alley: 0.054, local: 0.06, collector: 0.066, arterial: 0.072 };
+
       const ribbon = (pts, o0, o1, y, out, opt = {}) => {
-        let along = opt.start || 0;
         for (let i = 0; i + 1 < pts.length; i++) {
           const [au, av] = pts[i], [bu, bv] = pts[i + 1];
           const len = Math.hypot(bu - au, bv - av);
-          if (len < 1e-3) continue;
+          if (len < 0.2) continue;
           const nu = -(bv - av) / len, nv = (bu - au) / len;
           const n = Math.max(1, Math.ceil(len / (opt.step || 10)));
           for (let k = 0; k < n; k++) {
             const t0 = k / n, t1 = (k + 1) / n;
             const pu0 = au + (bu - au) * t0, pv0 = av + (bv - av) * t0, pu1 = au + (bu - au) * t1, pv1 = av + (bv - av) * t1;
-            const mo = (o0 + o1) / 2;
-            const mu = (pu0 + pu1) / 2 + nu * mo, mv = (pv0 + pv1) / 2 + nv * mo;
-            if ((!opt.allowRim && skipBase(mu, mv)) || (opt.keep && !opt.keep(mu, mv))) { along += len / n; continue; }
-            const P = (pu, pv, o) => { const u = pu + nu * o, v = pv + nv * o, [x, z] = toXZ(u, v); return [x, H(u, v) + y, z]; };
-            const a = P(pu0, pv0, o0), b = P(pu0, pv0, o1), c = P(pu1, pv1, o0), d = P(pu1, pv1, o1);
+            const mo = (o0 + o1) * 0.5;
+            if (!opt.noSkip && skipRoad((pu0 + pu1) * 0.5 + nu * mo, (pv0 + pv1) * 0.5 + nv * mo)) continue;
+            const P2 = (pu, pv, o) => { const u = pu + nu * o, v = pv + nv * o, [x, z] = toXZ(u, v); return [x, H(u, v) + y, z]; };
+            const a = P2(pu0, pv0, o0), b = P2(pu0, pv0, o1), c = P2(pu1, pv1, o0), d = P2(pu1, pv1, o1);
             if (opt.wall) {
               const a2 = [a[0], a[1] + opt.wall, a[2]], c2 = [c[0], c[1] + opt.wall, c[2]];
               out.push([a, c, a2], [c, c2, a2]);
             } else out.push([a, b, c], [b, d, c]);
-            along += len / n;
           }
         }
-        return along;
       };
-      const dashes = (pts, o, w, y, out, on, gap, opt = {}) => {
-        let acc = 0;
-        for (let i = 0; i + 1 < pts.length; i++) {
-          const [au, av] = pts[i], [bu, bv] = pts[i + 1], len = Math.hypot(bu - au, bv - av);
-          for (let t = (on + gap - (acc % (on + gap))) % (on + gap); t < len; t += on + gap) {
-            const t1 = Math.min(len, t + on);
-            ribbon([[au + (bu - au) * (t / len), av + (bv - av) * (t / len)], [au + (bu - au) * (t1 / len), av + (bv - av) * (t1 / len)]], o - w / 2, o + w / 2, y, out, opt);
-          }
-          acc += len;
+      const dashes = (au, av, bu, bv, o, w, y, out, on, gap) => {
+        const len = Math.hypot(bu - au, bv - av);
+        if (len < on + 1) return;
+        for (let t = 1; t + on < len; t += on + gap) {
+          const t0 = t / len, t1 = Math.min(1, (t + on) / len);
+          ribbon([[au + (bu - au) * t0, av + (bv - av) * t0], [au + (bu - au) * t1, av + (bv - av) * t1]], o - w * 0.5, o + w * 0.5, y, out, { step: 8 });
         }
       };
 
-      // Clean intersection-break predicates
-      const offAvenue = (u, v) => !(u > PLAZA - 6 && Math.abs(v) < AV - 2);
-      const offArrival = (u, v) => !(u > ARRIVAL_U0 - 2 && u < ARRIVAL_U1 + 2 && Math.abs(v) < 23);
-      const offPlaza = (u, v) => Math.hypot(u, v) > PLAZA + 1;
-      const offRD = (u, v) => Math.abs(Math.hypot(u, v) - rD(Math.atan2(v, u))) > 13.5;
-      const offRO = (u, v) => Math.abs(Math.hypot(u, v) - rO(Math.atan2(v, u))) > 11.5;
-      const offRC = (u, v) => Math.abs(Math.hypot(u, v) - rC) > 6.5;
-      const offRadials = (u, v) => {
-        for (const rad of RADIALS) {
-          const a = rad.deg * DEG, ca = Math.cos(a), sa = Math.sin(a), al = u * ca + v * sa;
-          if (al >= rad.r0 - 2 && al <= rad.r1 + 2 && Math.abs(-u * sa + v * ca) < rad.hw + 0.5) return false;
-        }
-        return true;
-      };
-      const offMajorRings = (u, v) => offPlaza(u, v) && offRD(u, v) && offRO(u, v) && offAvenue(u, v) && offArrival(u, v);
-
-      // 1) District local block streets (lowest tier: y = 0.055)
-      for (const b of blocks) {
-        const f1 = e1(b.a), f2 = e2(b.a), half = b.dd.st / 2;
-        for (const [n, dist, along, isX] of [[f1, b.hx, b.hy, true], [[-f1[0], -f1[1]], b.hx, b.hy, true], [f2, b.hy, b.hx, false], [[-f2[0], -f2[1]], b.hy, b.hx, false]]) {
-          const d = [n[1], -n[0]];
-          const line = (t0, t1) => [[b.u + n[0] * dist + d[0] * t0, b.v + n[1] * dist + d[1] * t0], [b.u + n[0] * dist + d[0] * t1, b.v + n[1] * dist + d[1] * t1]];
-          const pw = isX ? along + 3 : along, rw = isX ? along + 3 + half : along + 3;
-          const keepLocal = (u, v) => !onAnyRoad(u, v, 0.4);
-          ribbon(line(-pw, pw), 0, 3, 0.175, buf.walk, { keep: keepLocal });
-          ribbon(line(-pw, pw), 3, 3, 0.055, buf.kerb, { wall: 0.12, keep: keepLocal });
-          ribbon(line(-rw, rw), 3, 3 + half, 0.055, buf.road);
-          ribbon(line(-(along + 3), along + 3), 3.33, 3.45, 0.068, buf.white, { keep: keepLocal });
-          if (b.dd.st >= 10) dashes(line(-rw, rw), 3 + half, 0.12, 0.069, buf.white, 3, 4, { keep: keepLocal });
-        }
+      // Precompute max road width & elevation tier at each node for junction caps & line trimming
+      const nDeg = new Int32Array(C.roads.nodes.length);
+      const nMaxW = new Float32Array(C.roads.nodes.length);
+      const nMaxY = new Float32Array(C.roads.nodes.length);
+      for (const [ia, ib, w, cls] of C.roads.edges) {
+        const y = clsY[cls] ?? 0.06;
+        nDeg[ia]++; nDeg[ib]++;
+        if (w > nMaxW[ia]) nMaxW[ia] = w;
+        if (w > nMaxW[ib]) nMaxW[ib] = w;
+        if (y > nMaxY[ia]) nMaxY[ia] = y;
+        if (y > nMaxY[ib]) nMaxY[ib] = y;
       }
 
-      // Helper for 2-lane collector / scenic loop roads (y = 0.062)
-      const addTwoLane = (pts, hw, keepMarks, step = 8, closed = false) => {
-        const pList = closed ? [...pts, pts[0]] : pts;
-        ribbon(pList, -hw, hw, 0.062, buf.road, { step });
-        for (const s2 of [-1, 1]) {
-          ribbon(pList, s2 > 0 ? hw : -(hw + 3), s2 > 0 ? hw + 3 : -hw, 0.18, buf.walk, { step, keep: keepMarks });
-          ribbon(pList, s2 * hw, s2 * hw, 0.062, buf.kerb, { wall: 0.12, step, keep: keepMarks });
-          ribbon(pList, s2 * (hw - 0.5) - 0.06, s2 * (hw - 0.5) + 0.06, 0.075, buf.white, { step, keep: keepMarks });
-        }
-        dashes(pList, 0, 0.12, 0.075, buf.white, 3, 4, { step, keep: keepMarks });
-      };
+      // 1) Road asphalt ribbons & class-aware lane markings from C.roads.edges
+      for (const [ia, ib, w, cls] of C.roads.edges) {
+        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        if (len < 0.5) continue;
+        const hw = w * 0.5, y = clsY[cls] ?? 0.06;
+        ribbon([a, b], -hw, hw, y, buf.road, { step: 10 });
 
-      // 2) Outer Collector Ring (rC = 1365) & District Seam Collectors
-      {
-        const rcPts = [];
-        for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 14 / rC) rcPts.push([Math.cos(a) * rC, Math.sin(a) * rC]);
-        const keepRC = (u, v) => offAvenue(u, v) && offRadials(u, v) && !onCanalBlvd(u, v, 0.5);
-        addTwoLane(rcPts, 6, keepRC, 12, false);
-      }
-      for (const smR of SEAMS) {
-        const pts = [pol(smR.deg, smR.r0), pol(smR.deg, smR.r1)];
-        const keepSm = (u, v) => offMajorRings(u, v) && offRC(u, v) && offRadials(u, v);
-        addTwoLane(pts, smR.hw, keepSm, 10, false);
-      }
+        // Trim lane lines back from intersection centres so stripes never cross junctions
+        const trimA = nDeg[ia] >= 3 ? Math.min(len * 0.35, nMaxW[ia] * 0.45) : 0;
+        const trimB = nDeg[ib] >= 3 ? Math.min(len * 0.35, nMaxW[ib] * 0.45) : 0;
+        if (len - trimA - trimB < 4) continue;
+        const tA = trimA / len, tB = 1 - trimB / len;
+        const p0 = [a[0] + dx * tA, a[1] + dy * tA], p1 = [a[0] + dx * tB, a[1] + dy * tB];
+        const ym = y + 0.013;
 
-      // 3) Landmark Feature Loops (Sky Well Ring, Clock Tower Summit, Engine Core Overlook, Splines)
-      {
-        const circlePts = (c, rad, step) => {
-          const out = [], n = Math.max(32, Math.round((Math.PI * 2 * rad) / step));
-          for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; out.push([c[0] + Math.cos(a) * rad, c[1] + Math.sin(a) * rad]); }
-          return out;
-        };
-        const offSplines = (u, v) => {
-          for (const sp of SPLINE_ROADS) {
-            if (Math.hypot(u - sp.cu, v - sp.cv) > sp.rad) continue;
-            if (splineClosest(u, v, sp).d < sp.hw + 0.8) return false;
-          }
-          return true;
-        };
-        // Sky Well Ring
-        addTwoLane(circlePts(WELL_RING.c, WELL_RING.r, 10), WELL_RING.hw, (u, v) => !onCanalBlvd(u, v, 1) && offSplines(u, v), 8, false);
-        // Clock Tower Summit Circle
-        addTwoLane(circlePts(SUMMIT_RING.c, SUMMIT_RING.r, 8), SUMMIT_RING.hw, offSplines, 6, false);
-        // Engine Core Overlook Loop
-        addTwoLane(circlePts(CORE_RING.c, CORE_RING.r, 10), CORE_RING.hw, offRadials, 8, false);
-        // Spline connectors (Clock Tower West/East Pass, Sky Well connectors, Museum Loop)
-        for (const sp of SPLINE_ROADS) {
-          const keepSp = (u, v) => offMajorRings(u, v) && offRadials(u, v) && offRC(u, v)
-            && Math.abs(Math.hypot(u - WELL_RING.c[0], v - WELL_RING.c[1]) - WELL_RING.r) > WELL_RING.hw + 0.5
-            && Math.abs(Math.hypot(u - SUMMIT_RING.c[0], v - SUMMIT_RING.c[1]) - SUMMIT_RING.r) > SUMMIT_RING.hw + 0.5;
-          addTwoLane(sp.pts, sp.hw, keepSp, 6, false);
+        if (cls === "arterial") {
+          ribbon([p0, p1], -0.45, -0.33, ym, buf.yellow, { step: 10 });
+          ribbon([p0, p1], 0.33, 0.45, ym, buf.yellow, { step: 10 });
+          dashes(p0[0], p0[1], p1[0], p1[1], -hw * 0.5, 0.12, ym, buf.white, 3.5, 4.5);
+          dashes(p0[0], p0[1], p1[0], p1[1], hw * 0.5, 0.12, ym, buf.white, 3.5, 4.5);
+          ribbon([p0, p1], -(hw - 0.55), -(hw - 0.43), ym, buf.white, { step: 10 });
+          ribbon([p0, p1], hw - 0.55, hw - 0.43, ym, buf.white, { step: 10 });
+        } else if (cls === "collector") {
+          dashes(p0[0], p0[1], p1[0], p1[1], 0, 0.12, ym, buf.white, 3.5, 4.5);
+          ribbon([p0, p1], -(hw - 0.48), -(hw - 0.36), ym, buf.white, { step: 10 });
+          ribbon([p0, p1], hw - 0.48, hw - 0.36, ym, buf.white, { step: 10 });
+        } else if (cls === "local") {
+          dashes(p0[0], p0[1], p1[0], p1[1], 0, 0.1, ym, buf.white, 2.5, 4.5);
         }
       }
 
-      // 4) Twin Canal Boulevards flanking the Canal (y = 0.065)
-      {
-        const ca = Math.cos(CANAL_ANG), sa = Math.sin(CANAL_ANG);
-        const keepC = (u, v) => offPlaza(u, v) && offRD(u, v) && Math.abs(Math.hypot(u - WELL_RING.c[0], v - WELL_RING.c[1]) - WELL_RING.r) > WELL_RING.hw + 0.5;
-        for (const sgn of [-1, 1]) {
-          const pts = [
-            [ca * (PLAZA - 4) - sa * sgn * 16.5, sa * (PLAZA - 4) + ca * sgn * 16.5],
-            [ca * 794 - sa * sgn * 16.5, sa * 794 + ca * sgn * 16.5],
-          ];
-          ribbon(pts, -4.5, 4.5, 0.065, buf.road, { step: 10 });
-          ribbon(pts, sgn > 0 ? 4.5 : -7.5, sgn > 0 ? 7.5 : -4.5, 0.185, buf.walk, { step: 10, keep: keepC });
-          ribbon(pts, sgn * 4.5, sgn * 4.5, 0.065, buf.kerb, { wall: 0.12, step: 10, keep: keepC });
-          dashes(pts, 0, 0.12, 0.078, buf.white, 3, 4, { step: 10, keep: keepC });
-        }
-      }
-
-      // 5) Radial Arterials: 4-lane highways (y = 0.068) connecting Plaza -> rD -> rO -> Rim J1-J4
-      for (const rad of RADIALS) {
-        const pts = [pol(rad.deg, rad.r0), pol(rad.deg, rad.r1)];
-        const hw = rad.hw;
-        const keepRad = (u, v) => offPlaza(u, v) && offRD(u, v) && offRO(u, v) && Math.hypot(u, v) < RIM.r0 - 2
-          && Math.abs(Math.hypot(u - CORE_RING.c[0], v - CORE_RING.c[1]) - CORE_RING.r) > CORE_RING.hw + 0.5;
-        ribbon(pts, -hw, hw, 0.068, buf.road, { step: 10, allowRim: false });
-        for (const s2 of [-1, 1]) {
-          ribbon(pts, s2 > 0 ? hw : -(hw + 3.2), s2 > 0 ? hw + 3.2 : -hw, 0.188, buf.walk, { step: 10, keep: (u, v) => keepRad(u, v) && offRC(u, v) });
-          ribbon(pts, s2 * hw, s2 * hw, 0.068, buf.kerb, { wall: 0.12, step: 10, keep: (u, v) => keepRad(u, v) && offRC(u, v) });
-          ribbon(pts, s2 * 0.5 - 0.06, s2 * 0.5 + 0.06, 0.082, buf.yellow, { step: 10, keep: keepRad });
-          dashes(pts, s2 * (hw * 0.5), 0.12, 0.082, buf.white, 3.5, 4.5, { step: 10, keep: keepRad });
-          ribbon(pts, s2 * (hw - 0.55) - 0.06, s2 * (hw - 0.55) + 0.06, 0.082, buf.white, { step: 10, keep: keepRad });
-        }
-      }
-
-      // 6) Downtown Ring Boulevard (rD): 4 lanes + 2 m median (y = 0.071)
-      {
-        const bvPts = [];
-        for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 10 / 610) bvPts.push([Math.cos(a) * rD(a), Math.sin(a) * rD(a)]);
-        const keepRD = (u, v) => offAvenue(u, v) && offRadials(u, v) && !onCanalBlvd(u, v, 0.5);
-        ribbon(bvPts, -13, 13, 0.071, buf.road, { step: 10 });
-        for (const s2 of [-1, 1]) {
-          ribbon(bvPts, s2 > 0 ? 13 : -16.5, s2 > 0 ? 16.5 : -13, 0.19, buf.walk, { step: 10, keep: keepRD });
-          ribbon(bvPts, s2 * 13, s2 * 13, 0.071, buf.kerb, { wall: 0.12, step: 10, keep: keepRD });
-          ribbon(bvPts, s2 * 0.65 - 0.06, s2 * 0.65 + 0.06, 0.085, buf.yellow, { step: 10, keep: keepRD });
-          dashes(bvPts, s2 * 6.5, 0.12, 0.085, buf.white, 3.5, 4.5, { step: 10, keep: keepRD });
-          ribbon(bvPts, s2 * 12.3 - 0.06, s2 * 12.3 + 0.06, 0.085, buf.white, { step: 10, keep: keepRD });
-        }
-      }
-
-      // 7) Grand Scenic Ring (rO): 22 m 4-lane parkway (y = 0.073)
-      {
+      // 2) Seamless circular junction caps at every intersection & bend node
+      for (let i = 0; i < C.roads.nodes.length; i++) {
+        if (nDeg[i] < 2) continue;
+        const [u, v] = C.roads.nodes[i];
+        if (skipRoad(u, v)) continue;
+        const rad = nMaxW[i] * 0.5 + 0.25, y = nMaxY[i];
+        const segs = rad > 9 ? 14 : 10;
+        const [cx, cz] = toXZ(u, v);
+        const cy = H(u, v) + y;
         const ringPts = [];
-        for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 12 / 1100) ringPts.push([Math.cos(a) * rO(a), Math.sin(a) * rO(a)]);
-        const keepRO = (u, v) => offAvenue(u, v) && offRadials(u, v);
-        ribbon(ringPts, -11, 11, 0.073, buf.road, { step: 10 });
-        for (const s2 of [-1, 1]) {
-          ribbon(ringPts, s2 > 0 ? 11 : -14.5, s2 > 0 ? 14.5 : -11, 0.192, buf.walk, { step: 10, keep: keepRO });
-          ribbon(ringPts, s2 * 11, s2 * 11, 0.073, buf.kerb, { wall: 0.12, step: 10, keep: keepRO });
-          ribbon(ringPts, s2 * 0.55 - 0.06, s2 * 0.55 + 0.06, 0.087, buf.yellow, { step: 10, keep: keepRO });
-          dashes(ringPts, s2 * 5.5, 0.12, 0.087, buf.white, 3.5, 4.5, { step: 10, keep: keepRO });
-          ribbon(ringPts, s2 * 10.4 - 0.06, s2 * 10.4 + 0.06, 0.087, buf.white, { step: 10, keep: keepRO });
+        for (let k = 0; k < segs; k++) {
+          const a = (k / segs) * Math.PI * 2;
+          const pu = u + Math.cos(a) * rad, pv = v + Math.sin(a) * rad;
+          const [px, pz] = toXZ(pu, pv);
+          ringPts.push([px, H(pu, pv) + y, pz]);
+        }
+        for (let k = 0; k < segs; k++) buf.road.push([[cx, cy, cz], ringPts[k], ringPts[(k + 1) % segs]]);
+      }
+
+      // 3) Raised wrap-around sidewalks & kerbs directly from extracted block faces
+      for (const f of faces) {
+        const wPts = f.walk;
+        // Concrete kerb face around every block perimeter
+        for (let i = 0; i < wPts.length; i++) {
+          const a = wPts[i], b = wPts[(i + 1) % wPts.length];
+          ribbon([a, b], 0, 0, 0.055, buf.kerb, { wall: 0.125, step: 10, noSkip: true });
+        }
+        // Raised pavement ring (or full paved triangle/plaza if very small)
+        if (f.inner && !f.park) {
+          for (let i = 0; i < wPts.length; i++) {
+            const a = wPts[i], b = wPts[(i + 1) % wPts.length];
+            const ia = f.inner[i], ib = f.inner[(i + 1) % wPts.length];
+            if (!ia || !ib) continue;
+            const P3 = (pt) => { const [x, z] = toXZ(pt[0], pt[1]); return [x, H(pt[0], pt[1]) + 0.18, z]; };
+            const pa = P3(a), pb = P3(b), pc = P3(ia), pd = P3(ib);
+            buf.walk.push([pa, pb, pc], [pb, pd, pc]);
+          }
+        } else if (!f.park) {
+          // Small pocket plaza triangle: full paved surface
+          const v2s = wPts.map(([u, v]) => new THREE.Vector2(u, v));
+          const tris = THREE.ShapeUtils.triangulateShape(v2s, []);
+          const P3 = (pt) => { const [x, z] = toXZ(pt[0], pt[1]); return [x, H(pt[0], pt[1]) + 0.18, z]; };
+          for (const [i0, i1, i2] of tris) buf.walk.push([P3(wPts[i0]), P3(wPts[i1]), P3(wPts[i2])]);
         }
       }
 
-      // 8) Central Plaza Roundabout (r = 160..188, 28 m wide, 4 lanes, y = 0.076)
-      {
-        const plPts = [];
-        for (let a = 0; a <= Math.PI * 2 + 1e-6; a += 8 / PLAZA_MID) plPts.push([Math.cos(a) * PLAZA_MID, Math.sin(a) * PLAZA_MID]);
-        const keepPlOut = (u, v) => offAvenue(u, v) && offRadials(u, v) && !onCanalBlvd(u, v, 0.5);
-        ribbon(plPts, -14, 14, 0.076, buf.road, { step: 8 });
-        // Inner monument kerb (continuous) & outer kerb (broken at boulevards)
-        ribbon(plPts, -17, -14, 0.195, buf.walk, { step: 8 });
-        ribbon(plPts, -14, -14, 0.076, buf.kerb, { wall: 0.12, step: 8 });
-        ribbon(plPts, 14, 17.5, 0.195, buf.walk, { step: 8, keep: keepPlOut });
-        ribbon(plPts, 14, 14, 0.076, buf.kerb, { wall: 0.12, step: 8, keep: keepPlOut });
-        for (const off of [-7, 0, 7]) dashes(plPts, off, 0.13, 0.09, buf.white, 4, 5, { step: 8 });
-        ribbon(plPts, -13.3, -13.16, 0.09, buf.white, { step: 8 });
-        ribbon(plPts, 13.16, 13.3, 0.09, buf.white, { step: 8, keep: keepPlOut });
-      }
-
-      // 9) Grand Avenue (0 deg, Plaza -> Gate) & Arrival Forecourt (y = 0.078)
-      {
-        const avPts = [[PLAZA - 4, 0], [RIM.r0 - 1, 0]];
-        const keepAvSide = (u, v) => offRD(u, v) && offRO(u, v) && offRC(u, v) && offPlaza(u, v);
-        // Full asphalt across both carriageways and open Arrival Forecourt
-        ribbon([[ARRIVAL_U0, 0], [ARRIVAL_U1, 0]], -20.5, 20.5, 0.079, buf.road, { step: 10 });
-        for (const s2 of [-1, 1]) {
-          const o0 = s2 * 2.5, o1 = s2 * (AV - 4);
-          ribbon(avPts, Math.min(o0, o1), Math.max(o0, o1), 0.078, buf.road, { step: 10 });
-          ribbon(avPts, Math.min(s2 * (AV - 4), s2 * AV), Math.max(s2 * (AV - 4), s2 * AV), 0.198, buf.walk, { step: 10, keep: keepAvSide });
-          ribbon(avPts, s2 * (AV - 4), s2 * (AV - 4), 0.078, buf.kerb, { wall: 0.12, step: 10, keep: keepAvSide });
-          dashes(avPts, s2 * 8.2, 0.14, 0.092, buf.white, 4, 5, { step: 10, keep: (u, v) => keepAvSide(u, v) && offArrival(u, v) });
-          dashes(avPts, s2 * 13.8, 0.14, 0.092, buf.white, 4, 5, { step: 10, keep: (u, v) => keepAvSide(u, v) && offArrival(u, v) });
-          ribbon(avPts, s2 * 3.0 - 0.07, s2 * 3.0 + 0.07, 0.092, buf.white, { step: 10, keep: (u, v) => keepAvSide(u, v) && offArrival(u, v) });
-        }
-      }
+      // Arrival Forecourt apron at the foot of the Gate ramp
+      ribbon([[1125, 0], [1195, 0]], -18, 18, 0.074, buf.road, { step: 10 });
 
       const geoOf = (tris, uvMode) => {
         const pos = new Float32Array(tris.length * 9), uv = new Float32Array(tris.length * 6);
-        tris.forEach((t, i) => {
-          pos.set(t[0], i * 9); pos.set(t[1], i * 9 + 3); pos.set(t[2], i * 9 + 6);
-        });
+        tris.forEach((t, i) => { pos.set(t[0], i * 9); pos.set(t[1], i * 9 + 3); pos.set(t[2], i * 9 + 6); });
         for (let i = 0; i < tris.length * 3; i++) {
           const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
           uv[i * 2] = uvMode === "wall" ? (x + z) / 2 : x / 3.5;
@@ -1858,64 +2302,64 @@
       C.streetTris = buf.road.length + buf.walk.length + buf.kerb.length + buf.white.length + buf.yellow.length;
     }
 
-    // ---------- Trees (strictly clear of all roads & junctions) ----------
+    // ---------- Trees (Parks, Boulevards, Squares & Woods, strictly clear of C.roads) ----------
     {
       const pts = [];
       const r = rng(905);
-      const addTree = (u, v, allowMedian = false) => {
+      const addTree = (u, v) => {
         if (Math.hypot(u, v) > C.R - 18) return;
-        if (!allowMedian && onAnyRoad(u, v, 2.2)) return;
+        if (onRoad(u, v, 2.2)) return;
         if (Math.hypot(u - WELL.c[0], v - WELL.c[1]) < WELL.ro + 6) return;
-        if (segDist(u, v, CANAL) < CANAL_W + 2.5) return;
+        if (segDist(u, v, CANAL) < CANAL_W + 2.2) return;
         pts.push([u, v]);
       };
-      // Grand Avenue planted median (stops cleanly before intersections & Arrival Forecourt)
-      for (let u = PLAZA + 22; u < ARRIVAL_U0 - 22; u += 15) {
-        if (Math.abs(u - rD(0)) < 26 || Math.abs(u - rO(0)) < 24) continue;
-        addTree(u, 0, true);
-      }
-      // Seven Spires Central Island park
-      for (let a = 0; a < Math.PI * 2; a += 0.1) addTree(Math.cos(a) * (PLAZA_IN - 10), Math.sin(a) * (PLAZA_IN - 10));
-      for (let a = 0; a < Math.PI * 2; a += 0.18) addTree(Math.cos(a) * 110, Math.sin(a) * 110);
-      // Sky Well park ring
+      // Seven Spires Central Island park, Sky Well park ring, Clock Tower hilltop, Gate Square island
+      for (let a = 0; a < Math.PI * 2; a += 0.1) addTree(Math.cos(a) * (PLAZA - 28), Math.sin(a) * (PLAZA - 28));
+      for (let a = 0; a < Math.PI * 2; a += 0.18) addTree(Math.cos(a) * 112, Math.sin(a) * 112);
       for (let a = 0; a < Math.PI * 2; a += 0.055) addTree(WELL.c[0] + Math.cos(a) * (WELL.ro + 11), WELL.c[1] + Math.sin(a) * (WELL.ro + 11));
-      // Clock Tower hilltop green (inside Summit Circle)
       for (let a = 0; a < Math.PI * 2; a += 0.22) addTree(HILL.c[0] + Math.cos(a) * 52, HILL.c[1] + Math.sin(a) * 52);
-      // Canal quays (between water and Canal Boulevards)
+      for (let a = 0; a < Math.PI * 2; a += 0.45) addTree(915 + Math.cos(a) * 18, Math.sin(a) * 18);
+      for (let a = 0; a < Math.PI * 2; a += 0.5) addTree(485 + Math.cos(a) * 16, 875 + Math.sin(a) * 16);
+      // Canal quays
       for (let i = 0; i + 1 < CANAL.length; i++) {
         const [ax, ay] = CANAL[i], [bx, by] = CANAL[i + 1], L = Math.hypot(bx - ax, by - ay);
         const nx = -(by - ay) / L, ny = (bx - ax) / L;
-        for (let t = 18; t < L - 18; t += 18) {
+        for (let t = 14; t < L - 14; t += 17) {
           const mu = ax + ((bx - ax) * t) / L, mv = ay + ((by - ay) * t) / L;
-          if (Math.abs(Math.hypot(mu, mv) - rD(Math.atan2(mv, mu))) < 24) continue;
-          if (C.bridges.some((b) => Math.hypot(mu - b.u, mv - b.v) < b.hy + 5)) continue;
-          for (const s of [-1, 1]) addTree(mu + nx * s * 9.8, mv + ny * s * 9.8, true);
+          if (C.bridges.some((b) => Math.hypot(mu - b.u, mv - b.v) < b.hy + 4)) continue;
+          for (const s of [-1, 1]) addTree(mu + nx * s * 9.5, mv + ny * s * 9.5);
         }
       }
-      // Outer greenway & promenade between Outer Collector (rC) and Rim Skyway
-      for (let a = 0; a < Math.PI * 2; a += 26 / (C.R - 34)) if (Math.abs(Math.sin(a)) > 0.04 || Math.cos(a) < 0) addTree(...pol(a / DEG, C.R - 34));
-      for (let a = 0; a < Math.PI * 2; a += 30 / (rC + 28)) addTree(...pol(a / DEG, rC + 28));
-      // Park blocks
-      for (const b of blocks) if (b.park) {
-        const [f1, f2] = [e1(b.a), e2(b.a)];
-        for (let k = 0; k < Math.round((b.hx * b.hy) / 130); k++) {
-          const x = (r() - 0.5) * 2 * (b.hx - 2), y = (r() - 0.5) * 2 * (b.hy - 2);
-          addTree(b.u + f1[0] * x + f2[0] * y, b.v + f1[1] * x + f2[1] * y);
+      // Rim promenade & outer greenway belt
+      for (let a = 0; a < Math.PI * 2; a += 25 / (C.R - 35)) if (Math.abs(Math.sin(a)) > 0.04 || Math.cos(a) < 0) addTree(...pol(a / DEG, C.R - 35));
+      for (let a = 0; a < Math.PI * 2; a += 28 / 1396) addTree(...pol(a / DEG, 1396));
+      // Boulevard street trees along arterials (tucked cleanly into sidewalks)
+      for (const [ia, ib, w, cls] of C.roads.edges) {
+        if (cls !== "arterial") continue;
+        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        if (len < 22) continue;
+        const nx = -dy / len, ny = dx / len;
+        const n = Math.max(1, Math.floor(len / 28));
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n;
+          for (const s of [-1, 1]) addTree(a[0] + dx * t + nx * s * (w * 0.5 + 3.0), a[1] + dy * t + ny * s * (w * 0.5 + 3.0));
+        }
+      }
+      // Park faces & pocket squares
+      for (const f of faces) if (f.park) {
+        const ob = f.obb, [f1, f2] = [e1(ob.ang), e2(ob.ang)];
+        const count = Math.max(2, Math.min(45, Math.round(f.area / 180)));
+        for (let k = 0; k < count; k++) {
+          const lx = (r() - 0.5) * ob.w, ly = (r() - 0.5) * ob.h;
+          const pu = ob.cu + f1[0] * lx + f2[0] * ly, pv = ob.cv + f1[1] * lx + f2[1] * ly;
+          if (pointInPoly([pu, pv], f.walk)) addTree(pu, pv);
         }
       }
       // Museum Park woods
       for (let k = 0; k < 4200; k++) {
-        const [u, v] = pol(r() * 360, Math.sqrt(r()) * (rC - 16));
-        if (district(u, v) === "park" && Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) > 75 && r() < 0.55) addTree(u, v);
-      }
-      // Tasteful green banks on leftover open ground between blocks & hillsides
-      const wood = { down: 0.22, works: 0.14, harb: 0.18 };
-      for (let u = -rC + 20; u < rC - 20; u += 14) for (let v = -rC + 20; v < rC - 20; v += 14) {
-        const pu = u + (r() - 0.5) * 11, pv = v + (r() - 0.5) * 11;
-        const dn = district(pu, pv);
-        if (dn === "park" || dn === "plaza" || Math.hypot(pu, pv) > rC - 16 || r() > (wood[dn] ?? 0.45)) continue;
-        if (reserved(pu, pv) || onBlocks(pu, pv, 3.0)) continue;
-        addTree(pu, pv);
+        const [u, v] = pol(r() * 360, Math.sqrt(r()) * 1355);
+        if (district(u, v) === "park" && Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) > 75 && r() < 0.52) addTree(u, v);
       }
 
       const colored = (g, hex) => { g = g.toNonIndexed(); const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
@@ -1926,9 +2370,8 @@
       ]);
       const tm = farLayer(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), "cityTree", kU);
       C.treePts = pts;
-      const trees = new THREE.InstancedMesh(treeG, tm, pts.length);
-      const m4 = new THREE.Matrix4();
-      const tc = new THREE.Color();
+      const trees = new THREE.InstancedMesh(treeG, tm, Math.max(1, pts.length));
+      const m4 = new THREE.Matrix4(), tc = new THREE.Color();
       pts.forEach(([u, v], k) => {
         const [x, z] = toXZ(u, v);
         const s2 = 0.8 + r() * 0.8;
@@ -1940,7 +2383,7 @@
       add(trees, 0);
     }
 
-    // ---------- Rooftops, Pedestrians & Traffic ----------
+    // ---------- Rooftops, Graph-Driven Traffic & Pedestrians ----------
     {
       const r = rng(951);
       const huts = [], tanks = [], masts = [];
@@ -1956,6 +2399,11 @@
         }
         if (l.dd.id === "old" && r() < 0.3) tanks.push({ p: at((r() - 0.5) * o.sx * 0.5, (r() - 0.5) * o.sz * 0.5), y: o.y1 });
         if (l.dd.id === "down" && l.h > 150 && r() < 0.45) masts.push({ p: at(0, 0), y: o.y1, h: 20 + r() * 50 });
+      }
+      for (const pl of polyLots) {
+        if (pl.h < 10) continue;
+        huts.push({ p: [pl.u, pl.v], a: pl.a, w: 2.5 + r() * 3, d: 2.5 + r() * 3, h: 1.5 + r() * 2.2, y: pl.t });
+        if (pl.dd.id === "down" && pl.h > 150 && r() < 0.4) masts.push({ p: [pl.u, pl.v], y: pl.t, h: 20 + r() * 45 });
       }
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
       const hutM = farLayer(new THREE.MeshStandardMaterial({ color: 0x7a7c80, roughness: 0.8 }), "cityHut", kU);
@@ -2050,15 +2498,16 @@
       return m;
     };
     const okPath = (A, B) => {
-      const ya = H(...A), yb = H(...B), ym = H((A[0] + B[0]) / 2, (A[1] + B[1]) / 2), len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-      if (len < 4) return false;
-      if (Math.hypot((A[0] + B[0]) / 2 - WELL.c[0], (A[1] + B[1]) / 2 - WELL.c[1]) < WELL.ro + 4) return false;
-      return Math.abs(ym - (ya + yb) / 2) < 0.7 && Math.abs(yb - ya) / len < 0.2;
+      const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      if (len < 12) return false;
+      const ya = H(...A), yb = H(...B), ym = H((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5);
+      if (Math.hypot((A[0] + B[0]) * 0.5 - WELL.c[0], (A[1] + B[1]) * 0.5 - WELL.c[1]) < WELL.ro + 3) return false;
+      if (segDist((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5, CANAL) < CANAL_W + 2) return false;
+      return Math.abs(ym - (ya + yb) * 0.5) < 0.85 && Math.abs(yb - ya) / len < 0.25;
     };
     const place = (list, mesh, colors) => {
-      const mv = new Float32Array(list.length * 4);
-      const col = new THREE.Color();
-      const m4 = new THREE.Matrix4();
+      const mv = new Float32Array(Math.max(1, list.length) * 4);
+      const col = new THREE.Color(), m4 = new THREE.Matrix4();
       list.forEach((o, k) => {
         const [x, z] = toXZ(o.u, o.v);
         const [ex, ez] = toXZ(o.u + o.du, o.v + o.dv);
@@ -2075,32 +2524,62 @@
     {
       const r = rng(961);
       const walkers = [], cars = [];
-      const busy = { down: 3, gate: 2, old: 3, canal: 2, terr: 1.5, works: 0.5, harb: 0.6 };
-      for (const b of blocks) {
-        const [f1, f2] = [e1(b.a), e2(b.a)];
-        const W2 = (x, y) => [b.u + f1[0] * x + f2[0] * y, b.v + f1[1] * x + f2[1] * y];
-        for (const [off, isCar] of [[1.5, false], [3 + b.dd.st / 4, true]]) {
-          const ex = b.hx + off, ey = b.hy + off;
-          const corners = [[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]];
-          for (let k = 0; k < 4; k++) {
-            const A = W2(...corners[k]), B = W2(...corners[(k + 1) % 4]);
-            if (!okPath(A, B)) continue;
-            const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-            const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
-            if (isCar) {
-              if (r() < 0.42) cars.push({ u: A[0], v: A[1], du, dv, len, sp: 7 + r() * 7, ph: r() * 500, c: r() });
-            } else {
-              const n = Math.floor(r() * busy[b.dd.id] * (b.park ? 0.5 : 1) * 1.4);
-              for (let i = 0; i < n; i++) {
-                const sgn = r() < 0.5 ? 1 : -1, side = (r() - 0.5) * 1.5;
-                const [su, sv] = sgn > 0 ? A : B;
-                walkers.push({ u: su - dv * side, v: sv + du * side, du: du * sgn, dv: dv * sgn, yo: 0.18, len, sp: 1.1 + r() * 0.5, ph: r() * 300, c: r() });
-              }
-            }
+      const busy = { down: 2.6, gate: 1.8, old: 2.8, canal: 2.0, terr: 1.5, works: 0.5, harb: 0.5, park: 1.0 };
+
+      // Cars directly along C.roads edges (by road class!)
+      for (const [ia, ib, w, cls] of C.roads.edges) {
+        if (cls === "alley") continue;
+        const A = C.roads.nodes[ia], B = C.roads.nodes[ib];
+        const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        if (len < 22 || !okPath(A, B)) continue;
+        const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
+        const nx = -dv, ny = du;
+        const laneOff = cls === "arterial" ? w * 0.25 : w * 0.24;
+        const density = cls === "arterial" ? 0.85 : cls === "collector" ? 0.55 : 0.28;
+        const speedBase = cls === "arterial" ? 13 : cls === "collector" ? 10 : 7;
+        for (const sgn of [-1, 1]) {
+          if (r() > density) continue;
+          const [su, sv] = sgn > 0 ? A : B;
+          const cnt = cls === "arterial" && len > 80 ? 2 : 1;
+          for (let i = 0; i < cnt; i++) {
+            cars.push({
+              u: su + nx * sgn * laneOff, v: sv + ny * sgn * laneOff,
+              du: du * sgn, dv: dv * sgn, yo: 0.07, len,
+              sp: speedBase + r() * 6, ph: r() * 500, c: r(),
+            });
           }
         }
       }
-      // Promenade walkers, Scenic Ring sidewalks, Sky Well café ring & glass floor, Grand Avenue
+
+      // Walkers directly along every block face sidewalk edge + alleys
+      for (const f of faces) {
+        const wPts = f.walk, bFactor = busy[f.dd.id] ?? 1.2;
+        for (let i = 0; i < wPts.length; i++) {
+          const A = wPts[i], B = wPts[(i + 1) % wPts.length];
+          const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+          if (len < 12 || !okPath(A, B)) continue;
+          const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
+          const nx = -dv, ny = du; // inward onto sidewalk
+          const n = Math.min(4, Math.floor(r() * bFactor * (len / 28)));
+          for (let k = 0; k < n; k++) {
+            const sgn = r() < 0.5 ? 1 : -1, [su, sv] = sgn > 0 ? A : B, off = 0.8 + r() * 1.3;
+            walkers.push({ u: su + nx * off, v: sv + ny * off, du: du * sgn, dv: dv * sgn, yo: 0.18, len, sp: 1.0 + r() * 0.55, ph: r() * 300, c: r() });
+          }
+        }
+      }
+      // Walkers in Old Quarter alleys
+      for (const [ia, ib, , cls] of C.roads.edges) {
+        if (cls !== "alley") continue;
+        const A = C.roads.nodes[ia], B = C.roads.nodes[ib];
+        const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        if (len < 14 || !okPath(A, B)) continue;
+        const du = (B[0] - A[0]) / len, dv = (B[1] - A[1]) / len;
+        for (let k = 0; k < 2; k++) {
+          const sgn = r() < 0.5 ? 1 : -1, [su, sv] = sgn > 0 ? A : B;
+          walkers.push({ u: su, v: sv, du: du * sgn, dv: dv * sgn, yo: 0.06, len, sp: 1.0 + r() * 0.5, ph: r() * 200, c: r() });
+        }
+      }
+      // Promenade & Sky Well walkers
       const chords = (cu, cv, rad, segLen, per, y) => {
         const n = Math.round((2 * Math.PI * rad) / segLen);
         for (let k = 0; k < n; k++) {
@@ -2115,62 +2594,15 @@
         }
       };
       for (const rr of [C.R - 45, C.R - 28, C.R - 14]) chords(0, 0, rr, 42, 1, 0);
-      {
-        const n = 420;
-        for (let k = 0; k < n; k++) for (const s2 of [-12.5, 12.5]) {
-          const a0 = (k / n) * Math.PI * 2, a1 = ((k + 1) / n) * Math.PI * 2;
-          const A = [Math.cos(a0) * (rO(a0) + s2), Math.sin(a0) * (rO(a0) + s2)], B = [Math.cos(a1) * (rO(a1) + s2), Math.sin(a1) * (rO(a1) + s2)];
-          if (!okPath(A, B) || r() < 0.3) continue;
-          const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-          walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, yo: 0.19, len, sp: 1 + r() * 0.5, ph: r() * 300, c: r() });
-        }
+      for (let k = 0; k < 240; k++) {
+        const a0 = (k / 240) * Math.PI * 2, rad = WELL.ro + 3 + r() * 15, a1 = a0 + 24 / rad;
+        const A = [WELL.c[0] + Math.cos(a0) * rad, WELL.c[1] + Math.sin(a0) * rad], B = [WELL.c[0] + Math.cos(a1) * rad, WELL.c[1] + Math.sin(a1) * rad];
+        const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, y: 0, len, sp: 0.9 + r() * 0.6, ph: r() * 300, c: r() });
       }
-      {
-        const n = 260;
-        for (let k = 0; k < n; k++) {
-          const a0 = (k / n) * Math.PI * 2, rad = WELL.ro + 3 + r() * 15, a1 = a0 + 24 / rad;
-          const A = [WELL.c[0] + Math.cos(a0) * rad, WELL.c[1] + Math.sin(a0) * rad], B = [WELL.c[0] + Math.cos(a1) * rad, WELL.c[1] + Math.sin(a1) * rad];
-          const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
-          walkers.push({ u: A[0], v: A[1], du: (B[0] - A[0]) / len, dv: (B[1] - A[1]) / len, y: 0, len, sp: 0.9 + r() * 0.6, ph: r() * 300, c: r() });
-        }
-        for (let k = 0; k < 90; k++) {
-          const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (WELL.r - 5), b2 = r() * Math.PI * 2;
-          walkers.push({ u: WELL.c[0] + Math.cos(a) * rad, v: WELL.c[1] + Math.sin(a) * rad, du: Math.cos(b2), dv: Math.sin(b2), y: 0, len: 0.01, sp: 0, ph: 0, c: r() });
-        }
-      }
-      for (const sgn of [-1, 1]) for (let i = 0; i < 140; i++) {
-        const dir = r() < 0.5 ? 1 : -1, L0 = PLAZA + 10, L1 = ARRIVAL_U0 - 15;
-        walkers.push({ u: dir > 0 ? L0 : L1, v: sgn * (AV - 2 + (r() - 0.5) * 2.0), du: dir, dv: 0, y: 0.2, len: L1 - L0, sp: 1.1 + r() * 0.5, ph: r() * 2000, c: r() });
-      }
-      // Cars on Grand Avenue (4 lanes, stops before Arrival Forecourt)
-      for (const [lane, dir] of [[-15.5, 1], [-8.5, 1], [8.5, -1], [15.5, -1]]) for (let i = 0; i < 20; i++) {
-        const L0 = PLAZA + 8, L1 = ARRIVAL_U0 - 20;
-        cars.push({ u: dir > 0 ? L0 : L1, v: lane, du: dir, dv: 0, y: 0.08, len: L1 - L0, sp: 12 + r() * 6, ph: r() * 4000, c: r() });
-      }
-      // Cars on the Radial Arterials (segmented cleanly so they follow slopes smoothly!)
-      for (const rad of RADIALS) {
-        const a = rad.deg * DEG, ca = Math.cos(a), sa = Math.sin(a);
-        const segStep = 140;
-        for (let rr = rad.r0 + 16; rr + 70 < rad.r1 - 16; rr += segStep) {
-          const rNext = Math.min(rad.r1 - 16, rr + segStep);
-          for (const [off, dir] of [[-rad.hw * 0.55, 1], [rad.hw * 0.55, -1]]) {
-            const pA = [ca * rr - sa * off, sa * rr + ca * off];
-            const pB = [ca * rNext - sa * off, sa * rNext + ca * off];
-            if (!okPath(pA, pB)) continue;
-            const [su, sv] = dir > 0 ? pA : pB;
-            const len = rNext - rr;
-            if (r() < 0.7) cars.push({ u: su, v: sv, du: ca * dir, dv: sa * dir, yo: 0.07, len, sp: 12 + r() * 7, ph: r() * 400, c: r() });
-          }
-        }
-      }
-      // Cars along the twin Canal Boulevards
-      {
-        const ca = Math.cos(CANAL_ANG), sa = Math.sin(CANAL_ANG);
-        for (const [off, dir] of [[-16.5, 1], [16.5, -1]]) {
-          const L0 = PLAZA + 12, L1 = 780;
-          const [su, sv] = dir > 0 ? [ca * L0 - sa * off, sa * L0 + ca * off] : [ca * L1 - sa * off, sa * L1 + ca * off];
-          for (let i = 0; i < 10; i++) cars.push({ u: su, v: sv, du: ca * dir, dv: sa * dir, y: 0.07, len: L1 - L0, sp: 10 + r() * 5, ph: r() * 1200, c: r() });
-        }
+      for (let k = 0; k < 80; k++) {
+        const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * (WELL.r - 5), b2 = r() * Math.PI * 2;
+        walkers.push({ u: WELL.c[0] + Math.cos(a) * rad, v: WELL.c[1] + Math.sin(a) * rad, du: Math.cos(b2), dv: Math.sin(b2), y: 0, len: 0.01, sp: 0, ph: 0, c: r() });
       }
 
       const colored = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
@@ -2192,7 +2624,7 @@
         bodyPart(new THREE.SphereGeometry(0.108, 10, 8).scale(0.95, 1.08, 1).translate(0, 1.64, 0), 3, 0),
         bodyPart(new THREE.SphereGeometry(0.114, 10, 6, 0, Math.PI * 2, 0, 1.75).translate(0, 1.66, -0.01), 4, 0),
       ]);
-      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople4", true), walkers.length);
+      const pm = new THREE.InstancedMesh(personG, mover(farLayer(new THREE.MeshLambertMaterial({ vertexColors: true }), "cityPeople", kU), "cityPeople4", true), Math.max(1, walkers.length));
       place(walkers, pm, [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x34495e, 0x8e44ad, 0xd35400, 0x7f8c8d, 0x16a085, 0xe8d6b5]);
 
       const carG = (() => {
@@ -2219,20 +2651,19 @@
         return mergeGeometries(parts2);
       })();
       const carM = mover(farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), "cityCars", kU), "cityCars4", false);
-      const cm = new THREE.InstancedMesh(carG, carM, cars.length);
+      const cm = new THREE.InstancedMesh(carG, carM, Math.max(1, cars.length));
       const carCols = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x23415f, 0xb5b5b5, 0x3b5d3a, 0xc9a227, 0x5a5f66, 0xe8e8e8, 0x6b2e1f];
       place(cars, cm, carCols);
       C.walkers = walkers.length;
       C.cars = cars.length;
 
-      // Continuous ring traffic on all concentric loops & landmark rings
-      const ringCars = (key, radiusAt, heightAt, lanes, count, speedRange = [14, 8], center = [0, 0]) => {
+      // Rim Skyway continuous traffic
+      const ringCars = (key, radiusAt, heightAt, lanes, count, speedRange = [16, 9]) => {
         const HN = 4096, hd = new Float32Array(HN * 4);
         for (let i = 0; i < HN; i++) { const a = (i / HN) * Math.PI * 2; hd[i * 4] = heightAt(a); hd[i * 4 + 1] = radiusAt(a); }
         const hTex = new THREE.DataTexture(hd, HN, 1, THREE.RGBAFormat, THREE.FloatType);
         hTex.wrapS = THREE.RepeatWrapping;
         hTex.needsUpdate = true;
-        const cVec = new THREE.Vector2(center[0], center[1]);
         const ringM = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.5, vertexColors: true }), key, kU);
         const rp = ringM.onBeforeCompile;
         const ringVS = (sh) => {
@@ -2241,15 +2672,14 @@
           sh.uniforms.uYou = cityU.uYou;
           sh.uniforms.uD = cityU.uD;
           sh.uniforms.uP = cityU.uP;
-          sh.uniforms.uC = { value: cVec };
-          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP, uC;\nuniform vec4 uYou;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 aRim;\nuniform float uTime;\nuniform sampler2D uHR;\nuniform vec2 uD, uP;\nuniform vec4 uYou;\nvarying vec3 vML;").replace("#include <begin_vertex>", `#include <begin_vertex>
             vML = position;
             float th = aRim.x + aRim.y * uTime;
             vec4 tb = texture2D(uHR, vec2(fract(th / 6.2831853), 0.5));
             vec4 tn = texture2D(uHR, vec2(fract(th / 6.2831853) + sign(aRim.y) * 3.0 / ${HN}.0, 0.5));
             float rad = tb.g + aRim.z;
             float slope = (tn.r - tb.r) / max(0.5, 3.0 * 6.2831853 * rad / ${HN}.0);
-            vec2 pu = uC + vec2(cos(th), sin(th)) * rad;
+            vec2 pu = vec2(cos(th), sin(th)) * rad;
             vec2 tu = vec2(-sin(th), cos(th)) * sign(aRim.y);
             vec2 pxz = uD * pu.x + uP * pu.y, txz = uD * tu.x + uP * tu.y, nxz = vec2(txz.y, -txz.x);
             { vec2 rel = uYou.xy - pxz; float al = dot(rel, txz), la = dot(rel, nxz);
@@ -2265,7 +2695,7 @@
             float tail = step(vML.z, -2.2) * step(0.72, vML.y) * step(vML.y, 0.9);
             totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * head * (0.4 + uNight * 2.5) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + uNight * 1.6);`);
         };
-        ringM.customProgramCacheKey = () => key + "5";
+        ringM.customProgramCacheKey = () => key + "4";
         const rg = carG.clone();
         const ra = new Float32Array(count * 3);
         for (let k = 0; k < count; k++) {
@@ -2280,17 +2710,12 @@
         rm.customDepthMaterial = moverDepth(key, ringVS);
         add(rm, 0);
       };
-      const RMID = (RIM.r0 + RIM.r1) / 2;
-      ringCars("cityRimCars", () => RMID, (a) => hR(a) + 0.05, [[-7.0, 1], [-2.5, 1], [2.5, -1], [7.0, -1]], 170, [18, 10]);
-      ringCars("cityRingCars", rO, (a) => H(Math.cos(a) * rO(a), Math.sin(a) * rO(a)) + 0.07, [[-7.8, 1], [-2.8, 1], [2.8, -1], [7.8, -1]], 150, [15, 8]);
-      ringCars("cityDownCars", rD, (a) => H(Math.cos(a) * rD(a), Math.sin(a) * rD(a)) + 0.07, [[-9.2, 1], [-3.4, 1], [3.4, -1], [9.2, -1]], 85, [11, 6]);
-      ringCars("cityCollCars", () => rC, (a) => H(Math.cos(a) * rC, Math.sin(a) * rC) + 0.06, [[-3.0, 1], [3.0, -1]], 65, [11, 5]);
-      ringCars("cityPlazaCars", () => PLAZA_MID, () => 0.08, [[-9.5, 1], [-2.8, 1], [4.0, 1]], 34, [9, 4]);
-      ringCars("cityWellCars", () => WELL_RING.r, () => 0.06, [[-3.8, 1], [3.8, -1]], 24, [9, 4], WELL_RING.c);
-      ringCars("cityCoreCars", () => CORE_RING.r, (a) => H(CORE_RING.c[0] + Math.cos(a) * CORE_RING.r, CORE_RING.c[1] + Math.sin(a) * CORE_RING.r) + 0.06, [[-3.8, 1], [3.8, -1]], 18, [10, 4], CORE_RING.c);
+      const RMID = (RIM.r0 + RIM.r1) * 0.5;
+      ringCars("cityRimCars", () => RMID, (a) => hR(a) + 0.05, [[-5.8, 1], [-2.2, 1], [2.2, -1], [5.8, -1]], 160, [17, 10]);
+      ringCars("cityPlazaCars", () => PLAZA - 4, () => 0.075, [[-6.5, 1], [0, 1], [6.5, 1]], 32, [9, 4]);
     }
 
-    // ---------- Painted Ground Plan Canvas & Night Light Pools ----------
+    // ---------- Top-Down Plan Canvas (C.plan.cv: roads by class, blocks, landmarks) ----------
     const plan = (() => {
       const N = Q.density >= 1 ? 4096 : 2048, K = N / (2 * C.R);
       const cv = document.createElement("canvas");
@@ -2300,16 +2725,24 @@
       g.fillRect(0, 0, N, N);
       g.setTransform(D.x * K, D.y * K, P.x * K, P.y * K, N / 2, N / 2);
       const disc = (u, v, rad, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(u, v, rad, 0, Math.PI * 2); g.fill(); };
+      const fillPoly = (pts, fill) => {
+        if (!pts || pts.length < 3) return;
+        g.fillStyle = fill;
+        g.beginPath();
+        pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+        g.closePath();
+        g.fill();
+      };
 
-      // Promenade & rim road base
+      // Promenade & Rim road base
       disc(0, 0, C.R, "#a29e95");
       disc(0, 0, RIM.r1, "#2c2e32");
-      disc(0, 0, RIM.r0, "#51643b");
+      disc(0, 0, RIM.r0, "#4c6238");
 
-      // District ground fill (grass, gravel, paving)
+      // District ground fill
       {
-        const rr = rng(931), STEP = 7;
-        const base = { down: [86, 84, 78], plaza: [86, 84, 78], works: [76, 72, 64], harb: [78, 80, 76], park: [58, 76, 42] };
+        const rr = rng(931), STEP = 8;
+        const base = { down: [82, 80, 75], plaza: [82, 80, 75], works: [74, 70, 62], harb: [76, 78, 74], park: [56, 76, 40] };
         for (let u = -RIM.r0; u < RIM.r0; u += STEP) for (let v = -RIM.r0; v < RIM.r0; v += STEP) {
           if (Math.hypot(u, v) > RIM.r0 - 1) continue;
           const c = base[district(u, v)] || [62, 78, 46];
@@ -2319,117 +2752,70 @@
         }
       }
 
-      // District local streets & blocks
-      g.fillStyle = "#2c2e32";
-      for (const b of blocks) {
-        const e = b.hx + 3 + b.dd.st / 2, f = b.hy + 3 + b.dd.st / 2;
-        g.save(); g.translate(b.u, b.v); g.rotate(b.a); g.fillRect(-e, -f, e * 2, f * 2); g.restore();
+      // Extracted Block Faces (sidewalk + inner district tint / park)
+      const tint = { gate: "#5b564d", old: "#6a5040", canal: "#545859", terr: "#5f5c52", works: "#45403b", harb: "#4b5157", down: "#46494d", park: "#2a3d20" };
+      for (const f of faces) {
+        fillPoly(f.walk, f.park ? "#2a3d20" : "#8a867d");
+        if (!f.park && f.inner) fillPoly(f.inner, tint[f.dd.id] || "#505050");
       }
-      const tint = { gate: "#5b564d", old: "#6a5040", canal: "#545859", terr: "#5f5c52", works: "#45403b", harb: "#4b5157", down: "#46494d" };
-      for (const b of blocks) {
-        g.save(); g.translate(b.u, b.v); g.rotate(b.a);
-        g.fillStyle = "#8a867d"; g.fillRect(-b.hx - 3, -b.hy - 3, b.hx * 2 + 6, b.hy * 2 + 6);
-        g.fillStyle = b.park ? "#2a3d20" : tint[b.dd.id]; g.fillRect(-b.hx, -b.hy, b.hx * 2, b.hy * 2);
-        g.restore();
-      }
+
+      // Soft shadows under rectangular & irregular building footprints
       g.shadowColor = "rgba(0,0,0,0.55)";
       g.shadowBlur = 5 * (N / 2048);
-      for (const l of lots) {
-        g.save(); g.translate(l.u, l.v); g.rotate(l.a);
-        g.fillStyle = tint[l.dd.id]; g.fillRect(-l.hx, -l.hy, l.hx * 2, l.hy * 2);
-        g.restore();
-      }
+      for (const l of lots) fillPoly(l.c, tint[l.dd.id]);
+      for (const pl of polyLots) fillPoly(pl.poly, tint[pl.dd.id]);
       g.shadowBlur = 0; g.shadowColor = "rgba(0,0,0,0)";
 
-      // Museum Park lawns
-      for (let k = 0; k < 2200; k++) {
-        const r2 = Math.sqrt((k * 0.6180339) % 1) * (rC - 16), a = k * 2.39996;
-        const u = Math.cos(a) * r2, v = Math.sin(a) * r2;
-        if (district(u, v) === "park" && !reserved(u, v)) disc(u, v, 24, "#2a3d20");
-      }
-
-      // Landmark sites background (before roads so roads paint crisply on top)
-      disc(...WELL.c, WELL_RING.r + WELL_RING.hw + 8, "#8f8a80");
-      disc(...HILL.c, SUMMIT_RING.r + SUMMIT_RING.hw + 4, "#2a3d20");
-      disc(...BOWL.c, CORE_RING.r + CORE_RING.hw + 4, "#2a2826");
+      // Landmark parks & pads
+      disc(...WELL.c, WELL.ro + 42, "#8f8a80");
+      disc(...HILL.c, 74, "#2a3d20");
+      disc(...BOWL.c, 168, "#2a2826");
       g.strokeStyle = "#c06a2a"; g.lineWidth = 3; g.beginPath(); g.arc(...BOWL.c, 80, 0, Math.PI * 2); g.stroke();
-      disc(...MUSEUM.c, 86, "#33502a");
+      disc(...MUSEUM.c, 88, "#33502a");
       for (const p of PADS) {
         disc(...p, 55, "#4a4c50");
         g.strokeStyle = "#d6b84a"; g.lineWidth = 2; g.beginPath(); g.arc(...p, 46, 0, Math.PI * 2); g.stroke();
       }
-
-      // Helper for painting roads cleanly on the plan canvas
-      const strokeRoad = (drawPath, roadW, walkW, opts = {}) => {
-        g.lineCap = "round"; g.lineJoin = "round";
-        if (walkW) { g.strokeStyle = "#8a867d"; g.lineWidth = walkW; drawPath(); g.stroke(); }
-        g.strokeStyle = "#2c2e32"; g.lineWidth = roadW; drawPath(); g.stroke();
-        if (opts.yellow) {
-          g.strokeStyle = "#d9b24a"; g.lineWidth = 0.7; drawPath(); g.stroke();
-        } else if (opts.dash) {
-          g.setLineDash([4, 4]); g.strokeStyle = "rgba(220,215,200,0.7)"; g.lineWidth = 0.6; drawPath(); g.stroke(); g.setLineDash([]);
-        }
-      };
-
-      // Outer Collector Ring (rC) & District Seam Collectors
-      strokeRoad(() => { g.beginPath(); g.arc(0, 0, rC, 0, Math.PI * 2); }, 12, 18, { dash: true });
-      for (const smR of SEAMS) {
-        const a = pol(smR.deg, smR.r0), b = pol(smR.deg, smR.r1);
-        strokeRoad(() => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); }, smR.hw * 2, smR.hw * 2 + 6, { dash: true });
-      }
-      // Landmark Feature Loops & Spline Roads
-      strokeRoad(() => { g.beginPath(); g.arc(...WELL_RING.c, WELL_RING.r, 0, Math.PI * 2); }, WELL_RING.hw * 2, WELL_RING.hw * 2 + 6, { dash: true });
-      strokeRoad(() => { g.beginPath(); g.arc(...SUMMIT_RING.c, SUMMIT_RING.r, 0, Math.PI * 2); }, SUMMIT_RING.hw * 2, SUMMIT_RING.hw * 2 + 6, { dash: true });
-      strokeRoad(() => { g.beginPath(); g.arc(...CORE_RING.c, CORE_RING.r, 0, Math.PI * 2); }, CORE_RING.hw * 2, CORE_RING.hw * 2 + 6, { dash: true });
-      for (const sp of SPLINE_ROADS) {
-        strokeRoad(() => { g.beginPath(); sp.pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); }, sp.hw * 2, sp.hw * 2 + 6, { dash: true });
-      }
-
-      // Canal, Quays & Twin Canal Boulevards
-      {
-        const ca = Math.cos(CANAL_ANG), sa = Math.sin(CANAL_ANG);
-        for (const sgn of [-1, 1]) {
-          const p0 = [ca * (PLAZA - 4) - sa * sgn * 16.5, sa * (PLAZA - 4) + ca * sgn * 16.5];
-          const p1 = [ca * 794 - sa * sgn * 16.5, sa * 794 + ca * sgn * 16.5];
-          strokeRoad(() => { g.beginPath(); g.moveTo(...p0); g.lineTo(...p1); }, 9, 15, { dash: true });
-        }
-        const cPath = () => { g.beginPath(); CANAL.forEach(([u, v], i) => (i ? g.lineTo(u, v) : g.moveTo(u, v))); };
-        g.lineJoin = g.lineCap = "round";
-        cPath(); g.strokeStyle = "#6b6760"; g.lineWidth = 24; g.stroke();
-        cPath(); g.strokeStyle = "#1d4a5e"; g.lineWidth = CANAL_W * 2; g.stroke();
-      }
-
-      // Radial Arterials
-      for (const rad of RADIALS) {
-        const a = pol(rad.deg, rad.r0), b = pol(rad.deg, rad.r1);
-        strokeRoad(() => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); }, rad.hw * 2, rad.hw * 2 + 6.4, { yellow: true });
-      }
-
-      // Downtown Ring Boulevard (rD) & Grand Scenic Ring (rO)
-      const rDPath = () => { g.beginPath(); for (let a = 0; a <= Math.PI * 2 + 0.01; a += 0.01) { const rr = rD(a); a ? g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : g.moveTo(rr, 0); } };
-      strokeRoad(rDPath, 26, 33, { yellow: true });
-      const rOPath = () => { g.beginPath(); for (let a = 0; a <= Math.PI * 2 + 0.005; a += 0.005) { const rr = rO(a); a ? g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : g.moveTo(rr, 0); } };
-      strokeRoad(rOPath, 22, 29, { yellow: true });
-
-      // Grand Avenue & Arrival Forecourt
-      g.fillStyle = "#8a867d"; g.fillRect(PLAZA - 4, -AV, RIM.r0 - (PLAZA - 4), AV * 2);
-      g.fillStyle = "#2c2e32"; g.fillRect(PLAZA - 4, -(AV - 4), RIM.r0 - (PLAZA - 4), (AV - 4) * 2);
-      g.fillStyle = "#2c2e32"; g.fillRect(ARRIVAL_U0, -21, ARRIVAL_U1 - ARRIVAL_U0, 42);
-      g.fillStyle = "#2b4220"; g.fillRect(PLAZA + 8, -2.5, ARRIVAL_U0 - (PLAZA + 16), 5);
-      // Break median cleanly at rD and rO
-      g.fillStyle = "#2c2e32";
-      g.fillRect(rD(0) - 16, -4, 32, 8);
-      g.fillRect(rO(0) - 14, -4, 28, 8);
-
-      // Central Plaza Roundabout & Seven Spires Monument Island
-      disc(0, 0, PLAZA + 3, "#8a867d");
-      disc(0, 0, PLAZA, "#2c2e32");
-      g.setLineDash([5, 5]); g.strokeStyle = "rgba(220,215,200,0.7)"; g.lineWidth = 0.8;
-      for (const rr of [PLAZA_MID - 7, PLAZA_MID, PLAZA_MID + 7]) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
-      g.setLineDash([]);
-      disc(0, 0, PLAZA_IN, "#7d7a72");
+      disc(0, 0, PLAZA - 14, "#7d7a72");
       g.strokeStyle = "#6c6962"; g.lineWidth = 1;
-      for (let rr = 14; rr < PLAZA_IN; rr += 14) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
+      for (let rr = 14; rr < PLAZA - 16; rr += 14) { g.beginPath(); g.arc(0, 0, rr, 0, Math.PI * 2); g.stroke(); }
+
+      // Paint the entire C.roads graph by class (alley -> local -> collector -> arterial)
+      g.lineCap = "round"; g.lineJoin = "round";
+      for (const cls of ["alley", "local", "collector", "arterial"]) {
+        const list = C.roads.edges.filter((e) => e[3] === cls);
+        if (!list.length) continue;
+        // Asphalt bed
+        g.strokeStyle = cls === "alley" ? "#3b3b3d" : "#2c2e32";
+        for (const [ia, ib, w] of list) {
+          const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+          g.lineWidth = w + 0.6;
+          g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+        }
+        // Road markings by hierarchy
+        if (cls === "arterial") {
+          g.strokeStyle = "#d9b24a"; g.lineWidth = 0.8;
+          for (const [ia, ib] of list) {
+            const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+            g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+          }
+        } else if (cls === "collector") {
+          g.setLineDash([4, 4]); g.strokeStyle = "rgba(220,215,200,0.75)"; g.lineWidth = 0.65;
+          for (const [ia, ib] of list) {
+            const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+            g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+          }
+          g.setLineDash([]);
+        }
+      }
+      // Arrival Forecourt apron
+      g.fillStyle = "#2c2e32";
+      g.fillRect(1125, -18, 70, 36);
+
+      // Canal quays & water
+      const cPath = () => { g.beginPath(); CANAL.forEach(([u, v], i) => (i ? g.lineTo(u, v) : g.moveTo(u, v))); };
+      cPath(); g.strokeStyle = "#6b6760"; g.lineWidth = 22; g.stroke();
+      cPath(); g.strokeStyle = "#1d4a5e"; g.lineWidth = CANAL_W * 2; g.stroke();
 
       const tex = new THREE.CanvasTexture(cv);
       tex.flipY = false;
@@ -2457,7 +2843,7 @@
     C.plan = plan;
     C.landmarks = landmarks;
     C.districts = [DOWN, ...DIST];
-    C.districtCentres = { down: pol(60, 410), gate: pol(-8, 960), old: pol(58, 960), canal: pol(136, 1140), terr: pol(176, 1180), works: pol(236, 1120), harb: pol(286, 1220), park: pol(320, 1180) };
+    C.districtCentres = { down: pol(60, 420), gate: pol(-10, 1020), old: pol(61, 1000), canal: pol(140, 1140), terr: pol(180, 1220), works: pol(240, 1120), harb: pol(286, 1280), park: pol(318, 1220) };
 
     // ---------- Ground Sheet ----------
     {
@@ -2594,13 +2980,8 @@
       add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
       const lightsTex = canvasTex(1024, 16, (g, w, h) => {
         const r = rng(903);
-        g.fillStyle = "#000";
-        g.fillRect(0, 0, w, h);
-        for (let x = 0; x < w; x += 8) if (r() < 0.55) {
-          const v = 170 + r() * 85;
-          g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`;
-          g.fillRect(x, 5, 5, 6);
-        }
+        g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 8) if (r() < 0.55) { const v = 170 + r() * 85; g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`; g.fillRect(x, 5, 5, 6); }
       });
       lightsTex.repeat.set(12, 1);
       const ringM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.3, metalness: 0.85 }), "cityRing", kU), "cityRingSkin");
@@ -2637,39 +3018,24 @@
       }
     }
 
-    // ---------- Geodesic Glass Dome & Pad Beacon ----------
+    // ---------- Geodesic Dome & Pad Beacon ----------
     {
       const m = new THREE.ShaderMaterial({
         uniforms: { uFarK: kU, uNight: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uDoor: { value: C.D } },
-        transparent: false,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        blending: THREE.CustomBlending,
-        blendSrc: THREE.SrcAlphaFactor,
-        blendDst: THREE.OneMinusSrcAlphaFactor,
+        transparent: false, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
         vertexShader: `
           uniform float uFarK;
-          varying vec3 vP;
-          varying vec3 vN;
-          varying vec3 vW;
+          varying vec3 vP; varying vec3 vN; varying vec3 vW;
           void main() {
-            vP = position;
-            vec3 w = (modelMatrix * vec4(position, 1.0)).xyz;
-            vW = w;
+            vP = position; vec3 w = (modelMatrix * vec4(position, 1.0)).xyz; vW = w;
             vN = normalize(mat3(modelMatrix) * normal);
             gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + (w - cameraPosition) / uFarK, 1.0);
           }`,
         fragmentShader: `
-          uniform float uNight;
-          uniform vec3 uSun;
-          uniform vec2 uDoor;
-          varying vec3 vP;
-          varying vec3 vN;
-          varying vec3 vW;
-          float lines(float v, float n) {
-            float f = abs(fract(v * n) - 0.5);
-            return 1.0 - smoothstep(0.0, fwidth(v * n) * 1.2, 0.5 - f);
-          }
+          uniform float uNight; uniform vec3 uSun; uniform vec2 uDoor;
+          varying vec3 vP; varying vec3 vN; varying vec3 vW;
+          float lines(float v, float n) { float f = abs(fract(v * n) - 0.5); return 1.0 - smoothstep(0.0, fwidth(v * n) * 1.2, 0.5 - f); }
           void main() {
             if (dot(vP.xz, uDoor) > 0.0 && abs(dot(vP.xz, vec2(-uDoor.y, uDoor.x))) < 18.0 && vP.y < 38.0) discard;
             vec3 d = normalize(vP);
@@ -2686,22 +3052,18 @@
             #include <colorspace_fragment>
           }`,
       });
-      const dome = add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 160, 64, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
+      add(new THREE.Mesh(new THREE.SphereGeometry(C.R - 3, 160, 64, 0, Math.PI * 2, 0, Math.PI / 2), m), 1);
       C.domeM = m;
-      {
-        const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
-        const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
-        bm.blending = THREE.AdditiveBlending;
-        const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(6, 1.6, 1600, 24, 1, true).translate(0, 900, 0), bm), 1);
-        const [bx2, bz2] = toXZ(C.R + 118, 0);
-        beam.position.set(bx2, 0, bz2);
-        C.beamM = bm;
-      }
-      dome.position.y = 0;
+      const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
+      const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
+      bm.blending = THREE.AdditiveBlending;
+      const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(6, 1.6, 1600, 24, 1, true).translate(0, 900, 0), bm), 1);
+      const [bx2, bz2] = toXZ(C.R + 118, 0);
+      beam.position.set(bx2, 0, bz2);
+      C.beamM = bm;
     }
     R.add(root);
 
-    // Sun shadows
     for (const p of parts) {
       const m = p.material;
       if (!m || m.isShaderMaterial || m.isMeshBasicMaterial) continue;
@@ -2800,7 +3162,7 @@
     const UV = (x, z) => [(x - C.x) * D.x + (z - C.z) * D.y, (x - C.x) * Pv.x + (z - C.z) * Pv.y];
     const XZ = (u, v) => [C.x + D.x * u + Pv.x * v, C.z + D.y * u + Pv.y * v];
     const Y = C.y + 28;
-    const half = 17, padU = C.R + 118, BW = 5.5, rampU0 = C.R - 320, rampU1 = C.R - 30;
+    const half = 17, padU = C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
     const [x, z] = XZ(padU, 0);
     const rot = Math.atan2(-D.y, D.x);
     const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
@@ -2823,22 +3185,16 @@
       const [ax, az] = XZ(a[0], a[1]), [bx, bz] = XZ(b[0], b[1]);
       const A = new THREE.Vector3(ax, a[2], az), B = new THREE.Vector3(bx, b[2], bz), d = B.clone().sub(A);
       const o = new THREE.Mesh(rodG, m);
-      o.frustumCulled = false;
-      o.userData.keep = true;
-      o.position.copy(A);
+      o.frustumCulled = false; o.userData.keep = true; o.position.copy(A);
       o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-      o.scale.set(r, d.length(), r);
-      o.castShadow = true;
-      R.add(o);
+      o.scale.set(r, d.length(), r); o.castShadow = true; R.add(o);
       return o;
     };
-
     const deckTex = (() => {
       const N = 1024, cv = document.createElement("canvas");
       cv.width = cv.height = N;
       const g = cv.getContext("2d");
-      g.fillStyle = "#3b3f45";
-      g.fillRect(0, 0, N, N);
+      g.fillStyle = "#3b3f45"; g.fillRect(0, 0, N, N);
       const r = rng(4411);
       for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { const v = 52 + r() * 12; g.fillStyle = `rgb(${v},${v + 2},${v + 6})`; g.fillRect(i * 128 + 2, j * 128 + 2, 124, 124); }
       g.strokeStyle = "#e0b43a"; g.lineWidth = 18; g.strokeRect(30, 30, N - 60, N - 60);
@@ -2851,8 +3207,7 @@
       g.fillText("1", N / 2, N / 2);
       g.font = "bold 44px system-ui, sans-serif"; g.fillText("SKY CITY · GATE PAD", N / 2, N - 90);
       const t = new THREE.CanvasTexture(cv);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 8;
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
       return t;
     })();
     const deckM = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.75, metalness: 0.2 });
@@ -2860,8 +3215,7 @@
     {
       const [cx, cz] = XZ(padU, 0);
       const top = add(new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2).rotateX(-Math.PI / 2), deckM));
-      top.position.set(cx, Y, cz);
-      top.receiveShadow = true;
+      top.position.set(cx, Y, cz); top.receiveShadow = true;
     }
     for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.3, -half], [padU - half, padU + half, half, half + 0.3], [padU + half, padU + half + 0.3, -half - 0.3, half + 0.3]]) box(u0, u1, v0, v1, Y - 0.9, Y - 0.6, glowM);
     for (const [du, dv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
@@ -2882,17 +3236,14 @@
     const ringGlowM = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     {
       const rg2 = add(new THREE.Mesh(new THREE.RingGeometry(8.6, 10.2, 64).rotateX(-Math.PI / 2), ringGlowM));
-      const [cx2, cz2] = XZ(padU, 0);
-      rg2.position.set(cx2, Y + 0.04, cz2);
+      const [cx2, cz2] = XZ(padU, 0); rg2.position.set(cx2, Y + 0.04, cz2);
     }
     const poolM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff0d8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     for (const [du, dv] of [[-half + 3, -half + 3], [-half + 3, half - 3], [half - 3, -half + 3], [half - 7, half - 7]]) {
       const [fx, fz] = XZ(padU + du, dv);
       box(padU + du - 0.08, padU + du + 0.08, dv - 0.08, dv + 0.08, Y, Y + 7, metalM);
-      const head = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.4), glowM));
-      head.position.set(fx, Y + 7.05, fz);
-      const pool = add(new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), poolM));
-      pool.position.set(fx, Y + 0.05, fz);
+      const head = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.4), glowM)); head.position.set(fx, Y + 7.05, fz);
+      const pool = add(new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), poolM)); pool.position.set(fx, Y + 0.05, fz);
     }
     {
       const cu = padU + half - 4.5, cv = half - 4.5;
@@ -2906,13 +3257,8 @@
       const sock = add(new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.18, 2.6, 12, 1, true).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.MeshStandardMaterial({ map: sockTex, roughness: 0.9, side: THREE.DoubleSide })));
       const [wx2, wz2] = XZ(su, sv);
       sock.position.set(wx2, Y + 5.7, wz2);
-      sock.onBeforeRender = () => {
-        const t = performance.now() / 1000;
-        sock.rotation.set(0, rot + 2.2 + Math.sin(t * 0.7) * 0.25, -0.25 + Math.sin(t * 2.3) * 0.08);
-      };
+      sock.onBeforeRender = () => { const t = performance.now() / 1000; sock.rotation.set(0, rot + 2.2 + Math.sin(t * 0.7) * 0.25, -0.25 + Math.sin(t * 2.3) * 0.08); };
     }
-
-    // Widened 11 m Gate bridge & 290 m ramp down to the Arrival Forecourt
     box(rampU1, padU - half, -BW, BW, Y - 1.4, Y - 0.02, darkM);
     {
       const len = rampU1 - rampU0, drop = Y - C.y;
@@ -2920,23 +3266,15 @@
       const [cx, cz] = XZ((rampU0 + rampU1) / 2, 0);
       o.position.set(cx, C.y + drop / 2 - 0.36, cz);
       o.rotation.set(0, rot, Math.atan2(drop, len));
-      // Painted lanes on the ramp surface too
-      const mapR = C.roadTex.clone();
-      mapR.needsUpdate = true;
-      mapR.repeat.set(1, Math.hypot(len, drop) / 32);
+      const mapR = C.roadTex.clone(); mapR.needsUpdate = true; mapR.repeat.set(1, Math.hypot(len, drop) / 32);
       const rTop = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, Math.hypot(len, drop)).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map: mapR, roughness: 0.85 })));
-      rTop.position.set(cx, C.y + drop / 2 + 0.06, cz);
-      rTop.rotation.set(0, rot, Math.atan2(drop, len));
-      rTop.receiveShadow = true;
+      rTop.position.set(cx, C.y + drop / 2 + 0.06, cz); rTop.rotation.set(0, rot, Math.atan2(drop, len)); rTop.receiveShadow = true;
     }
     {
       const lenB = padU - half - rampU1, map = C.roadTex.clone();
-      map.needsUpdate = true;
-      map.repeat.set(1, lenB / 32);
+      map.needsUpdate = true; map.repeat.set(1, lenB / 32);
       const deck = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, lenB).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.85 })));
-      const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0);
-      deck.receiveShadow = true;
-      deck.position.set(cx, Y + 0.01, cz);
+      const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0); deck.receiveShadow = true; deck.position.set(cx, Y + 0.01, cz);
     }
     for (const sgn of [-1, 1]) {
       box(rampU1, padU - half, sgn * (BW - 0.5) - 0.25, sgn * (BW - 0.5) + 0.25, Y - 2.6, Y - 1.4, metalM);
@@ -2948,21 +3286,15 @@
         box(u - 0.06, u + 0.06, sgn * BW - 0.06, sgn * BW + 0.06, Y, Y + 4.2, metalM);
         const [lx, lz] = XZ(u, sgn * (BW - 0.6));
         const lamp = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.9), glowM));
-        lamp.position.set(lx, Y + 4.15, lz);
-        lamp.rotation.y = rot;
+        lamp.position.set(lx, Y + 4.15, lz); lamp.rotation.y = rot;
       }
     }
-
-    // The Gate portal framing the dome's opening
     const PY = { u: C.R - 7, v: 21, top: C.y + 58, foot: C.y - 14 };
     for (const sgn of [-1, 1]) {
       const g = new THREE.CylinderGeometry(2.2, 3.6, PY.top - PY.foot, 4, 1).rotateY(Math.PI / 4);
       const p = add(new THREE.Mesh(g, stoneM));
-      const [px, pz] = XZ(PY.u, sgn * PY.v);
-      p.position.set(px, (PY.top + PY.foot) / 2, pz);
-      p.castShadow = true;
-      const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM));
-      cap.position.set(px, PY.top + 2, pz);
+      const [px, pz] = XZ(PY.u, sgn * PY.v); p.position.set(px, (PY.top + PY.foot) / 2, pz); p.castShadow = true;
+      const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM)); cap.position.set(px, PY.top + 2, pz);
       for (const du of [-1.1, 1.1]) box(PY.u + du - 0.12, PY.u + du + 0.12, sgn * (PY.v - 2.6) - 0.15, sgn * (PY.v - 2.6) + 0.15, C.y + 2, PY.top - 3, glowM);
     }
     box(PY.u - 2, PY.u + 2, -PY.v, PY.v, C.y + 38, C.y + 45, stoneM);
@@ -2976,14 +3308,10 @@
       const nameM = new THREE.MeshBasicMaterial({ map: nameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
       for (const s of [1, -1]) {
         const n = add(new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), nameM));
-        const [nx, nz] = XZ(PY.u + s * 2.05, 0);
-        n.position.set(nx, C.y + 41.5, nz);
-        n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
+        const [nx, nz] = XZ(PY.u + s * 2.05, 0); n.position.set(nx, C.y + 41.5, nz); n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
       }
       const ring2 = add(new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 10, 48), glowM));
-      const [rx, rz] = XZ(PY.u, 0);
-      ring2.position.set(rx, C.y + 49.5, rz);
-      ring2.rotation.y = rot + Math.PI / 2;
+      const [rx, rz] = XZ(PY.u, 0); ring2.position.set(rx, C.y + 49.5, rz); ring2.rotation.y = rot + Math.PI / 2;
       box(PY.u - 0.4, PY.u + 0.4, -0.4, 0.4, C.y + 45, C.y + 46.5, stoneM);
     }
     box(C.R - 16, C.R + 2, -PY.v + 2, PY.v - 2, C.y - 2, Y - 1.4, darkM);
@@ -2994,7 +3322,6 @@
       for (let k = 1; k <= 3; k++) ends.push(rampU1 - k * 12);
       for (const sgn of [-1, 1]) for (const u of ends) rodAt([PY.u, sgn * (PY.v - 1), PY.top - 2.5 - Math.abs(u - PY.u) * 0.02], [u, sgn * (BW + 0.1), Y + (u < rampU1 ? -((rampU1 - u) / (rampU1 - rampU0)) * (Y - C.y) : 0) + 1.1], 0.06, metalM);
     }
-
     {
       const night = C.cityU.uNight;
       const glow0 = new THREE.Color(0xffd9a0), blue0 = new THREE.Color(0x8fc8ff);
@@ -3074,8 +3401,7 @@
       W(a[0], a[1], b[0], b[1], C.y + o.b - 2, C.y + o.t);
     }
 
-    // Spawn in the Arrival Forecourt just past the ramp foot, facing Grand Avenue & the red car
-    const [sx, sz] = XZ(rampU0 - 32, 12);
+    const [sx, sz] = XZ(rampU0 - 35, 12);
     const start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
     const tmpC = new THREE.Color();
     const appr = { k: 0, landed: false };

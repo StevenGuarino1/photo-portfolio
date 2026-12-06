@@ -103,6 +103,12 @@
   }
 
   .enter:hover, .enter:focus-visible { background: rgba(231, 194, 125, 0.24); outline: none; }
+  /* Waiting for the scene to warm up: a soft pulse and growing dots */
+  .enter:disabled { cursor: wait; opacity: 0.75; animation: enterPulse 1.6s ease-in-out infinite; }
+  .enter:disabled:hover { background: none; }
+  .enter:disabled::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: enterDots 1.2s steps(4) infinite; }
+  @keyframes enterPulse { 50% { border-color: rgba(231, 194, 125, 0.15); } }
+  @keyframes enterDots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
   .title .hint { margin: 2px 0 0; color: var(--muted); font-size: 0.82rem; }
   .title .small { margin: 0; color: var(--faint); font-size: 0.72rem; }
@@ -368,7 +374,7 @@
     <p class="kicker">Photographs</p>
     <h1>Steven Guarino</h1>
     <button class="enter" id="enter">Enter gallery</button>
-    <p class="hint desktop-only">Click to look around · W A S D to walk · Esc for settings</p>
+    <p class="hint desktop-only">Move the mouse to look around · W A S D to walk · Esc for settings</p>
     <p class="hint touch-only">Left thumb to walk · drag to look · ⚙ for settings</p>
     <p class="small" id="tierNote"></p>
   </div>

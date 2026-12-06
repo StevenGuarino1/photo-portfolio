@@ -858,9 +858,21 @@
   const canvas = renderer.domElement;
   let locked = false;
   // The viewer's frame may refuse to capture the mouse; then you drag to look.
+  // (Steven, 12-06: "I don't want to have to click or drag".) If the mouse can't be
+  // captured (a page shown inside another page often can't), just moving it looks
+  // around: freeLook, with the view turning on by itself while the cursor is at an edge.
+  let freeLook = false, cursorX = 0.5;
   function capture() {
-    try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* drag to look instead */ }
+    try { canvas.requestPointerLock?.()?.catch?.(() => { freeLook = true; }); } catch { freeLook = true; }
   }
+  document.addEventListener("pointerlockerror", () => { freeLook = true; });
+  (function edgeTurn(now) {
+    if (freeLook && !locked && running && !menuOpen && !viewerOpen && !TOUCH) {
+      const e = cursorX < 0.06 ? -1 : cursorX > 0.94 ? 1 : 0;
+      if (e) me.yaw -= e * 0.02 * settings.sensitivity;
+    }
+    requestAnimationFrame(edgeTurn);
+  })();
   canvas.addEventListener("click", () => {
     if (!running || menuOpen || viewerOpen || TOUCH) return;
     if (!locked) capture();
@@ -877,7 +889,9 @@
   let releasing = false;
   const release = () => { if (locked) { releasing = true; document.exitPointerLock(); } };
   addEventListener("mousemove", (e) => {
-    if (!locked) return;
+    cursorX = e.clientX / innerWidth;
+    const free = freeLook && running && !menuOpen && !viewerOpen && !TOUCH && !look;
+    if (!locked && !free) return;
     const k = (0.0022 * settings.sensitivity) / zoomNow;
     me.yaw -= e.movementX * k;
     me.pitch = clamp(me.pitch - e.movementY * k, -1.35, 1.35);
@@ -1547,14 +1561,36 @@
 
   $("tierNote").textContent = `Quality: ${settings.quality === "auto" ? `Auto (${tierName})` : tierName}. Change it any time in settings.`;
 
+  // Warm-up (Steven, 12-06: "it needs to be totally warmed up before you can spin the
+  // camera around"): the Enter button says "Getting ready" until the background builds
+  // are done, the city's kit is uploaded and compiled, and 45 frames in a row came in
+  // steadily (none over 1.5x the recent median, or 25 ms). Gives up waiting after 40 s.
+  {
+    const btn = $("enter"), label = btn.textContent, t0 = performance.now(), win = [];
+    btn.disabled = true; btn.textContent = "Getting ready";
+    let last = 0, good = 0;
+    (function warm(now) {
+      if (last) {
+        const dt = now - last;
+        win.push(dt); if (win.length > 90) win.shift();
+        const med = [...win].sort((a, b) => a - b)[win.length >> 1];
+        const kitOk = regions.lobby?.api?.city?.kit?.settled ?? true;
+        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && kitOk && !document.hidden ? good + 1 : 0;
+      }
+      last = now;
+      if ((good >= 45 && now - t0 > 1500) || now - t0 > 40000) { btn.disabled = false; btn.textContent = label; return; }
+      requestAnimationFrame(warm);
+    })(performance.now());
+  }
   $("enter").addEventListener("click", async () => {
+    if ($("enter").disabled) return;
     titleEl.classList.add("is-leaving");
     setTimeout(() => (titleEl.hidden = true), 650);
     hudTop.hidden = false;
     if (TOUCH) stick.hidden = false;
     else {
       hint.hidden = false;
-      hint.textContent = "Click or drag to look around · W A S D to walk · Shift to hurry · G to fly · M waypoints · F to view a photo · Esc for settings";
+      hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · M waypoints · F to view a photo · Esc for settings";
     }
     running = true;
     startAudio();

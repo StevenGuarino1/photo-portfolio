@@ -178,7 +178,16 @@
         const b = new THREE.Box3().setFromObject(sc);
         ROOF_FIX.set(name, [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2]);
       }
-    })).then(() => { ready = true; }, (e) => { failed = true; console.warn("kit houses: could not load the kit", e); });
+    })).then(async () => {
+      // Warm up now, not when you first walk in: upload every texture, compile every shader.
+      try {
+        const sc = new THREE.Scene();
+        for (const list of pieces.values()) for (const p of list) sc.add(new THREE.Mesh(p.geo, p.mat));
+        for (const m of mats.values()) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) if (m[k]) renderer.initTexture(m[k]);
+        await renderer.compileAsync(sc, camera);
+      } catch (e) { console.warn("kit houses: warm-up", e); }
+      ready = true;
+    }, (e) => { failed = true; console.warn("kit houses: could not load the kit", e); });
 
     // Each lot's houses, worked out once: [{ m (house -> city matrix), parts }]
     const lotHouses = new Map();
@@ -250,6 +259,7 @@
     };
     let lastX = Infinity, lastZ = Infinity;
     return {
+      get settled() { return ready || failed; }, // (the title screen waits for this)
       get count() { let n = 0; for (const l of shown) n += housesOf(l, lots.indexOf(l)).length; return n; },
       update(x, z, near) {
         if (!ready || failed) return;

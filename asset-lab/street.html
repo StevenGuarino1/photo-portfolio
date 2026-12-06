@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Asset lab: Old Quarter street</title>
+<style>body{margin:0;overflow:hidden;background:#000}#info{position:fixed;left:8px;top:6px;color:#fff;font:12px system-ui;text-shadow:0 1px 2px #000}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head><body><div id="info">loading…</div>
+<script type="module">
+// A test street of generated houses (house.js) from the Quaternius kit. Drag to orbit.
+// ?seed=7 changes the street; ?n=10 houses per side.
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { makeHouse, rng } from "./house.js";
+const q = new URLSearchParams(location.search), SEED = +(q.get("seed") || 3), N = +(q.get("n") || 6);
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setPixelRatio(Math.min(2, devicePixelRatio));
+r.setSize(innerWidth, innerHeight); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.append(r.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x9fc4e8); scene.fog = new THREE.Fog(0x9fc4e8, 60, 220);
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x5a5040, 1.3));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(30, 45, 20); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 200 });
+scene.add(sun);
+const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 600); cam.position.set(14, 6, 26);
+const ctl = new OrbitControls(cam, r.domElement); ctl.target.set(0, 4, 0);
+// cobbled street and pavements
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x7d8a5a, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 200), new THREE.MeshStandardMaterial({ color: 0xa39a8c, roughness: 0.95 }));
+road.rotation.x = -Math.PI / 2; road.position.y = 0.01; road.receiveShadow = true; scene.add(road);
+// load every piece once; kit(name) hands out clones (they share geometry and materials)
+const loader = new GLTFLoader(), cache = {};
+const names = [...new Set((await (await fetch("medieval/")).text()).match(/[\w-]+\.gltf/g))].map(n => n.replace(".gltf", ""));
+await Promise.all(names.map(async n => {
+  const s = (await loader.loadAsync(`medieval/${n}.gltf`)).scene;
+  s.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); cache[n] = s;
+}));
+const missing = new Set();
+const kit = n => cache[n] ? cache[n].clone() : (missing.add(n), null);
+// two rows of houses facing the street, packed side by side with small gaps
+const R = rng(SEED);
+for (const side of [-1, 1]) {
+  let z = -N * 5;
+  for (let i = 0; i < N; i++) {
+    const h = makeHouse(kit, { seed: Math.floor(R() * 1e9) });
+    const [W, , D] = h.userData.size;
+    z += W / 2;
+    h.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;   // front door faces the street
+    h.position.set(side * (4 + 1.2 + D / 2), 0, z);
+    scene.add(h); z += W / 2 + 0.6 + R() * 1.2;
+  }
+}
+let calls = 0;
+(function loop() { requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); calls = r.info.render.calls; })();
+setInterval(() => document.getElementById("info").textContent =
+  `seed ${SEED} · ${2 * N} houses · ${calls} draw calls${missing.size ? " · missing: " + [...missing].join(", ") : ""}`, 500);
+addEventListener("resize", () => { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); r.setSize(innerWidth, innerHeight); });
+window.__view = (p, t) => { cam.position.set(...p); ctl.target.set(...t); };   // debug: set the view
+window.__ready = true;
+</script></body></html>

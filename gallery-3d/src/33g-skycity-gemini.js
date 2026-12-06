@@ -42,7 +42,7 @@
     const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
     const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
     C.D = D; C.P = P;
-    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) } };
+    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
     C.cityU = cityU;
     const DEG = Math.PI / 180;
     const pol = (deg, r) => [Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r];
@@ -1308,18 +1308,32 @@
         varying vec3 vCP;
         varying vec3 vCN;
         varying vec2 vSeed;
+        varying vec3 vSwap;
         varying float vStyle;
         varying float vTop;
         varying float vBase;
         varying float vFoot;
         uniform float uNight;
+        uniform vec3 uTowerEye;
         uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
         float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float cBayer4(vec2 p) {
+          vec2 c = floor(mod(p, 4.0)), c0 = mod(c, 2.0), c1 = floor(c * 0.5);
+          return (abs(c0.x - c0.y) * 8.0 + c0.y * 4.0 + abs(c1.x - c1.y) * 2.0 + c1.y + 0.5) / 16.0;
+        }
         float cNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(cHash(vec3(i, 7.0)), cHash(vec3(i + vec2(1.0, 0.0), 7.0)), f.x), mix(cHash(vec3(i + vec2(0.0, 1.0), 7.0)), cHash(vec3(i + vec2(1.0), 7.0)), f.x), f.y);
         }`)
+        .replace("#include <clipping_planes_fragment>", `if (uTowerEye.z > 0.5 && vSwap.z > 0.5) {
+          float swD = length(vSwap.xy - uTowerEye.xy) - vSwap.z;
+          if (swD < 265.0) {
+            float swT = smoothstep(235.0, 265.0, swD);
+            if (cBayer4(gl_FragCoord.xy) >= swT) discard;
+          }
+        }
+#include <clipping_planes_fragment>`)
         .replace("#include <color_fragment>", `#include <color_fragment>
         float cRoof = step(0.5, vCN.y);
         float st = floor(vStyle + 0.5);
@@ -1458,20 +1472,23 @@
       const prev = mat.onBeforeCompile;
       mat.onBeforeCompile = (sh, rr) => {
         prev(sh, rr);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;\nattribute float aStyle;\nattribute float aGround;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec2 vSeed;\nvarying vec3 vSwap;\nattribute float aStyle;\nattribute float aGround;\nattribute vec3 aSwap;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
           vCP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
           vFoot = instanceMatrix[3].y;
           vCN = normalize(mat3(instanceMatrix) * objectNormal);
           vSeed = instanceMatrix[3].xz;
+          vSwap = aSwap;
           vStyle = aStyle;
           vBase = aGround > 1.0 ? aGround - 10000.0 : instanceMatrix[3].y;
           vTop = instanceMatrix[3].y + length(instanceMatrix[1].xyz);`);
         patchBldFragment(sh);
       };
-      mat.customProgramCacheKey = () => "cityBlds10";
+      mat.customProgramCacheKey = () => "cityBlds11";
       C.bldMat = mat;
       geo.setAttribute("aStyle", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => o.style ?? 1)), 1));
       geo.setAttribute("aGround", new THREE.InstancedBufferAttribute(new Float32Array(boxes.map((o) => (o.gy != null ? o.gy - 1.5 + 10000 : 0))), 1));
+      const swapBoxA = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, boxes.length) * 3), 3);
+      geo.setAttribute("aSwap", swapBoxA);
       const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, boxes.length));
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
       const col = new THREE.Color();
@@ -1485,6 +1502,7 @@
         if (!shade.has(key)) shade.set(key, [(rc() - 0.5) * 0.03, (rc() - 0.5) * 0.12, (rc() - 0.5) * 0.12]);
         const [dh, ds, dl] = shade.get(key);
         mesh.setColorAt(k, col.setHex(o.tone).offsetHSL(dh, ds, dl));
+        if (o.lot && (o.top || o.lot.boxColor == null)) { o.lot.boxColor = col.getHex(); o.lot.boxStyle = o.style; }
       });
       add(mesh, 0);
 
@@ -1539,8 +1557,15 @@
         const note = (im, list) => list.forEach((o, k) => { if (!o.lot) return; if (!byLot.has(o.lot)) byLot.set(o.lot, []); byLot.get(o.lot).push([im, k]); });
         note(mesh, boxes);
         if (C.roofsMesh) note(C.roofsMesh, C.roofed);
+        C.noteLotMesh = note;
+        C.markTowerSwap = (lot, cx, cz, rad) => {
+          if (lot.poly) C.markPolySwap?.(lot, cx, cz, rad);
+          for (const [im, k] of byLot.get(lot) || []) {
+            if (im === mesh) { swapBoxA.setXYZ(k, cx, cz, rad); swapBoxA.needsUpdate = true; }
+          }
+        };
         C.setLotBoxes = (lot, visible) => {
-          if (lot.poly) { C.setPolyLot?.(lot, visible); return; }
+          if (lot.poly) C.setPolyLot?.(lot, visible);
           for (const [im, k] of byLot.get(lot) || []) {
             const key = im.id + ":" + k;
             if (!visible) { if (!keep.has(key)) { im.getMatrixAt(k, tmp); keep.set(key, tmp.clone()); } im.setMatrixAt(k, Z); }
@@ -1575,6 +1600,7 @@
         const [sx, sz] = toXZ(pl.u, pl.v);
         const st = styleOf(pl.dd.id, pl.dd.id === "down" && pl.h > 95 && rp() < 0.5);
         col.setHex(pl.tone).offsetHSL((rp() - 0.5) * 0.03, (rp() - 0.5) * 0.12, (rp() - 0.5) * 0.12);
+        pl.boxColor = col.getHex(); pl.boxStyle = st;
         const y0 = pl.b, y1 = pl.t, g0 = pl.gy - 1.5;
         // Extruded outward-facing walls
         for (let i = 0; i < ptsXZ.length; i++) {
@@ -1612,27 +1638,35 @@
       pg.setAttribute("aFoot", new THREE.Float32BufferAttribute(pFoot, 1));
       const hideA = new THREE.Float32BufferAttribute(new Float32Array(pPos.length / 3), 1);
       pg.setAttribute("aHide", hideA);
+      const swapPolyA = new THREE.Float32BufferAttribute(new Float32Array(pPos.length), 3);
+      pg.setAttribute("aSwap", swapPolyA);
       C.setPolyLot = (pl, visible) => {
         if (!pl.vr) return;
         hideA.array.fill(visible ? 0 : 1, pl.vr[0], pl.vr[1]);
         hideA.needsUpdate = true;
       };
+      C.markPolySwap = (pl, cx, cz, rad) => {
+        if (!pl.vr) return;
+        for (let i = pl.vr[0]; i < pl.vr[1]; i++) swapPolyA.setXYZ(i, cx, cz, rad);
+        swapPolyA.needsUpdate = true;
+      };
       const pMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, metalness: 0.1 }), "cityBldsPoly", kU);
       const pPrev = pMat.onBeforeCompile;
       pMat.onBeforeCompile = (sh, rr) => {
         pPrev(sh, rr);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nattribute vec2 aSeed;\nattribute float aStyle;\nattribute float aGround;\nattribute float aTop;\nattribute float aFoot;\nattribute float aHide;\nvarying vec2 vSeed;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCP;\nvarying vec3 vCN;\nvarying vec3 vSwap;\nattribute vec2 aSeed;\nattribute float aStyle;\nattribute float aGround;\nattribute float aTop;\nattribute float aFoot;\nattribute float aHide;\nattribute vec3 aSwap;\nvarying vec2 vSeed;\nvarying float vStyle;\nvarying float vTop;\nvarying float vBase;\nvarying float vFoot;").replace("#include <begin_vertex>", `#include <begin_vertex>
           if (aHide > 0.5) transformed = vec3(0.0);
           vCP = transformed;
           vCN = normalize(objectNormal);
           vSeed = aSeed;
+          vSwap = aSwap;
           vStyle = aStyle;
           vBase = aGround;
           vTop = aTop;
           vFoot = aFoot;`);
         patchBldFragment(sh);
       };
-      pMat.customProgramCacheKey = () => "cityBldsPoly1";
+      pMat.customProgramCacheKey = () => "cityBldsPoly2";
       add(new THREE.Mesh(pg, pMat), 0);
     }
 
@@ -1966,48 +2000,6 @@
       }
       add(new THREE.Mesh(mergeGeometries(railG), metalM), 0);
       landmarks.push({ name: "Engine Core", u: BOWL.c[0], v: BOWL.c[1] });
-    }
-
-    // (Claude 12-06, TEST for Steven: would a ring/"donut" city be better?) ?hole=1 (550 m) or ?hole=<radius>:
-    // an open middle through the whole city. 30-lobby.js discards every city surface inside the radius
-    // (farLayer, uCityHole); here: the hole's wall down to the hull, a steel railing, and its collision.
-    {
-      const hp = new URLSearchParams(location.search).get("hole");
-      const HR = hp == null ? 0 : hp === "" || hp === "1" ? 550 : Math.max(0, +hp || 0);
-      C.holeR = HR;
-      if (HR > 0) {
-        const N = 384, rW = HR + 0.4, rR = HR + 1.2, pos = [], idx = [], railG2 = [];
-        const holeWallM = farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide }), "cityHoleWall", kU);
-        const holeRailM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.4, metalness: 0.8 }), "cityHoleRail", kU);
-        // a ring city's hull would be thin at its inner edge: a 40 m lip, not the full ~500 m cone
-        const yBot = Math.max(coneY(rW) - 4, -40);
-        for (let i = 0; i <= N; i++) {
-          const a = (i / N) * Math.PI * 2, u = Math.cos(a) * rW, v = Math.sin(a) * rW, [x, z] = toXZ(u, v);
-          pos.push(x, H(u, v) + 0.05, z, x, yBot, z);
-          if (i < N) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
-        }
-        const wg = new THREE.BufferGeometry();
-        wg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-        wg.setIndex(idx);
-        wg.computeVertexNormals();
-        add(new THREE.Mesh(wg, holeWallM), 0);
-        for (let i = 0; i < N; i++) {
-          const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
-          const u0 = Math.cos(a0) * rR, v0 = Math.sin(a0) * rR, u1 = Math.cos(a1) * rR, v1 = Math.sin(a1) * rR;
-          const yA = H(u0, v0), yB = H(u1, v1), ym = (yA + yB) / 2;
-          C.lines.push([u0, v0, u1, v1, ym - 1.0, ym + 1.3]);
-          const [xa, za] = toXZ(u0, v0), [xb, zb] = toXZ(u1, v1);
-          for (const hy of [1.05, 0.55]) {
-            const o = new THREE.Object3D();
-            o.position.set((xa + xb) / 2, ym + hy, (za + zb) / 2);
-            o.lookAt(xb, yB + hy, zb);
-            o.updateMatrix();
-            railG2.push(new THREE.BoxGeometry(hy > 1 ? 0.16 : 0.06, hy > 1 ? 0.1 : 0.06, Math.hypot(xb - xa, zb - za) + 0.1).applyMatrix4(o.matrix));
-          }
-          if (i % 2 === 0) railG2.push(new THREE.BoxGeometry(0.1, 1.1, 0.1).translate(0, 0.55, 0).applyMatrix4(new THREE.Matrix4().makeTranslation(xa, yA, za)));
-        }
-        add(new THREE.Mesh(mergeGeometries(railG2), holeRailM), 0);
-      }
     }
 
     // Clock Tower at (-891, 125)
@@ -2631,15 +2623,15 @@
         const n = 1 + Math.floor(r() * (o.sx * o.sz > 900 ? 4 : 2));
         for (let k = 0; k < n; k++) {
           const w = 2 + r() * 4, d = 2 + r() * 4;
-          huts.push({ p: at((r() - 0.5) * (o.sx - w - 2), (r() - 0.5) * (o.sz - d - 2)), a: o.a, w, d, h: 1.4 + r() * 2.6, y: o.y1 });
+          huts.push({ p: at((r() - 0.5) * (o.sx - w - 2), (r() - 0.5) * (o.sz - d - 2)), a: o.a, w, d, h: 1.4 + r() * 2.6, y: o.y1, lot: l });
         }
         if (l.dd.id === "old" && r() < 0.3) tanks.push({ p: at((r() - 0.5) * o.sx * 0.5, (r() - 0.5) * o.sz * 0.5), y: o.y1 });
-        if (l.dd.id === "down" && l.h > 150 && r() < 0.45) masts.push({ p: at(0, 0), y: o.y1, h: 20 + r() * 50 });
+        if (l.dd.id === "down" && l.h > 150 && r() < 0.45) masts.push({ p: at(0, 0), y: o.y1, h: 20 + r() * 50, lot: l });
       }
       for (const pl of polyLots) {
         if (pl.h < 10 || pl.dd.id === "old") continue;
-        huts.push({ p: [pl.u, pl.v], a: pl.a, w: 2.5 + r() * 3, d: 2.5 + r() * 3, h: 1.5 + r() * 2.2, y: pl.t });
-        if (pl.dd.id === "down" && pl.h > 150 && r() < 0.4) masts.push({ p: [pl.u, pl.v], y: pl.t, h: 20 + r() * 45 });
+        huts.push({ p: [pl.u, pl.v], a: pl.a, w: 2.5 + r() * 3, d: 2.5 + r() * 3, h: 1.5 + r() * 2.2, y: pl.t, lot: pl });
+        if (pl.dd.id === "down" && pl.h > 150 && r() < 0.4) masts.push({ p: [pl.u, pl.v], y: pl.t, h: 20 + r() * 45, lot: pl });
       }
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
       const hutM = farLayer(new THREE.MeshStandardMaterial({ color: 0x7a7c80, roughness: 0.8 }), "cityHut", kU);
@@ -2669,6 +2661,9 @@
       });
       add(mm, 0);
       add(bm, 0);
+      C.noteLotMesh?.(hm, huts);
+      C.noteLotMesh?.(mm, masts);
+      C.noteLotMesh?.(bm, masts);
     }
 
     const moverVS = (sh, bob) => {
@@ -3359,6 +3354,11 @@
       lots: [...lots, ...polyLots].filter((l) => l.dd.id === "old"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes,
     });
     C.kit = kit;
+    // Real skyscrapers in Downtown, streamed in round you (?towers=0: boxes only).
+    const towers = /[?&]towers=0/.test(location.search) ? null : skyTowers({
+      lots: [...lots, ...polyLots].filter((l) => l.dd.id === "down"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes, cityU, markSwap: C.markTowerSwap,
+    });
+    C.towers = towers;
     const setMode = (far) => {
       kU.value = far ? 16 : 1;
       for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
@@ -3374,6 +3374,7 @@
         const want = d > C.R + 2500;
         if (want !== far) { far = want; setMode(far); }
         kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
+        towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
         C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);

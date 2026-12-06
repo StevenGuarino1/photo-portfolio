@@ -1321,6 +1321,15 @@
           vec2 c = floor(mod(p, 4.0)), c0 = mod(c, 2.0), c1 = floor(c * 0.5);
           return (abs(c0.x - c0.y) * 8.0 + c0.y * 4.0 + abs(c1.x - c1.y) * 2.0 + c1.y + 0.5) / 16.0;
         }
+        float cPulse(float x, float a, float b, float fw) {
+          float w = max(fw, 1e-4);
+          float len = b - a;
+          if (w >= 1.35) return len;
+          float x0 = x - 0.5 * w, x1 = x + 0.5 * w;
+          float i0 = floor(x0) * len + clamp(fract(x0) - a, 0.0, len);
+          float i1 = floor(x1) * len + clamp(fract(x1) - a, 0.0, len);
+          return mix(clamp((i1 - i0) / w, 0.0, 1.0), len, smoothstep(0.65, 1.35, w));
+        }
         float cNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
@@ -1328,8 +1337,9 @@
         }`)
         .replace("#include <clipping_planes_fragment>", `if (uTowerEye.z > 0.5 && vSwap.z > 0.5) {
           float swD = length(vSwap.xy - uTowerEye.xy) - vSwap.z;
-          if (swD < 265.0) {
-            float swT = smoothstep(235.0, 265.0, swD);
+          float sw1 = uTowerEye.z + 15.0;
+          if (swD < sw1) {
+            float swT = smoothstep(uTowerEye.z - 15.0, sw1, swD);
             if (cBayer4(gl_FragCoord.xy) >= swT) discard;
           }
         }
@@ -1361,11 +1371,13 @@
         vec3 col = wallC;
         vec3 cEm = vec3(0.0);
         float cGlass = 0.0;
+        float cAA = 0.0;
         if (cRoof > 0.5) {
-          float n = cHash(vec3(floor(vCP.xz * 1.5), 3.0));
+          float rAA = smoothstep(0.15, 0.75, length(fwidth(vCP.xz)) * 1.5);
+          float n = mix(cHash(vec3(floor(vCP.xz * 1.5), 3.0)), 0.5, rAA);
           col = mix(vec3(0.17, 0.17, 0.18), vec3(0.47, 0.45, 0.42), h2) * (0.9 + n * 0.15) * mix(vec3(1.0), wallC * 1.6, 0.25);
           if (green > 0.5 && h3 > 0.15) {
-            float path = max(step(0.88, fract(vCP.x / 7.0)), step(0.88, fract(vCP.z / 7.0)));
+            float path = max(cPulse(vCP.x / 7.0, 0.88, 1.0, fwidth(vCP.x / 7.0)), cPulse(vCP.z / 7.0, 0.88, 1.0, fwidth(vCP.z / 7.0)));
             col = mix(mix(vec3(0.13, 0.24, 0.09), vec3(0.24, 0.34, 0.13), n), vec3(0.55, 0.52, 0.46), path);
           }
         } else {
@@ -1378,13 +1390,15 @@
           float WA = (WB.y - WB.x) * (WB.w - WB.z);
           float fl = gy / FH, bay = along / BW;
           float fy = fract(fl), fx = fract(bay);
-          float aa = clamp(max(fwidth(fl), fwidth(bay)) * 1.2 - 0.2, 0.0, 1.0);
+          float fwY = fwidth(fl), fwX = fwidth(bay);
+          float aa = smoothstep(0.12, 0.72, max(fwX, fwY));
+          cAA = aa;
           float upper = max(step(4.4, gy), step(gy, -0.4) * step(2.6, vCP.y - vFoot));
-          float win = step(WB.x, fx) * step(fx, WB.y) * step(WB.z, fy) * step(fy, WB.w);
-          float w = mix(win, WA, aa) * upper;
-          float sl = mix(1.0 - step(0.07, fy), 0.07, aa) * upper;
-          if (st > 1.5 && st < 2.5) col *= mix(0.9 + 0.1 * step(0.5, fract(vCP.y * 4.0)), 0.95, clamp(fwidth(vCP.y * 4.0) - 0.3, 0.0, 1.0));
-          if (st > 2.5 && st < 3.5) col *= mix(0.86 + 0.14 * step(0.5, fract(along / 0.6)), 0.93, clamp(fwidth(along / 0.6) - 0.3, 0.0, 1.0));
+          float win = cPulse(bay, WB.x, WB.y, fwX) * cPulse(fl, WB.z, WB.w, fwY);
+          float w = win * upper;
+          float sl = cPulse(fl, 0.0, 0.07, fwY) * upper;
+          if (st > 1.5 && st < 2.5) col *= 0.9 + 0.1 * cPulse(vCP.y * 4.0, 0.5, 1.0, fwidth(vCP.y * 4.0));
+          if (st > 2.5 && st < 3.5) col *= 0.86 + 0.14 * cPulse(along / 0.6, 0.5, 1.0, fwidth(along / 0.6));
           float nK = 1.0 - clamp(fwidth(along) * 4.0, 0.0, 1.0);
           vec2 wp = vec2(mod(along, 512.0), gy);
           if (nK > 0.0 && st < 3.5) {
@@ -1420,30 +1434,34 @@
           }
           col = mix(col, col * 0.62, sl * (1.0 - w) * step(st, 3.5));
           if (st < 1.5 && st > 0.5) {
-            float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * step(0.02, fy) * step(fy, 0.3) * upper * (1.0 - aa);
+            float bal = step(0.55, cHash(vec3(floor(bay), floor(fl * 0.5), 9.0))) * cPulse(fl, 0.02, 0.3, fwY) * upper * (1.0 - aa);
             col = mix(col, mix(wallC * 0.45, vec3(0.2, 0.33, 0.13), green), bal * 0.85);
           }
           float corn = step(topD, 0.9) * step(st, 3.5);
           col = mix(col, st > 1.5 && st < 2.5 ? wallC * 1.15 + 0.06 : wallC * 0.55, corn);
           float ground = 1.0 - upper;
           if (st > 2.5 && st < 3.5) {
-            float dr = ground * step(0.3, fract(along / 24.0)) * step(fract(along / 24.0), 0.7) * step(gy, 4.0) * step(-0.5, gy);
+            float dr = ground * cPulse(along / 24.0, 0.3, 0.7, fwidth(along / 24.0)) * step(gy, 4.0) * step(-0.5, gy);
             col = mix(col, vec3(0.15, 0.16, 0.17), dr);
           } else {
-            float bayS = fract(along / 6.0);
-            float sp = ground * step(0.4, gy) * step(gy, 3.6) * step(0.06, bayS) * step(bayS, 0.94);
+            float sp = ground * step(0.4, gy) * step(gy, 3.6) * cPulse(along / 6.0, 0.06, 0.94, fwidth(along / 6.0));
             float aw = ground * step(3.75, gy) * step(gy, 4.35);
             vec3 awC = mix(mix(vec3(0.55, 0.16, 0.12), vec3(0.12, 0.32, 0.22), step(0.4, h1)), vec3(0.75, 0.6, 0.3), step(0.75, h1));
             col = mix(col, vec3(0.035, 0.04, 0.045), sp);
             col = mix(col, awC, aw);
-            cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed)));
+            float spDet = mix(step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed))), 0.69, smoothstep(0.15, 0.75, fwidth(along / 1.5)));
+            cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * spDet;
             w = max(w, sp * 0.35);
           }
-          float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight);
+          float litP = ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight;
+          float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), litP);
           float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
           vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh);
+          vec3 glowAvg = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), 0.2) : vec3(1.0, 0.71, 0.41);
           float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK);
-          cEm += glow * upper * (win * inside * (1.0 - wFrame) * (1.0 - aa) * lit * (0.02 + uNight * (0.16 + 0.14 * wh)) + aa * WA * (0.01 + 0.06 * uNight));
+          vec3 emNear = glow * win * inside * (1.0 - wFrame) * lit * (0.02 + uNight * (0.16 + 0.14 * wh));
+          vec3 emFar = glowAvg * WA * litP * (0.02 + uNight * 0.23);
+          cEm += upper * mix(emNear, emFar, aa);
           cGlass = w * (1.0 - wFrame);
           float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
           col = mix(col, wallC * 0.5 + vec3(0.03), plinth);
@@ -1454,12 +1472,12 @@
           cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
         }
         diffuseColor.rgb = col;`)
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nroughnessFactor = mix(roughnessFactor, mix(0.3, 0.1, cTw), cGlass * (1.0 - uNight));")
-        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.25, 0.75, cTw), cGlass * (1.0 - uNight));")
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nfloat cSpAA = max(cAA * 0.65, clamp(length(fwidth(vCN)) * 2.0, 0.0, 1.0));\nroughnessFactor = mix(roughnessFactor, mix(mix(0.3, 0.1, cTw), 0.42, cSpAA), cGlass * (1.0 - uNight));")
+        .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(mix(0.25, 0.75, cTw), 0.30, cSpAA), cGlass * (1.0 - uNight));")
         .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += cEm;")
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         if (cRoof < 0.5 && cSet > 0.5) {
-          float nS = cSet < 1.5 ? 1.0 : 0.6;
+          float nS = (cSet < 1.5 ? 1.0 : 0.6) * (1.0 - smoothstep(0.25, 1.1, max(length(cDx), length(cDy))));
           vec3 nw = normalize(vec3(cT.x, 0.0, cT.y) * cTexN.x * nS + vec3(0.0, 1.0, 0.0) * cTexN.y * nS + normalize(vCN) * cTexN.z);
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(nw, 0.0)).xyz), 1.0 - cGlass));
         }`);
@@ -3374,7 +3392,7 @@
         const want = d > C.R + 2500;
         if (want !== far) { far = want; setMode(far); }
         kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
-        towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
+        towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900);
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
         C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);

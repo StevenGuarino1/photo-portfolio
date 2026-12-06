@@ -77,7 +77,7 @@ def main():
     ap.add_argument("--thinking", default="high", help="thinkingLevel (high/low, or '' to omit)")
     ap.add_argument("--turns", type=int, default=6, help="max reply turns (1 + continues)")
     ap.add_argument("--out", help="reply folder (default: <prompt dir>/reply-api)")
-    ap.add_argument("--max-tokens", type=int, default=400000,
+    ap.add_argument("--max-tokens", type=int, default=1000000,
                     help="spend cap: stop before another continue once in+out+thinking tokens pass this")
     ap.add_argument("--test", action="store_true", help="one tiny call to check key and model")
     a = ap.parse_args()

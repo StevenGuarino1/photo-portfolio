@@ -457,8 +457,9 @@ ROOMS.lobby = {
     };
 
     // Shared precision-safe noise, horizon limb & cloud fields for Earth + Cloud Deck
-    // (?clouds=v6 keeps the round-6 streaky swirling deck; default is puffy cauliflower cumulus)
-    const CLOUDS_V6 = /[?&]clouds=v6/.test(location.search);
+    // (Claude, 12-06, Steven: "the last set was better ... a bit more volume") The round-6 swirling deck is
+    // the default again, taller and with more steps; ?clouds=puff gives round 6b's puffy cumulus.
+    const CLOUDS_V6 = !/[?&]clouds=puff/.test(location.search);
     const CLOUD_GLSL = `
 const mat2 ROT2 = mat2(0.8, 0.6, -0.6, 0.8);
 float chash(vec2 p) {
@@ -816,7 +817,7 @@ void main() {
       const outerRings = Q.density >= 1 ? 30 : 20;
       for (let i = 1; i <= outerRings; i++) rads.push(38000 * Math.pow(460000 / 38000, i / outerRings));
       const g = buildCurvedCap(rads, Q.density >= 1 ? 128 : 80, (_r, curve) => CLOUD_TOP - curve);
-      const stepsV6 = Q.density >= 1 ? 10 : Q.density >= 0.6 ? 7 : 5;
+      const stepsV6 = Q.density >= 1 ? 16 : Q.density >= 0.6 ? 11 : 7; // (was 10/7/5: fewer streaks)
       const stepsPuff = Q.density >= 1 ? 18 : Q.density >= 0.6 ? 12 : 8;
       const shTaps = Q.density >= 0.6 ? 2 : 1;
       const fragV6 = `
@@ -840,8 +841,8 @@ void main() {
   if (distFade < 0.004) discard;
   vec3 rd = toFrag / max(dist, 1.0);
   float downCos = max(-rd.y, 0.12);
-  float slabH = 1600.0;
-  float rayLen = min(slabH / downCos, 10500.0);
+  float slabH = 2300.0; // (was 1600: taller clouds, more volume)
+  float rayLen = min(slabH / downCos, 12000.0);
   float stepLen = rayLen / float(CLOUD_STEPS);
   float effStep = mix(min(stepLen, 420.0), 190.0, smoothstep(55000.0, 220000.0, dist));
 
@@ -899,9 +900,9 @@ void main() {
         float beer = exp(-sh * 2.45);
         float multi = exp(-sh * 0.52) * 0.34;
         float lightE = max(beer, multi);
-        float topBias = mix(0.26, 1.0, smoothstep(0.04, 0.84, h));
+        float topBias = mix(0.18, 1.0, smoothstep(0.04, 0.84, h)); // (darker bases read as more volume)
         vec3 direct = uSunCol * (0.82 + 0.45 * phase) * lightE * topBias * sunUp;
-        vec3 ambient = mix(uHemiCol * 0.26, uHemiCol * 0.88, smoothstep(0.0, 0.82, h)) + moonTop * topBias;
+        vec3 ambient = mix(uHemiCol * 0.18, uHemiCol * 0.88, smoothstep(0.0, 0.82, h)) + moonTop * topBias;
         float stormDark = 1.0 - uDark * 0.54 * (1.0 - h * 0.45);
         vec3 sCol = (direct + ambient) * stormDark + vec3(0.55, 0.68, 1.0) * stormFlash * d3 * 1.4;
 

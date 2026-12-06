@@ -1,0 +1,58 @@
+[
+ {
+  "id": "downtown-shelter-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "secs": 128
+ },
+ {
+  "id": "gate-arch-1",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an ornate welcome arch over a 12 m wide street, with two pillars, a curved top and hanging lanterns",
+  "secs": 84
+ },
+ {
+  "id": "old-house-1",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a narrow three-storey timber-framed house whose upper floors overhang the street, steep roof, chimney, small windows",
+  "secs": 304
+ },
+ {
+  "id": "canal-bridge-1",
+  "district": "Canal District (canals, glass floors, Venice-like)",
+  "brief": "a small arched stone footbridge 14 m long with railings and a lamp post at each end",
+  "secs": 167
+ },
+ {
+  "id": "terrace-planter-1",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "secs": 201
+ },
+ {
+  "id": "harbour-crane-1",
+  "district": "Harbour (sky-ship docks at the rim)",
+  "brief": "a dockside cargo crane on four legs with a jib arm, a cab and a hook hanging from a cable, plus two stacked cargo crates",
+  "secs": 147
+ },
+ {
+  "id": "museum-sculpture-1",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "secs": 53
+ },
+ {
+  "id": "example-kiosk-1",
+  "district": "Downtown",
+  "brief": "hand-made example: newsstand kiosk",
+  "kind": "spec",
+  "tries": 1
+ },
+ {
+  "id": "example-well-1",
+  "district": "Old Quarter",
+  "brief": "hand-made example: village well",
+  "kind": "spec",
+  "tries": 1
+ }
+]

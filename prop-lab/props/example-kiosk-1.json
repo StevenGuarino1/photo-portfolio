@@ -1,0 +1,12 @@
+{"materials": {
+  "steel": {"color": "#8e959c", "rough": 0.35, "metal": 0.8},
+  "panel": {"color": "#2b4a7a", "rough": 0.5},
+  "light": {"color": "#c8f0ff", "glow": "#7fd8ff"}},
+ "parts": [
+  {"type": "box", "size": [3, 0.15, 2], "pos": [0, 0, 0], "mat": "steel"},
+  {"type": "box", "size": [2.8, 2.3, 1.8], "pos": [0, 0.15, 0], "mat": "panel"},
+  {"type": "window", "size": [1.8, 1.0], "pos": [0, 1.0, 0.92], "mat": "steel"},
+  {"type": "box", "size": [3.4, 0.12, 0.8], "pos": [0, 2.3, 1.2], "mat": "steel"},
+  {"type": "sign", "size": [2.0, 0.5], "pos": [0, 2.45, 0], "mat": "steel", "glow": "light"},
+  {"type": "bench", "len": 1.6, "pos": [0, 0, 2.3], "rot": 180}
+ ]}

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Prop lab</title>
+<style>
+body{margin:0;background:#1d2128;color:#dde;font:14px system-ui}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;padding:10px}
+.card{background:#262b34;border-radius:8px;overflow:hidden}
+.card img{width:100%;display:block;cursor:pointer}
+.cap{padding:6px 10px}.cap b{color:#fff}.err{color:#f88}
+#big{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center}
+#big canvas{width:min(90vw,1100px);height:min(80vh,800px)}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script src="builder.js"></script>
+</head><body>
+<div id="grid"></div>
+<div id="big"><canvas id="bigcv"></canvas></div>
+<script type="module">
+// One renderer draws every prop to a still image (browsers allow only ~16 live
+// WebGL views). Click a card to spin that prop in a big view.
+// ?only=old  filters by id;  ?kind=spec  shows only parts-list props.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+const q = new URLSearchParams(location.search);
+const only = q.get("only") || "", kind = q.get("kind") || "";
+const list = await (await fetch("props/index.json")).json();
+const W = 600, H = 460;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H);
+function stage() {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xb8c6d4);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667755, 1.4));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(20, 30, 15); scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x8a8d88 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  return scene;
+}
+async function load(p) {
+  if ((p.kind || "code") === "spec") return window.buildProp(THREE, await (await fetch(`props/${p.id}.json`)).json());
+  const code = await (await fetch(`props/${p.id}.js`)).text();
+  return new Function("THREE", code + "\nreturn build(THREE);")(THREE);
+}
+function frame(cam, g, aspect) {
+  const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const d = Math.max(size.x, size.y, size.z) * 1.5 + 2;
+  cam.aspect = aspect; cam.updateProjectionMatrix();
+  cam.position.set(c.x + d * 0.8, c.y + d * 0.45, c.z + d * 0.9); cam.lookAt(c);
+  return { c, size };
+}
+window.__props = {};
+for (const p of list) {
+  if (only && !p.id.includes(only)) continue;
+  if (kind && (p.kind || "code") !== kind) continue;
+  const card = document.createElement("div"); card.className = "card";
+  const img = document.createElement("img"); card.append(img);
+  const cap = document.createElement("div"); cap.className = "cap";
+  const extra = p.kind === "spec" ? ` · parts list, ${p.tries} tr${p.tries > 1 ? "ies" : "y"}` : " · code";
+  cap.innerHTML = `<b>${p.id}</b> · ${p.secs ?? "-"}s${extra}<br><small>${p.brief}</small>`;
+  card.append(cap); document.getElementById("grid").append(card);
+  const scene = stage(), cam = new THREE.PerspectiveCamera(40, W / H, 0.1, 2000);
+  try {
+    const g = await load(p); scene.add(g);
+    const { size } = frame(cam, g, W / H);
+    let meshes = 0; g.traverse(o => { if (o.isMesh) meshes++; });
+    r.render(scene, cam); img.src = r.domElement.toDataURL("image/jpeg", 0.85);
+    cap.innerHTML += `<br><small>${size.toArray().map(v => v.toFixed(1)).join(" × ")} m · ${meshes} meshes</small>`;
+    window.__props[p.id] = { ok: true, meshes };
+    img.onclick = () => spin(p);
+  } catch (e) {
+    cap.innerHTML += `<br><small class="err">${e}</small>`;
+    window.__props[p.id] = { ok: false, err: String(e) };
+  }
+}
+let bigLoop = 0;
+async function spin(p) {
+  const big = document.getElementById("big"), cv = document.getElementById("bigcv");
+  big.style.display = "flex";
+  const br = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  br.setSize(cv.clientWidth, cv.clientHeight, false);
+  const scene = stage(), cam = new THREE.PerspectiveCamera(40, 1, 0.1, 2000);
+  const g = await load(p); scene.add(g);
+  const { c } = frame(cam, g, cv.clientWidth / cv.clientHeight);
+  const ctl = new OrbitControls(cam, cv); ctl.target.copy(c); ctl.update();
+  const my = ++bigLoop;
+  (function loop() { if (my !== bigLoop) return; br.render(scene, cam); requestAnimationFrame(loop); })();
+  big.onclick = e => { if (e.target === big) { big.style.display = "none"; bigLoop++; br.dispose(); } };
+}
+window.__done = true;
+</script>
+</body></html>

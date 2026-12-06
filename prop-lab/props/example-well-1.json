@@ -1,0 +1,16 @@
+{"materials": {
+  "rubble": {"color": "#8a7a68", "rough": 0.95},
+  "timber": {"color": "#4a3426", "rough": 0.9},
+  "slate": {"color": "#4b5260", "rough": 0.8},
+  "water": {"color": "#3a5a6a", "rough": 0.15, "metal": 0.3}},
+ "parts": [
+  {"type": "cyl", "r": 1.1, "h": 0.9, "pos": [0, 0, 0], "mat": "rubble"},
+  {"type": "cyl", "r": 0.9, "h": 0.05, "pos": [0, 0.86, 0], "mat": "water"},
+  {"type": "box", "size": [0.18, 2.2, 0.18], "pos": [-1.0, 0.9, 0], "mat": "timber", "rot": [0, 0, 3]},
+  {"type": "box", "size": [0.18, 2.2, 0.18], "pos": [1.0, 0.9, 0], "mat": "timber", "rot": [0, 0, -2]},
+  {"type": "box", "size": [2.4, 0.15, 0.15], "pos": [0, 2.85, 0], "mat": "timber"},
+  {"type": "roof", "kind": "gable", "size": [2.8, 0.9, 1.6], "pos": [0, 3.0, 0], "mat": "slate"},
+  {"type": "cyl", "r": 0.02, "h": 0.9, "pos": [0, 1.95, 0], "mat": "iron"},
+  {"type": "cyl", "r": [0.2, 0.16], "h": 0.3, "pos": [0, 1.65, 0], "mat": "timber"},
+  {"type": "lamp", "h": 2.2, "style": "lantern", "pos": [1.8, 0, 0.6], "mat": "iron"}
+ ]}

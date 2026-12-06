@@ -260,6 +260,7 @@
     let lastX = Infinity, lastZ = Infinity;
     return {
       get settled() { return ready || failed; }, // (the title screen waits for this)
+      get progress() { return ready || failed ? 1 : (pieces.size / needed.size) * 0.85; },
       get count() { let n = 0; for (const l of shown) n += housesOf(l, lots.indexOf(l)).length; return n; },
       update(x, z, near) {
         if (!ready || failed) return;

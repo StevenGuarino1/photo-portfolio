@@ -107,6 +107,10 @@
   .enter:disabled { cursor: wait; opacity: 0.75; animation: enterPulse 1.6s ease-in-out infinite; }
   .enter:disabled:hover { background: none; }
   .enter:disabled::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: enterDots 1.2s steps(4) infinite; }
+  /* The warm-up progress bar under the button */
+  .loadbar { width: 200px; height: 3px; margin: 2px auto 0; border-radius: 2px; background: rgba(231, 194, 125, 0.15); overflow: hidden; transition: opacity 0.6s; }
+  .loadbar i { display: block; height: 100%; width: 0; background: rgba(231, 194, 125, 0.9); border-radius: 2px; transition: width 0.35s ease-out; }
+  .loadbar.is-done { opacity: 0; }
   @keyframes enterPulse { 50% { border-color: rgba(231, 194, 125, 0.15); } }
   @keyframes enterDots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 
@@ -374,6 +378,7 @@
     <p class="kicker">Photographs</p>
     <h1>Steven Guarino</h1>
     <button class="enter" id="enter">Enter gallery</button>
+    <div class="loadbar" id="loadbar" aria-hidden="true"><i></i></div>
     <p class="hint desktop-only">Move the mouse to look around · W A S D to walk · Esc for settings</p>
     <p class="hint touch-only">Left thumb to walk · drag to look · ⚙ for settings</p>
     <p class="small" id="tierNote"></p>

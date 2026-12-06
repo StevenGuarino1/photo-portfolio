@@ -1103,6 +1103,7 @@
 
   let lastLoadCheck = 0;
   let roomsOnHold = false; // set while the site's window hands over (95-site.js)
+  let roomProg = 0; // share of the wanted rooms that are built (the start screen's progress bar)
   function manageRooms(now) {
     if (roomsOnHold || now - lastLoadCheck < 400) return;
     lastLoadCheck = now;
@@ -1114,6 +1115,7 @@
       const byDistance = doors.map((d) => ({ id: d.room, d: Math.hypot(me.x - d.center.x, me.z - d.center.z) })).sort((a, b) => a.d - b.d);
       for (const { id } of byDistance) if (want.length < Q.keep && !want.includes(id)) want.push(id);
     }
+    roomProg = want.length ? want.filter((id) => regions[id].loaded && !(regions[id].pending > 0)).length / want.length : 1;
     const missing = want.find((id) => !regions[id].loaded);
     if (missing) {
       const reg = regions[missing];
@@ -1568,17 +1570,26 @@
   {
     const btn = $("enter"), label = btn.textContent, t0 = performance.now(), win = [];
     btn.disabled = true; btn.textContent = "Getting ready";
-    let last = 0, good = 0;
+    // Progress bar: rooms built (half), the city's kit (30%), steady frames (20%); it never goes back.
+    const bar = $("loadbar"), fill = bar.firstElementChild;
+    let last = 0, good = 0, shown = 0;
     (function warm(now) {
+      const kit = regions.lobby?.api?.city?.kit;
       if (last) {
         const dt = now - last;
         win.push(dt); if (win.length > 90) win.shift();
         const med = [...win].sort((a, b) => a - b)[win.length >> 1];
-        const kitOk = regions.lobby?.api?.city?.kit?.settled ?? true;
+        const kitOk = kit?.settled ?? true;
         good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && kitOk && !document.hidden ? good + 1 : 0;
       }
       last = now;
-      if ((good >= 45 && now - t0 > 1500) || now - t0 > 40000) { btn.disabled = false; btn.textContent = label; return; }
+      shown = Math.max(shown, 0.5 * roomProg + 0.3 * (kit ? kit.progress : regions.lobby?.loaded ? 1 : 0) + 0.2 * Math.min(1, good / 45));
+      fill.style.width = `${(shown * 100).toFixed(1)}%`;
+      if ((good >= 45 && now - t0 > 1500) || now - t0 > 40000) {
+        btn.disabled = false; btn.textContent = label;
+        fill.style.width = "100%"; setTimeout(() => bar.classList.add("is-done"), 350);
+        return;
+      }
       requestAnimationFrame(warm);
     })(performance.now());
   }

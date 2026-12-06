@@ -77,6 +77,8 @@ def main():
     ap.add_argument("--thinking", default="high", help="thinkingLevel (high/low, or '' to omit)")
     ap.add_argument("--turns", type=int, default=6, help="max reply turns (1 + continues)")
     ap.add_argument("--out", help="reply folder (default: <prompt dir>/reply-api)")
+    ap.add_argument("--max-tokens", type=int, default=400000,
+                    help="spend cap: stop before another continue once in+out+thinking tokens pass this")
     ap.add_argument("--test", action="store_true", help="one tiny call to check key and model")
     a = ap.parse_args()
 
@@ -125,6 +127,10 @@ def main():
         print(f"  {len(text):,} chars, finish {fin}, {time.time() - t0:.0f} s -> {out / f'turn{n}.md'}")
         done = "END OF ROUND" in text and "CONTINUED" not in text[-200:]
         if done or (fin == "STOP" and "CONTINUED" not in text[-200:]):
+            break
+        spent = used["in"] + used["out"] + used["thoughts"]
+        if spent > a.max_tokens:
+            print(f"!! spend cap: {spent:,} tokens > --max-tokens {a.max_tokens:,}; not continuing")
             break
         contents += [content, {"role": "user", "parts": [{"text": CONTINUE}]}]
     else:

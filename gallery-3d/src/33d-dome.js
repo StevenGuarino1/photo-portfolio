@@ -311,8 +311,8 @@ function buildSkyDome(opts) {
   // Vertical inner flanged girder + wide horizontal underside soffit + outer glass clamping band
   // so they read as heavy, real iron with visible thickness/underside from street level AND from 15 km away.
   const bandConfigs = [
-    { hFrac: 0.35, yHeight: 38, inClear: 20, outDepth: 2.5, segs: 144, detailPerBay: 8, lightPerBay: 8 },
-    { hFrac: 0.70, yHeight: 28, inClear: 12, outDepth: 2.5, segs: 128, detailPerBay: 6, lightPerBay: 8 },
+    { hFrac: 0.35, yHeight: 48, inClear: 26, outDepth: 2.5, segs: 144, detailPerBay: 8, lightPerBay: 8 },
+    { hFrac: 0.70, yHeight: 36, inClear: 16, outDepth: 2.5, segs: 128, detailPerBay: 6, lightPerBay: 8 },
   ];
   const bandMeta = [];
 
@@ -491,6 +491,7 @@ function buildSkyDome(opts) {
       [-0.58, -3.20], // 10: web bottom left
       [-1.15, -3.35], // 11: inner flange top left
     ];
+    for (const p of prof) { p[0] *= 2; p[1] *= 2; } // (Claude 12-06, Steven: "beams a little bit bigger")
     const pCols = [
       IRON_DARK, IRON_FLANGE, IRON_DARK, IRON_MAIN, IRON_DARK, IRON_FLANGE,
       IRON_FLANGE, IRON_FLANGE, IRON_DARK, IRON_MAIN, IRON_DARK, IRON_FLANGE,

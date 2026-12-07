@@ -5,3 +5,6 @@ shrunk to 512 px (fetched 2026-12-03 for the sky city's walls and ground).
   concrete  Concrete034
   plaster   Plaster001
   grass     Grass005
+
+sky/milkyway_4k.jpg - NASA/Goddard Space Flight Center Scientific Visualization Studio, Deep Star Maps 2020 (svs.gsfc.nasa.gov/4851), milkyway_2020_4k.exr tone-mapped to JPG 2026-12-07. Gaia DR2: ESA/Gaia/DPAC.
+sky/stars.json - Yale Bright Star Catalogue, 5th rev. (Hoffleit & Warren; tdc-www.harvard.edu/catalogs/bsc5.html), stars mag <= 6.5: [raDeg, decDeg, vmag, B-V].

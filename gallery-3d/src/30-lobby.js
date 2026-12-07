@@ -317,6 +317,7 @@ ROOMS.lobby = {
     // ---------- Sky and light ----------
     const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), WX.skyMat);
     sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
+    sky.add(createStarField(WX.skyU)); // real bright stars (round 22, 30a-sky-stars.js); follow the sky sphere
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 48, 24), WX.skyMat));
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -3473,6 +3474,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const S = WX.skyU;
       S.sunDir.value.copy(sd); S.zen.value.copy(look.zen); S.hor.value.copy(look.hor); S.gnd.value.copy(look.gnd); S.sunCol.value.copy(L.sun);
       S.sunVis.value = smooth(e, -0.04, 0.02); S.moonVis.value = moonVis; S.stars.value = L.stars; S.aurora.value = 0;
+      celestialMatrix(todNow, S.celMat.value); // the stars turn with the time of day (round 22)
       rainMem = Math.max(rainMem * Math.exp(-dt / 55), rainHere);
       S.rainbow.value = clamp(rainMem * 1.4, 0, 1) * clamp(1 - rainHere * 1.6, 0, 1) * smooth(e, 0.01, 0.08) * (1 - smooth(coverHere, 0.45, 0.85)) * weatherHere;
       S.hue.value = Math.sin(t * 0.021) * 0.9 + Math.sin(t * 0.0083) * 0.6; S.cover.value = N.cover; S.dark.value = N.dark;

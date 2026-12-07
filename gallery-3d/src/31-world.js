@@ -118,6 +118,10 @@
       flash: U.flash,
       alt: U.alt,
       weatherHere: { value: 1 }, // 1 below clouds, 0 in the clear stratosphere
+      // Real night sky (round 22, 30a-sky-stars.js): celestial -> world rotation + NASA Milky Way map
+      celMat: { value: new THREE.Matrix3() },
+      mwMap: { value: loadMilkyWay((t) => { skyU.mwMap.value = t; skyU.mwReady.value = 1; }) },
+      mwReady: { value: 0 },
     };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -133,6 +137,9 @@
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;
+        uniform mat3 celMat;
+        uniform sampler2D mwMap;
+        uniform float mwReady;
         uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow, alt, weatherHere;
         uniform vec2 cloudOff;
         varying vec3 vDir;
@@ -244,59 +251,58 @@
           float discHi = smoothstep(0.99972, 0.99982, ms);
           col += hiSunCol * mix(discLo, discHi, hi) * mix(18.0, 26.0, hi) * sunVis * (1.0 - coverUp) * smoothstep(-0.01, 0.01, hLimb);
 
-          // --- Stars, Milky Way & Moon (emerge in dark zenith even by day above ~12 km!) ---
-          float skyMask = smoothstep(-0.015, 0.1, hLimb);
-          float hiStars = space * 0.55 * smoothstep(0.16, 0.68, hLimb);
-          float starAmt = max(stars * (1.0 - coverUp * 0.95), hiStars);
-          if (starAmt > 0.002) {
-            vec3 acc = vec3(0.0);
-            vec3 sd = rotAxis(d, normalize(vec3(0.0, 0.8, 0.6)), time * 0.004);
-            float wave = 0.72 + 0.28 * sin(time * 0.5 - dot(sd, normalize(vec3(1.0, 0.2, 0.4))) * 9.0);
-            for (int L = 0; L < 2; L++) {
-              float sc = L == 0 ? 160.0 : 330.0;
-              vec3 p = sd * sc;
-              vec3 c = floor(p);
-              float r = hash3(c + float(L) * 17.0);
-              vec3 off = vec3(hash3(c + 1.3), hash3(c + 2.7), hash3(c + 5.1)) - 0.5;
-              float dd = length(fract(p) - 0.5 - off * 0.5);
-              float tw = (0.65 + 0.35 * sin(time * (1.5 + r * 9.0) + r * 60.0)) * wave;
-              float s = step(L == 0 ? 0.993 : 0.985, r) * (1.0 - smoothstep(0.0, 0.28, dd)) * tw;
-              vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.86, 0.7), hash3(c + 9.0));
-              tint = mix(tint, hueShift(vec3(1.0, 0.45, 0.75), time * 0.06 + hash3(c + 6.0) * 6.28), 0.4);
-              acc += tint * s * (L == 0 ? 3.5 : 1.3) * (0.5 + pow(hash3(c + 4.0), 3.0) * 3.0);
+          // --- Real Milky Way, airglow & meteors (round 22; the bright point stars are a Points layer, 30a-sky-stars.js) ---
+          float skyMask = smoothstep(-0.008, 0.022, hLimb);
+          float clearSky = 1.0 - coverUp * 0.95;
+          float hExt = 1.0 - smoothstep(0.0, 0.15, hLimb);
+          vec3 extCol = exp(-hExt * hExt * vec3(1.1, 1.65, 2.55)) * skyMask;
+          // faint greenish 557.7 nm airglow band hugging the true limb at night (seen from high up)
+          float airVis = stars * clearSky * smoothstep(4000.0, 15000.0, alt);
+          if (airVis > 0.002 && hLimb > -0.01 && hLimb < 0.09) {
+            float agBand = exp(-pow((hLimb - 0.016) / 0.014, 2.0)) * smoothstep(-0.005, 0.008, hLimb);
+            float agMod = 0.85 + 0.15 * sin(atan(d.z, d.x) * 3.0 + time * 0.015);
+            col += vec3(0.32, 0.78, 0.27) * agBand * agMod * airVis * 0.045;
+          }
+          // NASA SVS map, J2000 plate carree: centre = RA 0h, RA grows to the left, top = Dec +90
+          float mwVis = stars * clearSky * mwReady;
+          if (mwVis > 0.002 && skyMask > 0.001) {
+            vec3 cdir = normalize(d * celMat);
+            vec2 mwUv = vec2(0.5 - atan(cdir.y, cdir.x) * 0.15915494, 0.5 + asin(clamp(cdir.z, -1.0, 1.0)) * 0.31830989);
+            vec2 mwDx = dFdx(mwUv), mwDy = dFdy(mwUv);
+            mwDx.x = fract(mwDx.x + 0.5) - 0.5;
+            mwDy.x = fract(mwDy.x + 0.5) - 0.5;
+            vec3 mwTex = textureGrad(mwMap, mwUv, mwDx * 1.8, mwDy * 1.8).rgb; // Claude: x1.8 = one mip softer, hides the map's faint-star grain
+            vec3 mwLin = pow(max(mwTex, vec3(0.0)), vec3(2.2));
+            float mwLum = dot(mwLin, vec3(0.2126, 0.7152, 0.0722));
+            float mwShape = pow(max(mwLum - 0.006, 0.0), 1.3) / max(mwLum, 1e-5); // Claude: higher black point, darker gaps
+            vec3 mw = mwLin * mwShape;
+            float mDot = max(dot(d, moonDir), 0.0);
+            float moonDim = (1.0 - moonVis * mix(0.50, 0.22, space)) * (1.0 - moonVis * 0.35 * pow(mDot, 6.0));
+            col += mw * mix(0.25, 0.62, space) * mwVis * moonDim * extCol; // Claude: was 0.38-1.15, blown out
+          }
+          // rare, realistic meteors (about one every 1-3 min, short, thin, white-yellow)
+          float metVis = stars * clearSky;
+          if (metVis > 0.01 && skyMask > 0.001) {
+            float P = 110.0;
+            float cyc = floor(time / P);
+            float t0 = 5.0 + hash3(vec3(cyc, 1.0, 9.0)) * 90.0;
+            float ph = (time - cyc * P) - t0;
+            float dur = 0.28 + hash3(vec3(cyc, 0.0, 8.0)) * 0.27;
+            if (ph >= 0.0 && ph < dur && hash3(vec3(cyc, 0.0, 7.0)) < 0.85) {
+              vec3 s0 = normalize(vec3(hash3(vec3(cyc, 0.0, 1.0)) - 0.5, 0.35 + hash3(vec3(cyc, 0.0, 2.0)) * 0.65, hash3(vec3(cyc, 0.0, 3.0)) - 0.5));
+              vec3 rnd = normalize(vec3(hash3(vec3(cyc, 0.0, 4.0)) - 0.5, -0.4, hash3(vec3(cyc, 0.0, 6.0)) - 0.5));
+              vec3 dirT = normalize(rnd - s0 * dot(rnd, s0));
+              vec3 nrm = normalize(cross(s0, dirT));
+              float u = ph / dur;
+              float headA = u * 0.22;
+              float a = atan(dot(d, dirT), dot(d, s0));
+              float tail = 0.055;
+              float inSeg = step(headA - tail, a) * step(a, headA) * step(0.0, dot(d, s0));
+              float along = clamp((a - (headA - tail)) / tail, 0.0, 1.0);
+              float off2 = abs(dot(d, nrm));
+              float streak = inSeg * along * along * (1.0 - smoothstep(0.00015, 0.00075, off2));
+              col += vec3(1.0, 0.97, 0.88) * streak * sin(u * 3.14159) * 4.5 * metVis * extCol;
             }
-            vec3 mwN = normalize(vec3(0.42, 0.3, 0.86));
-            float off = dot(sd, mwN);
-            float band = exp(-off * off / 0.022);
-            float dust = fbm3(sd * 7.0 + 3.0);
-            float lanes = smoothstep(0.38, 0.62, fbm3(sd * 13.0));
-            vec3 mw = mix(vec3(0.45, 0.5, 0.8), vec3(0.95, 0.8, 0.65), dust) * band * (0.3 + 0.9 * dust) * (0.35 + 0.65 * lanes);
-            vec3 p3 = sd * 620.0;
-            float r3 = hash3(floor(p3));
-            acc += vec3(0.8, 0.85, 1.0) * step(0.97, r3) * band * (1.0 - smoothstep(0.0, 0.3, length(fract(p3) - 0.5))) * 0.9;
-            for (int k = 0; k < 2; k++) {
-              float P = 7.0 + float(k) * 4.3;
-              float tk = time + float(k) * 3.7;
-              float cyc = floor(tk / P);
-              float ph = tk - cyc * P;
-              float dur = 0.8 + hash3(vec3(cyc, float(k), 8.0)) * 0.6;
-              if (ph < dur && hash3(vec3(cyc, float(k), 7.0)) < 0.7) {
-                vec3 s0 = normalize(vec3(hash3(vec3(cyc, float(k), 1.0)) - 0.5, 0.45 + hash3(vec3(cyc, float(k), 2.0)) * 0.6, hash3(vec3(cyc, float(k), 3.0)) - 0.5));
-                vec3 rnd = normalize(vec3(hash3(vec3(cyc, float(k), 4.0)) - 0.5, -0.4, hash3(vec3(cyc, float(k), 6.0)) - 0.5));
-                vec3 dirT = normalize(rnd - s0 * dot(rnd, s0));
-                vec3 nrm = normalize(cross(s0, dirT));
-                float u = ph / dur;
-                float headA = u * 0.4;
-                float a = atan(dot(d, dirT), dot(d, s0));
-                float tail = 0.13;
-                float inSeg = step(headA - tail, a) * step(a, headA) * step(0.0, dot(d, s0));
-                float along = clamp((a - (headA - tail)) / tail, 0.0, 1.0);
-                float off2 = abs(dot(d, nrm));
-                float streak = inSeg * along * along * (1.0 - smoothstep(0.0003, 0.0014, off2));
-                acc += vec3(1.0, 0.94, 0.82) * streak * sin(u * 3.14159) * 6.0;
-              }
-            }
-            col += (acc * starAmt + mw * 0.22 * stars * (1.0 - coverUp * 0.95)) * skyMask;
           }
           if (moonVis > 0.002) {
             float mm = dot(d, moonDir);

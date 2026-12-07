@@ -98,6 +98,19 @@ research/university campus, light industry by the rim with freight lifts.
   Driving across at 100 km/h = ~6 min. Bigger than this mostly adds empty land.
 - Performance floor: 60 fps at 1080p on the second PC (GTX 1080 Ti, on the LAN) = add it to the gate.
 
+## Claude's improvements (proposed 2026-12-07, not decided)
+1. Sky Well = the city's cross-section: walls show the layers going down (villas on top, then pink-lit farm
+   halls, then industry, then the glowing engines at the bottom). The whole class story in one view.
+2. Daily commute: workers ride lifts up from the rim/underground every morning through checkpoints and back
+   down at night. Cheap to simulate, makes the city feel alive, tells the story.
+3. Wind from the air system: big vents/fans drive a slow circulation; ridges give ridge lift, vents and the
+   Sky Well give thermals. Real glider physics needs this (no wind = no soaring).
+4. Drivable land: roads max ~10-12% grade; tall ridges get switchbacks and a few tunnels.
+5. Build in rings: core + 2-3 neighbourhoods fully detailed first; the rest procedural/placeholder until
+   later. Content is the real limit at GTA-V size, not the GPU.
+6. Metro = fast travel between districts; stations = where crowds spawn.
+7. Underground drawn separately (only when you're in it), so doubling the space doesn't double the cost.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

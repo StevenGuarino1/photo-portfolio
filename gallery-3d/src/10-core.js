@@ -77,7 +77,9 @@
     ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true, scale: 0.85, scaleLo: 1.0 },
   };
   const urlQ = new URLSearchParams(location.search).get("quality");
-  if (urlQ && (urlQ === "auto" || TIERS[urlQ])) settings.quality = urlQ;
+  // (Claude 12-07, Steven: "always have it start on high") every visit starts on High; ?quality= or the settings
+  // menu can still change it for that visit.
+  settings.quality = urlQ && (urlQ === "auto" || TIERS[urlQ]) ? urlQ : "high";
   let tierName = settings.quality === "auto" ? autoQuality() : TIERS[settings.quality] ? settings.quality : autoQuality();
   let Q = { ...TIERS[tierName] };
   const motion = () => (settings.reduceMotion ? 0.2 : 1);

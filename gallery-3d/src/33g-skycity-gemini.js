@@ -3461,9 +3461,11 @@
     const apt = C.skyWell?.tower;
     if (apt && !/[?&]spawn=pad/.test(location.search)) {
       const W = C.layout.WELL.c, du0 = W[0] - apt.u, dv0 = W[1] - apt.v, l = Math.hypot(du0, dv0) || 1, du = du0 / l, dv = dv0 / l;
-      const [axz, azz] = XZ(apt.u + du * 12, apt.v + dv * 12);
+      // (Claude 12-07, Steven: 'put user at the balcony apt') 21 m out = middle of the teak terrace (tower-local z 17..25),
+      // was 12 m = inside the living room.
+      const [axz, azz] = XZ(apt.u + du * 21, apt.v + dv * 21);
       const dx = du * D.x + dv * Pv.x, dz = du * D.y + dv * Pv.y;
-      start = { x: axz, z: azz, y: C.y + apt.y, yaw: Math.atan2(-dx, -dz), pitch: -0.15 };
+      start = { x: axz, z: azz, y: C.y + apt.y, yaw: Math.atan2(-dx, -dz), pitch: -0.08 };
     }
     const tmpC = new THREE.Color();
     const appr = { k: 0, landed: false };

@@ -211,6 +211,14 @@
           <span>Lighting</span>
           <span class="pill" id="pill-night">DAY</span>
         </button>
+        <button class="btn" id="btn-street">
+          <span>Scale check (city street)</span>
+          <span class="pill" id="pill-street">OFF</span>
+        </button>
+        <button class="btn" id="btn-size">
+          <span>Wedge size</span>
+          <span class="pill" id="pill-size">100%</span>
+        </button>
       </div>
     </div>
 
@@ -1831,6 +1839,62 @@
     groundDisc.receiveShadow = true;
     scene.add(groundDisc);
 
+    // ---- Scale check (Claude, 12-07): real Sky City sizes from the game ----
+    // Floors 3.55 m (33w-skywell.js FLOOR_H); local streets 9 m, collectors 14 m (33g-skycity-gemini.js).
+    // Two tower faces either side of the Wedge, a 1.8 m person, and a 6 m car-length marker.
+    const FLOOR_H = 3.55, FLOORS = 14;
+    const streetGroup = new THREE.Group();
+    streetGroup.visible = false;
+    scene.add(streetGroup);
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.85 });
+    const slabMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c6, roughness: 0.8 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x3a4d62, roughness: 0.25, metalness: 0.3 });
+    const towerSides = [];
+    for (const side of [-1, 1]) {
+      const g = new THREE.Group();
+      const H = FLOOR_H * FLOORS, L = 44, D = 10;
+      const core = new THREE.Mesh(new THREE.BoxGeometry(D, H, L), glassMat);
+      core.position.set(side * D * 0.5, H * 0.5, 0);
+      core.castShadow = core.receiveShadow = true;
+      g.add(core);
+      for (let i = 0; i <= FLOORS; i++) {           // floor slab edges, one per storey
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, L), slabMat);
+        slab.position.set(0, i * FLOOR_H + 0.22, 0);
+        g.add(slab);
+      }
+      for (let z = -L / 2; z <= L / 2; z += 4.5) {  // window mullions every 4.5 m
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, 0.35), wallMat);
+        m.position.set(0, H * 0.5, z);
+        g.add(m);
+      }
+      g.userData.side = side;
+      streetGroup.add(g);
+      towerSides.push(g);
+    }
+    // person: 1.8 m
+    const personMat = new THREE.MeshStandardMaterial({ color: 0xe07133, roughness: 0.6 });
+    const person = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.1, 4, 10), personMat);
+    body.position.y = 0.77;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), personMat);
+    head.position.y = 1.67;
+    person.add(body, head);
+    person.traverse(o => { o.castShadow = true; });
+    person.position.set(2.2, 0, 6.2);
+    scene.add(person);
+    const STREETS = [null, { w: 9, label: '9 m STREET' }, { w: 14, label: '14 m MAIN' }];
+    let streetIdx = 0;
+    const applyStreet = () => {
+      const s = STREETS[streetIdx];
+      streetGroup.visible = !!s;
+      if (s) for (const g of towerSides) g.position.x = g.userData.side * s.w * 0.5;
+      groundDisc.visible = !s;
+      scene.fog.density = s ? 0.004 : 0.011;
+      controls.maxDistance = s ? 90 : 32;
+    };
+    const SIZES = [1, 0.8, 0.65, 0.5];
+    let sizeIdx = 0;
+
     // Subtle night starfield dome (shown only in Night mode)
     const starPositions = new Float32Array(700 * 3);
     for (let i = 0; i < 700; i++) {
@@ -1956,6 +2020,37 @@
       applyDayNightStage();
     });
 
+    const btnStreet = document.getElementById('btn-street');
+    const pillStreet = document.getElementById('pill-street');
+    btnStreet.addEventListener('click', () => {
+      streetIdx = (streetIdx + 1) % STREETS.length;
+      btnStreet.classList.toggle('active', streetIdx > 0);
+      pillStreet.textContent = STREETS[streetIdx] ? STREETS[streetIdx].label : 'OFF';
+      applyStreet();
+      if (streetIdx > 0) { camera.position.set(0, 9, 30); controls.target.set(0, 3, 0); controls.update(); }
+    });
+    const btnSize = document.getElementById('btn-size');
+    const pillSize = document.getElementById('pill-size');
+    btnSize.addEventListener('click', () => {
+      sizeIdx = (sizeIdx + 1) % SIZES.length;
+      btnSize.classList.toggle('active', sizeIdx > 0);
+      pillSize.textContent = `${Math.round(SIZES[sizeIdx] * 100)}%`;
+    });
+    // ?street=9|14 and ?size=0.65 for quick links / screenshots
+    {
+      const q = new URLSearchParams(location.search);
+      const sw = Number(q.get('street'));
+      const si = STREETS.findIndex(s => s && s.w === sw);
+      if (si > 0) { streetIdx = si; btnStreet.classList.add('active'); pillStreet.textContent = STREETS[si].label; applyStreet(); }
+      if (si > 0 || q.get('cam') === 'street') {    // look down the street like a chase cam
+        camera.position.set(0, 9, 30);
+        controls.target.set(0, 3, 0);
+        controls.update();
+      }
+      const sz = SIZES.indexOf(Number(q.get('size')));
+      if (sz > 0) { sizeIdx = sz; btnSize.classList.add('active'); pillSize.textContent = `${Math.round(SIZES[sz] * 100)}%`; }
+    }
+
     // Initial load
     loadVariant('A');
     applyDayNightStage();
@@ -1971,7 +2066,10 @@
     const tick = () => {
       requestAnimationFrame(tick);
       const dt = Math.min(clock.getDelta(), 0.05);
-      if (currentWedge) currentWedge.userData.update(dt);
+      if (currentWedge) {
+        currentWedge.userData.update(dt);
+        currentWedge.scale.setScalar(SIZES[sizeIdx]);  // size test; pads still touch y=0 since scale is about the origin
+      }
       controls.update();
       renderer.render(scene, camera);
     };

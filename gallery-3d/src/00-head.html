@@ -381,6 +381,32 @@
   .fade.is-on { opacity: 1; }
 
   /* ---------- Performance / FPS overlay ---------- */
+  /* Time of day slider: bottom left, out of the way. */
+  .tod-bar {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 12;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 12px;
+    border: 1px solid var(--panel-edge);
+    border-radius: 999px;
+    background: rgba(12, 13, 17, 0.55);
+    color: var(--fg);
+    font: 500 12px/1 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.6;
+    transition: opacity 200ms ease;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  .tod-bar:hover { opacity: 1; }
+  .tod-bar[hidden] { display: none; }
+  .tod-bar input { width: 140px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .tod-bar span { min-width: 64px; }
+
   .fps-hud {
     position: fixed;
     right: max(14px, env(safe-area-inset-right, 0px));
@@ -447,6 +473,7 @@
 </div>
 <div class="stick touch-only" id="stick" hidden><div class="knob"></div></div>
 <p class="hint-bar" id="hint" hidden></p>
+<div class="tod-bar" id="todBar" hidden><span id="todLabel"></span><input type="range" id="todSlider" min="0" max="24" step="0.25" aria-label="Time of day"></div>
 
 <div class="menu" id="menu" hidden>
   <div class="menu-panel" role="dialog" aria-label="Settings">
@@ -460,14 +487,12 @@
       <h3>Go to</h3>
       <div class="rooms" id="roomList"></div>
     </section>
-    <section>
-      <h3>Sky <span class="small" style="color:var(--faint);font-weight:400">in the building</span></h3>
-      <div class="row"><label for="todSlider">Time of day <span id="todLabel"></span></label><input type="range" id="todSlider" min="0" max="24" step="0.25"></div>
+    <section hidden>
       <div class="seg" id="weatherSeg">
         <button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="storm">Storm</button>
       </div>
     </section>
-    <section>
+    <section hidden>
       <h3>Quality</h3>
       <div class="seg" id="qualitySeg">
         <button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra">Ultra</button>
@@ -477,7 +502,7 @@
     </section>
     <section>
       <h3>Comfort and sound</h3>
-      <div class="row"><label for="motionToggle">Reduce motion</label><button class="toggle" id="motionToggle" aria-pressed="false" aria-label="Reduce motion"></button></div>
+      <div class="row" hidden><label for="motionToggle">Reduce motion</label><button class="toggle" id="motionToggle" aria-pressed="false" aria-label="Reduce motion"></button></div>
       <div class="row"><label for="volume">Volume</label><input type="range" id="volume" min="0" max="100" step="1"></div>
       <div class="row"><label for="muteToggle">Mute</label><button class="toggle" id="muteToggle" aria-pressed="false" aria-label="Mute"></button></div>
       <div class="row desktop-only"><label for="sensitivity">Mouse sensitivity</label><input type="range" id="sensitivity" min="30" max="250" step="5"></div>
@@ -485,23 +510,9 @@
     <section>
       <h3>Controls</h3>
       <dl class="keys desktop-only">
-        <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows</dt><dd>Walk</dd>
-        <dt>Mouse</dt><dd>Look (click the scene first)</dd>
         <dt><kbd>Shift</kbd></dt><dd>Walk faster</dd>
         <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn</dd>
-        <dt><kbd>F</kbd></dt><dd>View the photo in front of you</dd>
-        <dt><kbd>H</kbd></dt><dd>Back to the lobby</dd>
-        <dt><kbd>M</kbd></dt><dd>Reduce motion on/off</dd>
-        <dt><kbd>T</kbd> / <kbd>Shift</kbd>+<kbd>T</kbd></dt><dd>Time of day, an hour on / back (in the building)</dd>
-        <dt><kbd>Y</kbd></dt><dd>Change the weather (in the building)</dd>
-        <dt><kbd>F3</kbd></dt><dd>Toggle FPS / performance overlay</dd>
-        <dt><kbd>Esc</kbd></dt><dd>This menu</dd>
-      </dl>
-      <dl class="keys touch-only">
-        <dt>Left thumb</dt><dd>Walk with the joystick</dd>
-        <dt>Drag</dt><dd>Look around</dd>
-        <dt>Photo card</dt><dd>Tap to view full screen</dd>
-        <dt>⌂</dt><dd>Back to the lobby</dd>
+        <dt><kbd>F</kbd></dt><dd>Interact</dd>
       </dl>
     </section>
     <button class="resume" id="resume">Back to the gallery</button>

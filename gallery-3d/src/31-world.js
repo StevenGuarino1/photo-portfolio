@@ -29,7 +29,7 @@
     const WEATHER_NAMES = { clear: "Clear", cloudy: "Cloudy", rain: "Rain", storm: "Storm" };
     const state = {
       tod: typeof settings.tod === "number" ? settings.tod : 17.4,
-      weather: WEATHERS[settings.weather] ? settings.weather : "clear",
+      weather: "clear", // weather effects hidden for now (Steven 12-07); was settings.weather
     };
     const now = { ...WEATHERS[state.weather] };
 
@@ -980,7 +980,7 @@
     const fmt = (h) => {
       const hh = Math.floor(h) % 24;
       const mm = Math.floor((h - Math.floor(h)) * 60);
-      return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+      return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
     };
     function syncUI() {
       if (timeSlider) timeSlider.value = String(Math.round(state.tod * 4) / 4);
@@ -1017,7 +1017,7 @@
     const ORDER = ["clear", "cloudy", "rain", "storm"];
     function onKey(code, shift) {
       if (code === "KeyT") setTime(Math.round(state.tod + (shift ? -1 : 1)), { say: true });
-      if (code === "KeyY") setWeather(ORDER[(ORDER.indexOf(state.weather) + 1) % ORDER.length], { say: true });
+      if (false && code === "KeyY") setWeather(ORDER[(ORDER.indexOf(state.weather) + 1) % ORDER.length], { say: true });
     }
     addEventListener("keydown", (e) => {
       if (!running || menuOpen || viewerOpen || e.target.closest?.("input, select, textarea")) return;

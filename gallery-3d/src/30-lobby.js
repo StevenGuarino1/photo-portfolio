@@ -2766,19 +2766,15 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     const PEAK_SPOT = { x: dragon.peakA.x, z: dragon.peakA.z, y: dragon.peakA.y + GROUND_Y + 2 };
     const VALLEY_SPOT = { x: 6, z: -15, y: GROUND_Y + 0.1 };
     if (ISLAND) makeGroundPad(VALLEY_SPOT.x, VALLEY_SPOT.y, VALLEY_SPOT.z, 0x8affb8, 20);
-    makeGroundPad(LAKE_SPOT.x, LAKE_SPOT.y, LAKE_SPOT.z, 0x6ad4ff, 18);
-    makeGroundPad(PEAK_SPOT.x, PEAK_SPOT.y, PEAK_SPOT.z, 0xff9b6a, 22);
 
     // ---------- Waypoints: HUD markers (M toggles, N cycles autopilot) + Tall Soft Light Beams ----------
     const WAYPOINTS = [
       { id: "gallery", name: ISLAND ? "Gallery Island" : "Gallery", x: 6, y: 0, z: -15, yaw: 0.35, color: "#ffd58a", hex: 0xffd58a, far: false },
       { id: "skycity", name: "Sky City · Gate Pad", x: PAD.x, y: PAD.y, z: PAD.z, yaw: null, color: "#8fe2ff", hex: 0x8fe2ff, ownBeam: true },
       ...(ISLAND ? [{ id: "valley", name: "Valley Base", x: VALLEY_SPOT.x, y: VALLEY_SPOT.y, z: VALLEY_SPOT.z, yaw: 0.35, color: "#8affb8", hex: 0x8affb8, far: true }] : []),
-      { id: "lake", name: "Glacial Lake", x: LAKE_SPOT.x, y: LAKE_SPOT.y, z: LAKE_SPOT.z, yaw: 0, color: "#6ad4ff", hex: 0x6ad4ff, far: true },
-      { id: "peak", name: "Dragon's Peak", x: PEAK_SPOT.x, y: PEAK_SPOT.y, z: PEAK_SPOT.z, yaw: 0, color: "#ff9b6a", hex: 0xff9b6a, far: true },
     ];
     let wpIdx = 1; // default autopilot destination: Sky City · Gate Pad
-    let wpOn = true;
+    let wpOn = false; // points of interest off (Steven 12-07): no markers, no beams; M still shows markers
 
     // Soft tall light columns rising from each waypoint (visible day & night, fading up close!)
     const wpBeamTex = canvasTex(4, 256, (g, w, h) => {
@@ -2789,7 +2785,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     }, { repeat: false });
     const wpBeams = [];
     for (const wp of WAYPOINTS) {
-      if (wp.ownBeam) continue;
+      if (wp.ownBeam || true) continue; // POI beams off (Steven 12-07)
       const kU = { value: wp.far ? 16 : 1 };
       const bm = farLayer(new THREE.MeshBasicMaterial({ map: wpBeamTex, color: wp.hex, transparent: true, opacity: 0.16, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), `wpBeam_${wp.id}`, kU);
       bm.blending = THREE.AdditiveBlending;

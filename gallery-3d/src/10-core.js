@@ -1916,10 +1916,11 @@
     titleEl.classList.add("is-leaving");
     setTimeout(() => (titleEl.hidden = true), 650);
     hudTop.hidden = false;
+    $("todBar").hidden = false;
     if (TOUCH) stick.hidden = false;
     else {
       hint.hidden = false;
-      hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · M waypoints · F to view a photo · Esc for settings";
+      hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · F to interact · Esc for settings";
     }
     running = true;
     startAudio();

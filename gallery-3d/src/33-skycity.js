@@ -2419,8 +2419,8 @@
       cs.mod += (Math.random() - 0.5) * dt * 2; cs.mod *= Math.exp(-dt * 0.6);
       const downtown = 1 - 0.6 * Math.min(1, Math.max(0, (r - 400) / 800));
       cs.hum.gain.setTargetAtTime(low * 0.22 * (1 - night * 0.35), now, 0.5);
-      cs.crowd.gain.setTargetAtTime(low * (1 - Math.min(1, Math.max(0, ht) / 60)) * downtown * (1 - night * 0.7) * (0.1 + cs.mod * 0.04), now, 0.4);
-      cs.wind.gain.setTargetAtTime(inside * Math.min(1, Math.max(0, (ht - 40) / 260)) * 0.12, now, 0.6);
+      cs.crowd.gain.setTargetAtTime(low * (1 - Math.min(1, Math.max(0, ht) / 60)) * downtown * (1 - night * 0.7) * (0.03 + cs.mod * 0.015), now, 0.4); // was 0.1: hiss read as rain
+      cs.wind.gain.setTargetAtTime(0, now, 0.6); // off: high hiss sounded like constant rain (Steven 12-07)
       // the odd horn, the odd bell
       const pan = (g) => { const p2 = ctx.createStereoPanner(); p2.pan.value = Math.random() * 1.6 - 0.8; g.connect(p2).connect(audio.master); };
       csHorn -= dt;

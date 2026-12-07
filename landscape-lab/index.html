@@ -114,7 +114,8 @@
   <div id="hud">Loading Sky City v2&hellip;</div>
   <div id="help">
     <div><kbd>Click</kbd> lock mouse &middot; <kbd>Esc</kbd> unlock</div>
-    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly &middot; <kbd>Q</kbd>/<kbd>E</kbd> down/up &middot; <kbd>Shift</kbd> fast</div>
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly &middot; <kbd>Space</kbd> up &middot; <kbd>Shift</kbd> down</div>
+    <div><kbd>Wheel</kbd> speed: <span id="st-spd">400</span> m/s (20&ndash;5000)</div>
     <div><kbd>1</kbd>&ndash;<kbd>6</kbd> viewpoints &middot; <kbd>Z</kbd> zones: <span id="st-z">OFF</span></div>
     <div><kbd>B</kbd> buildings: <span id="st-b">ON</span> &middot; <kbd>O</kbd> 1.5km ring: <span id="st-o">ON</span></div>
   </div>
@@ -1038,8 +1039,19 @@
       camera.rotation.set(pitch, yaw, 0, "YXZ");
     });
 
+    // Fly speed: mouse wheel up = faster, down = slower (x1.25 per notch)
+    let flySpeed = 400;
+    let speedNow = 400;
+    const stSpd = document.getElementById("st-spd");
+    window.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      flySpeed = Math.min(5000, Math.max(20, flySpeed * (e.deltaY < 0 ? 1.25 : 0.8)));
+      stSpd.textContent = Math.round(flySpeed);
+    }, { passive: false });
+
     window.addEventListener("keydown", (e) => {
       const code = e.code;
+      if (code === "Space") e.preventDefault();
       keys[code] = true;
 
       if (code >= "Digit1" && code <= "Digit6") {
@@ -1125,8 +1137,9 @@
       ringHead = (ringHead + 1) % RING_CAP;
       if (ringLen < RING_CAP) ringLen++;
 
-      // Fly movement: normal 95 m/s, Shift 280 m/s (crosses 7.5 km in ~27 s)
-      const speed = keys["ShiftLeft"] || keys["ShiftRight"] ? 280 : 95;
+      // Fly movement: speed set by the mouse wheel (20..5000 m/s), eased so changes feel smooth
+      speedNow += (flySpeed - speedNow) * Math.min(1, dt * 6);
+      const speed = speedNow;
       vMove.set(0, 0, 0);
 
       vFwd.set(0, 0, -1).applyEuler(camera.rotation);
@@ -1136,8 +1149,8 @@
       if (keys["KeyS"]) vMove.sub(vFwd);
       if (keys["KeyD"]) vMove.add(vRight);
       if (keys["KeyA"]) vMove.sub(vRight);
-      if (keys["KeyE"]) vMove.y += 1;
-      if (keys["KeyQ"]) vMove.y -= 1;
+      if (keys["Space"] || keys["KeyE"]) vMove.y += 1;
+      if (keys["ShiftLeft"] || keys["ShiftRight"] || keys["KeyQ"]) vMove.y -= 1;
 
       if (vMove.lengthSq() > 0) {
         vMove.normalize().multiplyScalar(speed * dt);
@@ -1185,6 +1198,7 @@
             <span class="muted">zone:</span><strong>${gZone}</strong>
             <span class="muted">ground:</span><span>${gH.toFixed(1)}m</span>
             <span class="muted">camY:</span><span>${camera.position.y.toFixed(0)}m</span>
+            <span class="muted">spd:</span><span>${Math.round(speedNow)}</span>
           </div>
           ${statsFooterHtml}
         `;

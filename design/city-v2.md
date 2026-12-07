@@ -24,12 +24,17 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
 - Forest valleys.
 - Sightlines: from anywhere you should see something cool in the distance.
 
-## Scale - DECIDED 2026-12-07: radius x2.5
-- Was: radius 1,500 m (3 km across, ~7 km2), 7,234 buildings, dome at 18 km altitude.
-- Now: radius 3,750 m (7.5 km across, ~44 km2, ~6x the area).
-- 30-40% of it forest valleys / lake / parks, so buildings stay ~25-35k (roomy, not crammed).
-- Dome taller in proportion = room for much taller core towers. Haze softens the far wall.
-- Must come first: freeze fix + far-distance LOD (cheap stand-ins for far buildings). Scale-up waits on both.
+## Scale - WORKING SIZE 2026-12-07: radius 6 km (Steven: 3.75 km too small)
+- Original: radius 1,500 m (3 km across, ~7 km2), 7,234 buildings, dome at 18 km altitude.
+- Round 26 landscape lab: radius 3,750 m (7.5 km across, ~44 km2). Steven flew it: doesn't like it, too small.
+- NOW: radius 6,000 m = 12 km across = ~113 km2 = 16x the original, ~2.5x round 26, a bit bigger than GTA V's map.
+- Crossing: ~7 min at 100 km/h, ~20 min by cart (~35 km/h) -> the metro matters.
+- Rough land budget (113 km2): mega-tower core ~5 | 8-12 neighbourhoods for the 250k rich ~25 (~10k/km2) |
+  farms + grow towers ~10 | forest, lake, valleys, parks ~50 (~45%) | 2 villages + 1-2 estates ~5 |
+  rim band for the 750k (~500 m deep ring) ~18.
+- Rule: the extra land is countryside, not more city (buildings stay ~30k-ish). Far dome wall must still read
+  (light haze, bold ribs/crown).
+- Must come first: freeze fix + far-distance LOD (terrain chunks + building stand-ins). Float precision fine.
 
 ## Gemini rounds
 - Round 26 (landscape lab) SENT 2026-12-07: for-gemini/round26-landscape/ (PROMPT.md, excerpt, FULL-PASTE.txt).
@@ -166,11 +171,11 @@ research/university campus, light industry by the rim with freight lifts.
 
 ## NEXT (handoff 2026-12-07 evening)
 1. Needs list sized to ~1M people (future-tech lens), with above/below placement.
-2. Surface land-use map (radius 5 km, not locked).
+2. Surface land-use map (radius 6 km, working size).
 3. Transport network, then one card per district.
 
 ## Still to talk
-1. ~~Scale~~ (decided).
+1. ~~Scale~~ (radius 6 km, working size 2026-12-07).
 2. Centre structure: the Spine vs the Earth Memorial.
 3. District list (what replaces the filler).
 4. Greenery / forest that reads from far.

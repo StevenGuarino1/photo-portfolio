@@ -31,6 +31,11 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
 - Dome taller in proportion = room for much taller core towers. Haze softens the far wall.
 - Must come first: freeze fix + far-distance LOD (cheap stand-ins for far buildings). Scale-up waits on both.
 
+## Gemini rounds
+- Round 26 (landscape lab) SENT 2026-12-07: for-gemini/round26-landscape/ (PROMPT.md, excerpt, FULL-PASTE.txt).
+  New sky-terrain.js (pure height/zone functions, R = 3,750) + landscape-lab.html (fly cam, keys 1-6 viewpoints,
+  Z zones, B placeholder buildings, O old-size ring, perf HUD). Acceptance checks are in the prompt.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

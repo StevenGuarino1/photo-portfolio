@@ -41,6 +41,15 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
   western 'Cloudspine' ridge, max 47 deg). Frame-time gate not yet checked in a visible window.
   Zones: core 16%, city 31%, forest 28%, lake 3%, park 4%, flat 7%, well 1%, rim 9%.
 
+## Bigger than 2.5x? (open, 2026-12-07)
+- Steven asked; Claude: up to ~4x wide (~12 km) is fine IF the extra land is countryside, not more city
+  (same ~30k buildings). Needs chunked terrain LOD + building LOD (needed anyway).
+- Steven: farms would be cool. The far dome wall should NOT vanish in haze: keep haze light, make ribs/crown
+  bold enough to read 10-15 km away.
+- Countryside ideas on the table (Claude's ranked list, nothing picked yet): terraced farms (rice terraces /
+  vineyards), aqueduct + river with waterfalls, glowing greenhouse/vertical-farm towers, villages and estates
+  with a scenic train loop, pastures with animals, seed vault / Earth archive, orchards, lake fishery docks.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

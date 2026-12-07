@@ -1,0 +1,57 @@
+# Sky City v2 - living design doc
+
+One place for every decision. Written DURING the talk. Gemini prompts are cut from this file.
+Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-origins-2026-12-07.
+
+## Story (decided 2026-12-07)
+- Earth went to waste. The dome city is a refuge and a memory / celebration of today's cities.
+- Top of the dome = where the wealthy live: relaxed, secure, private, real-city feel, NOT crammed.
+  Maybe one of many floating cities.
+- Poorer people live underneath, in the rim 'thruster' and in the cutout walls.
+- Industry goes underground (later).
+
+## Keep
+- Blue tall centre skyscrapers - size them UP into a mega-city core ('tens of billions').
+- Building style (great up close) - a touch sharper / more futuristic, and must read better from far.
+- Steven's apartment district + the Sky Well cutout (both get an overhaul).
+- Hills - exaggerate a bit, continuous with valleys. Keep ONE flat section. Keep the divot near the old industrial district.
+
+## Remove
+- Filler districts: plain-roads district, oil tanks, smokestacks, the 'sun' power district.
+
+## Agreed
+- Cliff villas (Amalfi / Santorini terraces) in the Sky Well walls.
+- Forest valleys.
+- Sightlines: from anywhere you should see something cool in the distance.
+
+## Scale - OPEN (first decision)
+- Today: radius 1,500 m (3 km across, ~7 km2), 7,234 buildings, dome at 18 km altitude.
+- Steven wants 2-3x, open to 5-6x.
+- Claude's pick: radius x2.5 (7.5 km across, ~6x the area), 30-40% forest valleys / lake / parks so buildings
+  stay ~25-35k. Taller dome = taller towers. Haze softens the far wall.
+- Needs the freeze fix + far-distance LOD first.
+
+## Still to talk
+1. Scale (above).
+2. Centre structure: the Spine vs the Earth Memorial.
+3. District list (what replaces the filler).
+4. Greenery / forest that reads from far.
+5. Style of homes in the cutout walls.
+6. Sky gardens.
+
+## Districts
+(one section each, filled during the talk: purpose, look, real-world references, size, must-keep)
+
+## Bugs to fix by hand (before any Gemini round)
+- Hard freeze spikes while flying anywhere (then smooth): check shader compile / chunk build / GC.
+- Settings menu lost its graphics-quality option.
+- Time-of-day control (bottom left) can't be clicked while the mouse is locked.
+
+## Process
+- Fixed viewpoints (core, Sky Well balcony, a valley, the flat section, the divot, far rim): screenshot all after
+  every round into design-history/.
+- Performance gate: scripted flight path logs worst frame time + freezes (frames over ~50 ms) + triangle / draw-call
+  counts. A round that adds freezes doesn't ship.
+- One Gemini round = one district or one system, acceptance check written BEFORE sending, excerpt of only the files
+  it touches, SEARCH/REPLACE or whole new files, never a whole-city rewrite.
+- Reference photos / links go in design/refs/.

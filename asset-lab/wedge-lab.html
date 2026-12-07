@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Wedge — 3D Look Test Lab</title>
+  <title>The Wedge — 3D Look Test Lab (Round 16)</title>
   <style>
     :root {
       --bg-panel: rgba(24, 22, 20, 0.82);
@@ -32,7 +32,7 @@
       position: fixed;
       top: 16px;
       left: 16px;
-      width: 286px;
+      width: 292px;
       padding: 14px 16px;
       background: var(--bg-panel);
       backdrop-filter: blur(10px);
@@ -41,7 +41,9 @@
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 11px;
+      max-height: calc(100vh - 80px);
+      overflow-y: auto;
     }
     .hud-header {
       display: flex;
@@ -79,7 +81,7 @@
       border: 1px solid var(--border);
       background: rgba(255, 248, 236, 0.06);
       color: var(--cream);
-      padding: 8px 10px;
+      padding: 7px 10px;
       border-radius: 8px;
       font-size: 12.5px;
       font-weight: 600;
@@ -103,10 +105,20 @@
       color: #fff6ea;
     }
     .btn.active .sub { color: #ffd9be; }
+    .btn.pilot-active {
+      background: rgba(88, 153, 148, 0.28);
+      border-color: #7cc4be;
+      color: #eefcfa;
+    }
+    .btn.pilot-active .pill {
+      background: #67b9b2;
+      color: #0e1c1b;
+      font-weight: 700;
+    }
     .toggle-list {
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
     .pill {
       font-size: 10px;
@@ -123,7 +135,7 @@
       font-weight: 700;
     }
     .desc {
-      font-size: 12px;
+      font-size: 11.8px;
       line-height: 1.45;
       color: #d6cbb8;
       background: rgba(0, 0, 0, 0.24);
@@ -145,6 +157,7 @@
       display: flex;
       gap: 14px;
       font-variant-numeric: tabular-nums;
+      flex-wrap: wrap;
     }
     .stats strong { color: var(--cream); font-weight: 600; }
     .hint {
@@ -175,30 +188,38 @@
   <aside class="hud">
     <div class="hud-header">
       <div class="hud-title">The Wedge</div>
-      <div class="hud-tag">Look Test</div>
+      <div class="hud-tag">R16 · ~6.2 m</div>
     </div>
 
     <div>
-      <div class="section-label">Hull Variant (~9 m)</div>
+      <div class="section-label">Canopy Variant (Same Body)</div>
       <div class="variant-row">
         <button class="btn center active" data-variant="A">
           <span>Var A</span>
-          <span class="sub">Chunky</span>
+          <span class="sub">Bubble</span>
         </button>
         <button class="btn center" data-variant="B">
           <span>Var B</span>
-          <span class="sub">Wide / Flat</span>
+          <span class="sub">Greenhouse</span>
         </button>
         <button class="btn center" data-variant="C">
           <span>Var C</span>
-          <span class="sub">Tall Canopy</span>
+          <span class="sub">Work Cab</span>
         </button>
       </div>
     </div>
 
     <div>
-      <div class="section-label">Configuration</div>
+      <div class="section-label">View &amp; Systems</div>
       <div class="toggle-list">
+        <button class="btn" id="btn-pilot">
+          <span>Pilot View</span>
+          <span class="pill" id="pill-pilot">OFF</span>
+        </button>
+        <button class="btn active" id="btn-shutters">
+          <span>Re-entry Shutters</span>
+          <span class="pill" id="pill-shutters">OPEN</span>
+        </button>
         <button class="btn active" id="btn-boosters">
           <span>Boosters Attached</span>
           <span class="pill" id="pill-boosters">ON</span>
@@ -223,17 +244,18 @@
     </div>
 
     <div class="desc" id="variant-desc">
-      <strong>Variant A — Chunky / Rounded:</strong> Plump hand-riveted lifting body, cozy rounded canopy brow, and sturdy wide-set gear.
+      <strong>Variant A — Rounded Bubble:</strong> Smooth Bell 47-style teardrop canopy with minimal struts and wraparound panoramic chin glass.
     </div>
   </aside>
 
   <div class="stats" id="stats-bar">
-    <span>Length: <strong id="stat-len">8.9 m</strong></span>
+    <span>Length: <strong id="stat-len">6.2 m</strong></span>
+    <span>Width: <strong id="stat-wid">2.9 m (4.9 m w/ boosters)</strong></span>
     <span>Triangles: <strong id="stat-tris">—</strong></span>
     <span>Meshes: <strong id="stat-meshes">—</strong></span>
   </div>
 
-  <div class="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
+  <div class="hint" id="hint-bar">Drag to orbit · Scroll to zoom · Right-drag to pan</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -272,44 +294,31 @@
           };
         };
 
-        // Riveted cream/off-white hull texture + matching bump
+        // Riveted cream/off-white hull texture + bump
         const hullRand = mulberry(4217);
         const hullColorCanvas = mkCanvas(1024, 1024, (ctx, w, h) => {
           ctx.fillStyle = '#e5dcc7';
           ctx.fillRect(0, 0, w, h);
-
-          // Panel grid with slight per-panel warm tonal variation
           const cols = 6, rows = 8;
           const pw = w / cols, ph = h / rows;
           for (let r = 0; r < rows; r++) {
             for (let c = 0; c < cols; c++) {
               const x = c * pw, y = r * ph;
               const d = (hullRand() - 0.5) * 16;
-              const rr = Math.round(229 + d);
-              const gg = Math.round(220 + d * 0.95);
-              const bb = Math.round(199 + d * 0.85);
-              ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+              ctx.fillStyle = `rgb(${Math.round(229 + d)},${Math.round(220 + d * 0.95)},${Math.round(199 + d * 0.85)})`;
               ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
-
-              // Subtle grime streaks running aft
               const grd = ctx.createLinearGradient(x, y, x, y + ph);
               grd.addColorStop(0, `rgba(74, 58, 42, ${0.03 + hullRand() * 0.06})`);
               grd.addColorStop(0.5, 'rgba(74, 58, 42, 0.0)');
               grd.addColorStop(1, `rgba(60, 48, 36, ${0.04 + hullRand() * 0.05})`);
               ctx.fillStyle = grd;
               ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
-
-              // Chipped paint / worn edge highlight along seams
               ctx.strokeStyle = 'rgba(255, 250, 238, 0.35)';
               ctx.lineWidth = 2;
               ctx.strokeRect(x + 3.5, y + 3.5, pw - 7, ph - 7);
-
-              // Dark seam groove
               ctx.strokeStyle = 'rgba(56, 48, 40, 0.55)';
               ctx.lineWidth = 2.2;
               ctx.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
-
-              // Rivets along panel perimeter
               const step = 18;
               ctx.fillStyle = 'rgba(84, 72, 60, 0.58)';
               for (let rx = x + 10; rx <= x + pw - 10; rx += step) {
@@ -328,15 +337,13 @@
               }
             }
           }
-
-          // Subtle hand-brushed scuffing and soot flecks
-          for (let i = 0; i < 650; i++) {
+          for (let i = 0; i < 600; i++) {
             const x = hullRand() * w, y = hullRand() * h;
-            const len = 8 + hullRand() * 34;
+            const len = 8 + hullRand() * 30;
             ctx.strokeStyle = hullRand() > 0.35
               ? `rgba(76, 62, 48, ${0.03 + hullRand() * 0.07})`
               : `rgba(252, 246, 234, ${0.05 + hullRand() * 0.08})`;
-            ctx.lineWidth = 0.8 + hullRand() * 1.6;
+            ctx.lineWidth = 0.8 + hullRand() * 1.5;
             ctx.beginPath();
             ctx.moveTo(x, y);
             ctx.lineTo(x + (hullRand() - 0.5) * 6, y + len);
@@ -385,13 +392,11 @@
           for (let r = 0; r < rows; r++) {
             const offset = (r % 2) * (tw * 0.5);
             for (let c = -1; c <= cols; c++) {
-              const x = c * tw + offset;
-              const y = r * th;
+              const x = c * tw + offset, y = r * th;
               const v = 34 + Math.floor(tileRand() * 22);
               const warm = Math.floor(tileRand() * 8);
               ctx.fillStyle = `rgb(${v + warm}, ${v + Math.floor(warm * 0.5)}, ${v + 4})`;
               ctx.fillRect(x + 1.5, y + 1.5, tw - 3, th - 3);
-              // Subtle scorch smudge
               if (tileRand() > 0.65) {
                 ctx.fillStyle = `rgba(92, 74, 58, ${0.06 + tileRand() * 0.08})`;
                 ctx.fillRect(x + 2, y + 2, tw - 4, th - 4);
@@ -420,8 +425,6 @@
         const boosterCanvas = mkCanvas(512, 512, (ctx, w, h) => {
           ctx.fillStyle = '#d85c24';
           ctx.fillRect(0, 0, w, h);
-
-          // Slight weathered streaks
           for (let i = 0; i < 320; i++) {
             const x = boostRand() * w, y = boostRand() * h;
             ctx.fillStyle = boostRand() > 0.4
@@ -429,8 +432,6 @@
               : `rgba(255, 196, 140, ${0.04 + boostRand() * 0.06})`;
             ctx.fillRect(x, y, 2 + boostRand() * 5, 14 + boostRand() * 44);
           }
-
-          // Circumferential welded bands + rivets
           for (const y of [76, 170, 268, 366, 444]) {
             ctx.fillStyle = 'rgba(42, 22, 12, 0.45)';
             ctx.fillRect(0, y, w, 4);
@@ -444,15 +445,11 @@
               ctx.fill();
             }
           }
-
-          // Cream accent band near upper mid
           ctx.fillStyle = '#e6dac4';
           ctx.fillRect(0, 132, w, 34);
           ctx.fillStyle = '#332820';
           ctx.fillRect(0, 132, w, 3);
           ctx.fillRect(0, 163, w, 3);
-
-          // Black & yellow diagonal hazard stripes (upper & lower bands)
           const drawHazard = (y0, bandH) => {
             ctx.save();
             ctx.beginPath();
@@ -478,8 +475,6 @@
           };
           drawHazard(82, 34);
           drawHazard(394, 34);
-
-          // Exhaust soot darkening near aft end (bottom of UV)
           const soot = ctx.createLinearGradient(0, h * 0.78, 0, h);
           soot.addColorStop(0, 'rgba(26, 18, 14, 0)');
           soot.addColorStop(1, 'rgba(20, 14, 10, 0.55)');
@@ -487,86 +482,281 @@
           ctx.fillRect(0, h * 0.78, w, h * 0.22);
         });
 
-        // Exposed dorsal fuel tank texture (brushed painted metal + stenciled bands)
+        // Dorsal fuel tank texture
         const tankCanvas = mkCanvas(512, 256, (ctx, w, h) => {
           ctx.fillStyle = '#c8c1b2';
           ctx.fillRect(0, 0, w, h);
           const r = mulberry(5521);
-          for (let i = 0; i < 240; i++) {
+          for (let i = 0; i < 220; i++) {
             ctx.fillStyle = r() > 0.5
               ? `rgba(255,255,255,${0.04 + r() * 0.06})`
               : `rgba(55,48,40,${0.05 + r() * 0.07})`;
-            ctx.fillRect(r() * w, r() * h, 18 + r() * 50, 1 + r() * 2);
+            ctx.fillRect(r() * w, r() * h, 18 + r() * 48, 1 + r() * 2);
           }
-          // Warm ochre stripe around center
           ctx.fillStyle = '#c97834';
           ctx.fillRect(0, h * 0.38, w, h * 0.24);
           ctx.fillStyle = '#2d2620';
           ctx.fillRect(0, h * 0.38, w, 3);
           ctx.fillRect(0, h * 0.62 - 3, w, 3);
-          // Stencil marks
           ctx.fillStyle = '#2b241d';
           ctx.font = 'bold 18px monospace';
-          ctx.fillText('LOX / METHANE  -  PRESS 4.2', 26, h * 0.53);
-          ctx.fillText('NO STEP', 360, h * 0.53);
+          ctx.fillText('LOX / METHANE - 4.2 BAR', 24, h * 0.53);
+          ctx.fillText('NO STEP', 368, h * 0.53);
         });
 
-        // Cockpit instrument panel texture (lit gauges + switches)
-        const dashCanvas = mkCanvas(512, 256, (ctx, w, h) => {
-          ctx.fillStyle = '#23201d';
+        // Cockpit center instrument pod texture (gauges + glowing radar MFD + annunciators)
+        const dashCanvas = mkCanvas(512, 512, (ctx, w, h) => {
+          ctx.fillStyle = '#1f1d1a';
           ctx.fillRect(0, 0, w, h);
-          // Analog gauges
-          const gauges = [
-            { x: 96, y: 112, r: 44, col: '#f7b255' },
-            { x: 204, y: 108, r: 52, col: '#7ef2c8' },
-            { x: 312, y: 112, r: 44, col: '#f7b255' },
-            { x: 416, y: 116, r: 36, col: '#ff7e4a' }
-          ];
-          for (const g of gauges) {
-            ctx.fillStyle = '#101412';
+          ctx.strokeStyle = '#3c3730';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(8, 8, w - 16, h - 16);
+
+          // Top row: 3 main flight gauges (Airspeed, Artificial Horizon, Altimeter)
+          const drawDial = (cx, cy, r, label, accent, needleAng) => {
+            ctx.fillStyle = '#0e1211';
             ctx.beginPath();
-            ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#6e6458';
-            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#6c6358';
+            ctx.lineWidth = 5;
             ctx.stroke();
-            ctx.strokeStyle = g.col;
-            ctx.lineWidth = 2.5;
-            ctx.beginPath();
-            ctx.arc(g.x, g.y, g.r - 8, Math.PI * 0.78, Math.PI * 2.1);
-            ctx.stroke();
+            // Tick marks
+            for (let i = 0; i < 12; i++) {
+              const a = (i / 12) * Math.PI * 2;
+              ctx.strokeStyle = i % 3 === 0 ? accent : '#a89f90';
+              ctx.lineWidth = i % 3 === 0 ? 3 : 1.5;
+              ctx.beginPath();
+              ctx.moveTo(cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
+              ctx.lineTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+              ctx.stroke();
+            }
+            ctx.fillStyle = '#d6cab6';
+            ctx.font = 'bold 14px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(label, cx, cy + r * 0.52);
             // Needle
-            ctx.strokeStyle = '#fff1d6';
-            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = '#fff2d8';
+            ctx.lineWidth = 3.5;
             ctx.beginPath();
-            ctx.moveTo(g.x, g.y);
-            ctx.lineTo(g.x + Math.cos(-0.6) * (g.r - 12), g.y + Math.sin(-0.6) * (g.r - 12));
+            ctx.moveTo(cx - Math.cos(needleAng) * 10, cy - Math.sin(needleAng) * 10);
+            ctx.lineTo(cx + Math.cos(needleAng) * (r - 12), cy + Math.sin(needleAng) * (r - 12));
+            ctx.stroke();
+            ctx.fillStyle = accent;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+            ctx.fill();
+          };
+
+          // Artificial horizon in center
+          const hx = 256, hy = 104, hr = 68;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = '#296b8c';
+          ctx.fillRect(hx - hr, hy - hr, hr * 2, hr);
+          ctx.fillStyle = '#754624';
+          ctx.fillRect(hx - hr, hy, hr * 2, hr);
+          ctx.strokeStyle = '#fff5e0';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(hx - hr, hy);
+          ctx.lineTo(hx + hr, hy);
+          ctx.stroke();
+          for (const dy of [-26, -13, 13, 26]) {
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(hx - 18, hy + dy);
+            ctx.lineTo(hx + 18, hy + dy);
             ctx.stroke();
           }
-          // Warm indicator LEDs & toggle bank
-          const colors = ['#74f7b8', '#f7b852', '#ff6d45', '#74f7b8', '#f7b852', '#6bd9ff'];
-          for (let i = 0; i < 12; i++) {
-            const x = 58 + i * 36;
-            ctx.fillStyle = colors[i % colors.length];
-            ctx.fillRect(x, 192, 16, 10);
-            ctx.fillStyle = '#9e9282';
-            ctx.fillRect(x + 4, 212, 8, 16);
+          // Orange aircraft reference wing
+          ctx.strokeStyle = '#ff9a3d';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(hx - 34, hy); ctx.lineTo(hx - 10, hy); ctx.lineTo(hx - 10, hy + 8);
+          ctx.moveTo(hx + 34, hy); ctx.lineTo(hx + 10, hy); ctx.lineTo(hx + 10, hy + 8);
+          ctx.stroke();
+          ctx.restore();
+          ctx.strokeStyle = '#6c6358';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(hx, hy, hr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          drawDial(98, 108, 56, 'IAS', '#7cf0c2', -0.9);
+          drawDial(414, 108, 56, 'ALT', '#f8b954', 0.55);
+
+          // Mid-left & mid-right smaller gauges (VSI & Torque/Fuel)
+          drawDial(92, 256, 48, 'VSI', '#f8b954', -0.2);
+          drawDial(420, 256, 48, 'TRQ', '#ff7b47', -1.4);
+
+          // Center glowing green MFD / proximity radar screen
+          const sx = 162, sy = 196, sw = 188, sh = 132;
+          ctx.fillStyle = '#081b18';
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.strokeStyle = '#53625b';
+          ctx.lineWidth = 5;
+          ctx.strokeRect(sx, sy, sw, sh);
+          // Grid & radar rings
+          ctx.strokeStyle = 'rgba(72, 232, 184, 0.28)';
+          ctx.lineWidth = 1.5;
+          for (let gx = sx + 24; gx < sx + sw; gx += 24) {
+            ctx.beginPath(); ctx.moveTo(gx, sy + 4); ctx.lineTo(gx, sy + sh - 4); ctx.stroke();
+          }
+          for (let gy = sy + 24; gy < sy + sh; gy += 24) {
+            ctx.beginPath(); ctx.moveTo(sx + 4, gy); ctx.lineTo(sx + sw - 4, gy); ctx.stroke();
+          }
+          const rcx = sx + sw * 0.5, rcy = sy + sh * 0.62;
+          ctx.strokeStyle = 'rgba(98, 255, 206, 0.65)';
+          ctx.beginPath(); ctx.arc(rcx, rcy, 24, Math.PI, 0); ctx.stroke();
+          ctx.beginPath(); ctx.arc(rcx, rcy, 48, Math.PI, 0); ctx.stroke();
+          // Skyscraper canyon corridor lines on MFD
+          ctx.strokeStyle = '#6dffcb';
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(sx + 20, sy + 22, 24, 68);
+          ctx.strokeRect(sx + sw - 44, sy + 22, 24, 68);
+          // Player wedge triangle blip
+          ctx.fillStyle = '#ffbe55';
+          ctx.beginPath();
+          ctx.moveTo(rcx, rcy - 10);
+          ctx.lineTo(rcx - 8, rcy + 8);
+          ctx.lineTo(rcx + 8, rcy + 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#7dffcf';
+          ctx.font = 'bold 13px monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('HDG 042  AGL 0.8m', sx + 12, sy + 18);
+
+          // Annunciator warning strip & lower switch labels
+          const labels = [
+            ['RCS OK', '#58f2a8'],
+            ['CHIN CLR', '#62dfff'],
+            ['SHLD OPN', '#f7b94a'],
+            ['FUEL 92%', '#58f2a8'],
+            ['GEAR DN', '#58f2a8'],
+            ['BSTR ARM', '#ff7947']
+          ];
+          for (let i = 0; i < labels.length; i++) {
+            const bx = 26 + (i % 3) * 158;
+            const by = 352 + Math.floor(i / 3) * 44;
+            ctx.fillStyle = '#121210';
+            ctx.fillRect(bx, by, 144, 32);
+            ctx.strokeStyle = labels[i][1];
+            ctx.lineWidth = 2;
+            ctx.strokeRect(bx + 2, by + 2, 140, 28);
+            ctx.fillStyle = labels[i][1];
+            ctx.font = 'bold 15px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(labels[i][0], bx + 72, by + 21);
+          }
+
+          ctx.fillStyle = '#9a8f7f';
+          ctx.font = 'bold 13px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('MSTR   AVION   RCS   SHLD   FLOOD   IGN', 256, 488);
+        });
+
+        // Overhead switch panel texture
+        const overheadCanvas = mkCanvas(256, 512, (ctx, w, h) => {
+          ctx.fillStyle = '#201e1c';
+          ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = '#524b42';
+          ctx.lineWidth = 5;
+          ctx.strokeRect(6, 6, w - 12, h - 12);
+          ctx.fillStyle = '#e2cfa8';
+          ctx.font = 'bold 16px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('OVERHEAD BUS', w * 0.5, 34);
+          const rows = ['BATT 1 / 2', 'AVIONICS', 'CHIN HEAT', 'SHUTTER', 'NAV / ANT', 'RED FLOOD', 'BOOST SEP'];
+          for (let i = 0; i < rows.length; i++) {
+            const y = 74 + i * 58;
+            ctx.strokeStyle = '#3d3832';
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(18, y - 22); ctx.lineTo(w - 18, y - 22); ctx.stroke();
+            ctx.fillStyle = '#d4c6ae';
+            ctx.font = 'bold 14px monospace';
+            ctx.textAlign = 'left';
+            ctx.fillText(rows[i], 24, y);
+            // Status LED dot
+            ctx.fillStyle = i === 5 ? '#ff4636' : (i === 6 ? '#f5a638' : '#5ef2a5');
+            ctx.beginPath();
+            ctx.arc(w - 34, y - 5, 7, 0, Math.PI * 2);
+            ctx.fill();
           }
         });
 
-        const hullMap = toTex(hullColorCanvas, true, 2, 2);
-        const hullBump = toTex(hullBumpCanvas, false, 2, 2);
-        const tileMap = toTex(tileColorCanvas, true, 3, 3);
-        const tileBump = toTex(tileBumpCanvas, false, 3, 3);
+        // Clipboard flight chart texture
+        const chartCanvas = mkCanvas(256, 320, (ctx, w, h) => {
+          ctx.fillStyle = '#efe5ce';
+          ctx.fillRect(0, 0, w, h);
+          ctx.strokeStyle = '#c5b89e';
+          ctx.lineWidth = 1.5;
+          for (let x = 24; x < w; x += 28) {
+            ctx.beginPath(); ctx.moveTo(x, 16); ctx.lineTo(x, h - 16); ctx.stroke();
+          }
+          for (let y = 24; y < h; y += 28) {
+            ctx.beginPath(); ctx.moveTo(16, y); ctx.lineTo(w - 16, y); ctx.stroke();
+          }
+          // Drawn city tower blocks
+          ctx.fillStyle = 'rgba(72, 86, 98, 0.25)';
+          for (const [bx, by, bw, bh] of [[32, 54, 44, 52], [116, 48, 50, 56], [184, 60, 42, 46], [36, 140, 48, 54], [122, 138, 46, 56]]) {
+            ctx.fillRect(bx, by, bw, bh);
+            ctx.strokeStyle = '#4f5d69';
+            ctx.strokeRect(bx, by, bw, bh);
+          }
+          // Red hand-drawn route line through the 9 m street
+          ctx.strokeStyle = '#c94328';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([8, 5]);
+          ctx.beginPath();
+          ctx.moveTo(96, 232);
+          ctx.lineTo(96, 122);
+          ctx.lineTo(176, 122);
+          ctx.lineTo(176, 44);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(176, 44, 10, 0, Math.PI * 2); ctx.stroke();
+          // Notes at bottom
+          ctx.fillStyle = '#2d2620';
+          ctx.font = 'bold 14px monospace';
+          ctx.fillText('SKY CITY CORRIDOR 9m', 24, 258);
+          ctx.font = '12px monospace';
+          ctx.fillText('1. CHIN SHLD: OPEN', 24, 278);
+          ctx.fillText('2. WATCH TOWER WIND', 24, 296);
+        });
+
+        // Magnetic compass dial texture
+        const compassCanvas = mkCanvas(128, 64, (ctx, w, h) => {
+          ctx.fillStyle = '#121514';
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#f2e8d2';
+          ctx.font = 'bold 20px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('33   N   03', w * 0.5, 40);
+          ctx.strokeStyle = '#ff7e36';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(w * 0.5, 6); ctx.lineTo(w * 0.5, h - 6); ctx.stroke();
+        });
+
+        const hullMap = toTex(hullColorCanvas, true, 1.8, 1.8);
+        const hullBump = toTex(hullBumpCanvas, false, 1.8, 1.8);
+        const tileMap = toTex(tileColorCanvas, true, 2.6, 2.6);
+        const tileBump = toTex(tileBumpCanvas, false, 2.6, 2.6);
         const boosterMap = toTex(boosterCanvas, true, 1, 1);
         const tankMap = toTex(tankCanvas, true, 1, 1);
         const dashMap = toTex(dashCanvas, true, 1, 1);
+        const overheadMap = toTex(overheadCanvas, true, 1, 1);
+        const chartMap = toTex(chartCanvas, true, 1, 1);
+        const compassMap = toTex(compassCanvas, true, 1, 1);
 
         buildWedge._shared = {
           hull: new THREE.MeshStandardMaterial({
             map: hullMap,
             bumpMap: hullBump,
-            bumpScale: 0.018,
+            bumpScale: 0.016,
             roughness: 0.64,
             metalness: 0.14,
             vertexColors: true
@@ -574,41 +764,48 @@
           patchSage: new THREE.MeshStandardMaterial({
             color: 0x728a7c,
             bumpMap: hullBump,
-            bumpScale: 0.014,
+            bumpScale: 0.012,
             roughness: 0.72,
             metalness: 0.18
           }),
           patchOchre: new THREE.MeshStandardMaterial({
             color: 0xc27b3c,
             bumpMap: hullBump,
-            bumpScale: 0.014,
+            bumpScale: 0.012,
             roughness: 0.68,
             metalness: 0.16
           }),
           patchSteel: new THREE.MeshStandardMaterial({
             color: 0xa6a39a,
             bumpMap: hullBump,
-            bumpScale: 0.012,
+            bumpScale: 0.010,
             roughness: 0.46,
             metalness: 0.58
           }),
           heatShield: new THREE.MeshStandardMaterial({
             map: tileMap,
             bumpMap: tileBump,
-            bumpScale: 0.022,
+            bumpScale: 0.020,
             roughness: 0.86,
             metalness: 0.08,
             vertexColors: true
           }),
+          shutterTile: new THREE.MeshStandardMaterial({
+            map: tileMap,
+            bumpMap: tileBump,
+            bumpScale: 0.020,
+            roughness: 0.85,
+            metalness: 0.10
+          }),
           darkMetal: new THREE.MeshStandardMaterial({
-            color: 0x3b3835,
+            color: 0x353330,
             roughness: 0.54,
             metalness: 0.62
           }),
           bareMetal: new THREE.MeshStandardMaterial({
-            color: 0x8d8980,
-            roughness: 0.42,
-            metalness: 0.72
+            color: 0x918d84,
+            roughness: 0.40,
+            metalness: 0.74
           }),
           copperPipe: new THREE.MeshStandardMaterial({
             color: 0xb67247,
@@ -631,36 +828,83 @@
             metalness: 0.78,
             side: THREE.DoubleSide
           }),
-          interiorTrim: new THREE.MeshStandardMaterial({
-            color: 0x34312d,
+          interiorWall: new THREE.MeshStandardMaterial({
+            color: 0x47453e,
             roughness: 0.82,
-            metalness: 0.12
+            metalness: 0.16
+          }),
+          interiorDark: new THREE.MeshStandardMaterial({
+            color: 0x262522,
+            roughness: 0.84,
+            metalness: 0.14
           }),
           seatFabric: new THREE.MeshStandardMaterial({
-            color: 0x8f5634,
-            roughness: 0.88,
+            color: 0x935935,
+            roughness: 0.90,
             metalness: 0.04
           }),
+          harnessMat: new THREE.MeshStandardMaterial({
+            color: 0x2c3430,
+            roughness: 0.88,
+            metalness: 0.06
+          }),
+          redAccent: new THREE.MeshStandardMaterial({
+            color: 0xc22f24,
+            roughness: 0.44,
+            metalness: 0.24
+          }),
+          woodBoard: new THREE.MeshStandardMaterial({
+            color: 0x7c5432,
+            roughness: 0.76,
+            metalness: 0.05
+          }),
+          chartMat: new THREE.MeshStandardMaterial({
+            map: chartMap,
+            roughness: 0.86,
+            metalness: 0.02
+          }),
+          compassMat: new THREE.MeshStandardMaterial({
+            map: compassMap,
+            emissiveMap: compassMap,
+            emissive: new THREE.Color(0xffaa55),
+            emissiveIntensity: 0.35,
+            roughness: 0.4
+          }),
           canopyGlass: new THREE.MeshStandardMaterial({
-            color: 0x8fb3bc,
-            roughness: 0.16,
-            metalness: 0.12,
+            color: 0xaad4de,
+            roughness: 0.08,
+            metalness: 0.14,
             transparent: true,
-            opacity: 0.34,
-            depthWrite: false
+            opacity: 0.20,
+            depthWrite: false,
+            side: THREE.DoubleSide
           }),
           dashMat: new THREE.MeshStandardMaterial({
             map: dashMap,
             emissiveMap: dashMap,
-            emissive: new THREE.Color(0xffb45c),
-            emissiveIntensity: 0.45,
-            roughness: 0.6,
-            metalness: 0.1
+            emissive: new THREE.Color(0xffe1b0),
+            emissiveIntensity: 0.42,
+            roughness: 0.45,
+            metalness: 0.12
+          }),
+          overheadMat: new THREE.MeshStandardMaterial({
+            map: overheadMap,
+            emissiveMap: overheadMap,
+            emissive: new THREE.Color(0xff9c5a),
+            emissiveIntensity: 0.32,
+            roughness: 0.55,
+            metalness: 0.12
+          }),
+          floodBulb: new THREE.MeshStandardMaterial({
+            color: 0x992018,
+            emissive: new THREE.Color(0xff2c1c),
+            emissiveIntensity: 0.2,
+            roughness: 0.3
           }),
           engineGlow: new THREE.MeshStandardMaterial({
             color: 0xff8a3d,
             emissive: new THREE.Color(0xff6b24),
-            emissiveIntensity: 1.5,
+            emissiveIntensity: 1.4,
             roughness: 0.35,
             metalness: 0.0
           }),
@@ -685,90 +929,75 @@
         };
       }
 
-      // Clone only emissive materials that vary per instance night-mode if needed,
-      // while sharing all base/heavy textured materials from _shared.
+      // Per-instance clones only for dynamic night-mode emissives
       const S = buildWedge._shared;
       const M = {
         ...S,
         dashMat: S.dashMat.clone(),
+        overheadMat: S.overheadMat.clone(),
+        compassMat: S.compassMat.clone(),
+        floodBulb: S.floodBulb.clone(),
         engineGlow: S.engineGlow.clone(),
         antennaLight: S.antennaLight.clone(),
         navRed: S.navRed.clone(),
         navGreen: S.navGreen.clone()
       };
 
-      // --- 2. Variant proportion presets (same parts, distinct silhouettes, ~9 m long) ---
-      const PRESETS = {
-        A: { // Chunky / rounded
+      // --- 2. Shared body specs (~6.2 m long, ~2.9 m wide, ~2.8 m tall on legs) + Canopy Variants ---
+      const BODY = {
+        rearZ: -2.48,       // aft transom
+        bulkZ: 0.44,        // cockpit rear bulkhead
+        collarZ: 0.54,      // front edge of cream rear hull collar
+        halfW: 1.44,        // hull width = 2.88 m
+        deckH: 1.28,        // rear deck height above cockpit floor
+        bellyDrop: 0.26,    // belly depth below cockpit floor
+        groundYLocal: -0.82,// pads touch y = -0.82 in bodyGroup -> bodyGroup.y = 0.82 puts pads at y = 0
+        boosterX: 2.01,     // booster centerline
+        boosterR: 0.44,     // booster radius (combined width = 4.90 m <= 5.0 m)
+        boosterLen: 4.95,
+        pilotX: 0.36,       // +X is port (pilot left when facing +Z)
+        passX: -0.36,       // -X is starboard (passenger right)
+        seatPanY: 0.45,
+        eyeY: 1.20,
+        eyeZ: 0.98
+      };
+
+      const CANOPY_VARIANTS = {
+        A: {
           name: 'A',
-          length: 8.9,
-          halfW: 2.15,
-          deckH: 1.38,
-          bellyDrop: 0.48,
-          roundness: 0.56,
-          canopyH: 0.72,
-          canopyW: 1.36,
-          canopyLen: 2.55,
-          canopyZ: 1.55,
-          tankR: 0.44,
-          tankLen: 2.85,
-          tankZ: -1.62,
-          finH: 1.32,
-          finLen: 1.85,
-          legReachY: 1.38,
-          legSpreadX: 1.72,
-          boosterX: 2.74,
-          boosterR: 0.54,
-          boosterLen: 6.9
+          noseZ: 3.06,
+          roofY: 1.62,
+          overheadY: 1.47,
+          compassY: 1.24,
+          compassZ: 2.18,
+          chinDrop: -0.14
         },
-        B: { // Flatter and wider lifting body
+        B: {
           name: 'B',
-          length: 9.1,
-          halfW: 2.72,
-          deckH: 1.04,
-          bellyDrop: 0.36,
-          roundness: 0.34,
-          canopyH: 0.58,
-          canopyW: 1.56,
-          canopyLen: 2.5,
-          canopyZ: 1.65,
-          tankR: 0.39,
-          tankLen: 3.1,
-          tankZ: -1.55,
-          finH: 1.12,
-          finLen: 2.05,
-          legReachY: 1.24,
-          legSpreadX: 2.08,
-          boosterX: 3.22,
-          boosterR: 0.51,
-          boosterLen: 7.0
+          noseZ: 3.04,
+          roofY: 1.60,
+          overheadY: 1.46,
+          compassY: 1.26,
+          compassZ: 2.18,
+          chinDrop: -0.13
         },
-        C: { // Taller with a bigger canopy
+        C: {
           name: 'C',
-          length: 8.75,
-          halfW: 1.96,
-          deckH: 1.62,
-          bellyDrop: 0.56,
-          roundness: 0.50,
-          canopyH: 1.06,
-          canopyW: 1.54,
-          canopyLen: 2.95,
-          canopyZ: 1.42,
-          tankR: 0.47,
-          tankLen: 2.55,
-          tankZ: -1.78,
-          finH: 1.48,
-          finLen: 1.75,
-          legReachY: 1.52,
-          legSpreadX: 1.66,
-          boosterX: 2.56,
-          boosterR: 0.55,
-          boosterLen: 6.85
+          noseZ: 2.98,
+          roofY: 1.80,
+          overheadY: 1.66,
+          compassY: 1.38,
+          compassZ: 2.34,
+          chinDrop: -0.17
         }
       };
-      const P = PRESETS[variant] || PRESETS.A;
+      const V = CANOPY_VARIANTS[variant] || CANOPY_VARIANTS.A;
+      const engineBellTipZ = BODY.rearZ - 0.66; // -3.14
+      const totalLength = V.noseZ - engineBellTipZ;
+      const hullWidth = BODY.halfW * 2;
+      const totalWidthWithBoosters = (BODY.boosterX + BODY.boosterR) * 2;
 
-      // --- 3. Geometry helpers (safe merge + edge-wear vertex shading) ---
+      // --- 3. Geometry helpers ---
       const normalizeForMerge = (g, hasVC = false) => {
         const geo = g.index ? g.toNonIndexed() : g.clone();
         if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -781,7 +1010,6 @@
           const arr = new Float32Array(n * 3).fill(1.0);
           geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
         }
-        // Strip extraneous attributes so mergeGeometries never fails
         for (const key of Object.keys(geo.attributes)) {
           if (key !== 'position' && key !== 'normal' && key !== 'uv' && !(hasVC && key === 'color')) {
             geo.deleteAttribute(key);
@@ -816,74 +1044,94 @@
         return geo;
       };
 
-      // --- 4. Procedural lifting-body lofted hull & matching ceramic heat-shield belly ---
-      // Longitudinal coordinate z runs from -L/2 (aft tail) to +L/2 (blunt rounded nose).
-      const halfL = P.length * 0.5;
+      const addStrut = (bucket, a, b, rad = 0.030, segs = 8) => {
+        const va = new THREE.Vector3(...a);
+        const vb = new THREE.Vector3(...b);
+        const dir = vb.clone().sub(va);
+        const len = dir.length();
+        if (len < 0.001) return;
+        const mid = va.clone().add(vb).multiplyScalar(0.5);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        const geo = new THREE.CylinderGeometry(rad, rad, len, segs);
+        geo.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
+        bucket.push(geo);
+      };
 
-      const hullProfile = (t) => {
-        // t in [0..1]: 0 = aft transom (-halfL), 1 = blunt nose tip (+halfL)
-        const z = -halfL + t * P.length;
-        // Width tapers smoothly toward nose, slightly pinched at very aft end
-        const noseTaper = Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, (t - 0.14) / 0.86), 1.85)), 0.58);
-        const aftPinch = t < 0.14 ? 0.90 + 0.10 * (t / 0.14) : 1.0;
-        const w = Math.max(0.14, P.halfW * noseTaper * aftPinch);
+      const addQuad = (bucket, a, b, c, d) => {
+        const g = new THREE.BufferGeometry();
+        const verts = new Float32Array([...a, ...b, ...c, ...a, ...c, ...d]);
+        g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]), 2));
+        g.computeVertexNormals();
+        bucket.push(g);
+      };
 
-        // Top deck height: fuller over mid/aft cabin, slopes gently down toward nose
-        const noseDrop = Math.pow(Math.max(0, (t - 0.42) / 0.58), 1.6);
-        const aftTaper = t < 0.16 ? 0.88 + 0.12 * (t / 0.16) : 1.0;
-        const topY = Math.max(0.08, P.deckH * (1 - 0.72 * noseDrop) * aftTaper);
+      const addTri = (bucket, a, b, c) => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...a, ...b, ...c]), 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0.5, 1]), 2));
+        g.computeVertexNormals();
+        bucket.push(g);
+      };
 
-        // Belly rises sharply near nose (classic shuttle chin) and slightly aft
-        const chinLift = Math.pow(Math.max(0, (t - 0.58) / 0.42), 2.1) * (P.bellyDrop + 0.24);
-        const tailLift = t < 0.12 ? (1 - t / 0.12) * 0.12 : 0;
-        const botY = -P.bellyDrop + chinLift + tailLift;
+      // --- 4. Rear Lifting-Body Hull Profile (z = -2.48 .. +0.54) ---
+      const rearLen = BODY.collarZ - BODY.rearZ;
+      const rearProfile = (t) => {
+        // t = 0 at aft transom (-2.48), t = 1 at cockpit collar (+0.54)
+        const z = BODY.rearZ + t * rearLen;
+        // Widest in mid-rear body (~1.44 m), tapers forward into the 0.96 m cockpit cabin collar
+        let w;
+        if (t < 0.16) {
+          w = BODY.halfW * (0.86 + 0.14 * (t / 0.16));
+        } else if (t < 0.62) {
+          w = BODY.halfW;
+        } else {
+          const u = (t - 0.62) / 0.38;
+          const ease = u * u * (3 - 2 * u);
+          w = THREE.MathUtils.lerp(BODY.halfW, 0.97, ease);
+        }
+        // Upper deck crown rises toward cockpit bulkhead roof arch
+        const collarTop = V.name === 'C' ? 1.66 : 1.48;
+        const aftSlope = t < 0.25 ? 0.90 + 0.10 * (t / 0.25) : 1.0;
+        const foreRise = t > 0.55 ? Math.pow((t - 0.55) / 0.45, 1.35) * (collarTop - BODY.deckH) : 0;
+        const topY = BODY.deckH * aftSlope + foreRise;
+        // Belly slightly lifts at aft transom and forward collar
+        const tailLift = t < 0.15 ? (1 - t / 0.15) * 0.08 : 0;
+        const foreLift = t > 0.72 ? ((t - 0.72) / 0.28) * 0.10 : 0;
+        const botY = -BODY.bellyDrop + tailLift + foreLift;
         return { z, w, topY, botY };
       };
 
-      const buildLoftedShell = (isBelly) => {
-        const zSegs = 26;
-        const uSegs = isBelly ? 16 : 22;
-        const positions = [];
-        const uvs = [];
-        const colors = [];
-        const indices = [];
+      const buildRearShell = (isBelly) => {
+        const zSegs = 20;
+        const uSegs = isBelly ? 16 : 20;
+        const positions = [], uvs = [], colors = [], indices = [];
+        const rings = [];
 
-        const sampleRing = (t) => {
-          const { z, w, topY, botY } = hullProfile(t);
+        for (let i = 0; i <= zSegs; i++) {
+          const t = i / zSegs;
+          const { z, w, topY, botY } = rearProfile(t);
           const chineY = botY + (topY - botY) * 0.22;
           const pts = [];
           for (let j = 0; j <= uSegs; j++) {
-            const u = j / uSegs; // 0 = starboard chine, 0.5 = centerline, 1 = port chine
+            const u = j / uSegs;
             const ang = u * Math.PI;
+            const c = Math.cos(ang), s = Math.sin(ang);
             let x, y;
             if (!isBelly) {
-              // Upper cream hull: chine -> rounded shoulder -> flat-ish dorsal crown -> port chine
-              const c = Math.cos(ang);
-              const s = Math.sin(ang);
-              const sx = Math.sign(c) * Math.pow(Math.abs(c), 0.78 + (1 - P.roundness) * 0.22);
-              const sy = Math.pow(s, 0.62 + (1 - P.roundness) * 0.32);
+              const sx = Math.sign(c) * Math.pow(Math.abs(c), 0.84);
+              const sy = Math.pow(s, 0.72);
               x = sx * w;
               y = chineY + sy * (topY - chineY);
             } else {
-              // Ceramic belly: gentle boat-hull curve from port chine underneath to starboard chine
-              const c = Math.cos(ang);
-              const s = Math.sin(ang);
-              const sx = -Math.sign(c) * Math.pow(Math.abs(c), 0.85);
+              const sx = -Math.sign(c) * Math.pow(Math.abs(c), 0.86);
               const sy = Math.pow(s, 0.58);
               x = sx * (w * 1.008);
               y = chineY - sy * (chineY - botY);
             }
             pts.push({ x, y, z, u, t, chineProx: Math.abs(u - 0.5) * 2 });
           }
-          return pts;
-        };
-
-        const rings = [];
-        for (let i = 0; i <= zSegs; i++) {
-          // Slight cosine bunching near nose for clean rounding
-          const lin = i / zSegs;
-          const t = lin < 0.85 ? lin : 0.85 + 0.15 * Math.sin(((lin - 0.85) / 0.15) * Math.PI * 0.5);
-          rings.push(sampleRing(t));
+          rings.push(pts);
         }
 
         const stride = uSegs + 1;
@@ -891,16 +1139,13 @@
           for (let j = 0; j <= uSegs; j++) {
             const p = rings[i][j];
             positions.push(p.x, p.y, p.z);
-            uvs.push(p.u * 1.4, p.t * 2.2);
-            // Edge wear + subtle underside/aft grime via vertex colors
-            const edgeWear = p.chineProx > 0.82 ? 0.86 : 1.0;
-            const aftSoot = p.t < 0.14 ? 0.82 + 0.18 * (p.t / 0.14) : 1.0;
-            const noseChar = (isBelly && p.t > 0.75) ? 0.86 : 1.0;
-            const v = edgeWear * aftSoot * noseChar;
+            uvs.push(p.u * 1.35, p.t * 1.5);
+            const edgeWear = p.chineProx > 0.82 ? 0.87 : 1.0;
+            const aftSoot = p.t < 0.16 ? 0.82 + 0.18 * (p.t / 0.16) : 1.0;
+            const v = edgeWear * aftSoot;
             colors.push(v, v * 0.99, v * 0.97);
           }
         }
-
         for (let i = 0; i < zSegs; i++) {
           for (let j = 0; j < uSegs; j++) {
             const a = i * stride + j;
@@ -910,16 +1155,13 @@
             indices.push(a, d, b, b, d, c);
           }
         }
-
-        // Cap aft transom (i = 0) and tiny nose plug (i = zSegs)
+        // Cap aft transom (i = 0) and front bulkhead closure (i = zSegs)
         const addCap = (ringIdx, flip) => {
           const ring = rings[ringIdx];
-          let cx = 0, cy = 0, cz = ring[0].z;
-          for (const p of ring) { cx += p.x; cy += p.y; }
-          cx /= ring.length;
-          cy = isBelly ? (hullProfile(ringIdx === 0 ? 0 : 1).botY + 0.08) : (hullProfile(ringIdx === 0 ? 0 : 1).topY * 0.35);
+          const prof = rearProfile(ringIdx === 0 ? 0 : 1);
+          const cy = isBelly ? (prof.botY + 0.12) : (prof.topY * 0.38);
           const centerIdx = positions.length / 3;
-          positions.push(cx, cy, cz);
+          positions.push(0, cy, ring[0].z);
           uvs.push(0.5, 0.5);
           colors.push(0.84, 0.82, 0.80);
           for (let j = 0; j < uSegs; j++) {
@@ -941,548 +1183,1004 @@
         return geo;
       };
 
-      // Helper to sample approximate upper deck Y at a given (x, z)
       const deckYAt = (x, z) => {
-        const t = THREE.MathUtils.clamp((z + halfL) / P.length, 0.02, 0.98);
-        const { w, topY, botY } = hullProfile(t);
+        const t = THREE.MathUtils.clamp((z - BODY.rearZ) / rearLen, 0.02, 0.98);
+        const { w, topY, botY } = rearProfile(t);
         const chineY = botY + (topY - botY) * 0.22;
         const frac = THREE.MathUtils.clamp(Math.abs(x) / Math.max(0.01, w), 0, 1);
         const s = Math.sqrt(Math.max(0, 1 - frac * frac));
-        return chineY + Math.pow(s, 0.65) * (topY - chineY);
+        return chineY + Math.pow(s, 0.72) * (topY - chineY);
       };
       const bellyYAt = (x, z) => {
-        const t = THREE.MathUtils.clamp((z + halfL) / P.length, 0.02, 0.98);
-        const { w, topY, botY } = hullProfile(t);
+        const t = THREE.MathUtils.clamp((z - BODY.rearZ) / rearLen, 0.02, 0.98);
+        const { w, topY, botY } = rearProfile(t);
         const chineY = botY + (topY - botY) * 0.22;
         const frac = THREE.MathUtils.clamp(Math.abs(x) / Math.max(0.01, w), 0, 1);
         const s = Math.sqrt(Math.max(0, 1 - frac * frac));
-        return chineY - Math.pow(s, 0.6) * (chineY - botY);
+        return chineY - Math.pow(s, 0.58) * (chineY - botY);
       };
 
-      // --- 5. Assemble root group + geometry buckets ---
+      // --- 5. Root group & material buckets ---
       const root = new THREE.Group();
-      root.name = `Wedge_${P.name}`;
-
-      // Body group lifts up/down when legs fold so grounded height can adjust if desired
+      root.name = `Wedge_${V.name}`;
       const bodyGroup = new THREE.Group();
       bodyGroup.name = 'HullAssembly';
       root.add(bodyGroup);
 
-      const bHull = [buildLoftedShell(false)];
-      const bHeat = [buildLoftedShell(true)];
+      const bHull = [buildRearShell(false)];
+      const bHeat = [buildRearShell(true)];
       const bDark = [];
       const bMetal = [];
       const bCopper = [];
       const bPatchSage = [];
       const bPatchOchre = [];
       const bPatchSteel = [];
-      const bInterior = [];
+      const bIntWall = [];
+      const bIntDark = [];
       const bSeat = [];
+      const bHarness = [];
+      const bRed = [];
+      const bWood = [];
       const bGlass = [];
 
-      // --- 6. Mismatched hand-bolted patch panels on the hull ---
-      const addPatchPanel = (bucket, x, z, pw, pl, thick = 0.032) => {
+      // --- 6. Mismatched hand-bolted patch panels & chine rub rails on rear hull ---
+      const addPatchPanel = (bucket, x, z, pw, pl, thick = 0.024) => {
         const y = deckYAt(x, z);
-        const yL = deckYAt(x - 0.15, z);
-        const yR = deckYAt(x + 0.15, z);
-        const yF = deckYAt(x, z + 0.15);
-        const yB = deckYAt(x, z - 0.15);
-        const roll = Math.atan2(yR - yL, 0.30);
-        const pitch = -Math.atan2(yF - yB, 0.30);
-        bucket.push(placed(new THREE.BoxGeometry(pw, thick, pl), [x, y + 0.014, z], [pitch, 0, roll]));
-        // Corner hex bolts
+        const roll = Math.atan2(deckYAt(x + 0.12, z) - deckYAt(x - 0.12, z), 0.24);
+        const pitch = -Math.atan2(deckYAt(x, z + 0.12) - deckYAt(x, z - 0.12), 0.24);
+        bucket.push(placed(new THREE.BoxGeometry(pw, thick, pl), [x, y + 0.010, z], [pitch, 0, roll]));
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
-            const bx = x + sx * (pw * 0.42);
-            const bz = z + sz * (pl * 0.42);
-            const by = deckYAt(bx, bz) + 0.032;
-            bMetal.push(placed(new THREE.CylinderGeometry(0.02, 0.02, 0.025, 6), [bx, by, bz], [pitch, 0, roll]));
+            const bx = x + sx * pw * 0.42;
+            const bz = z + sz * pl * 0.42;
+            bMetal.push(placed(new THREE.CylinderGeometry(0.015, 0.015, 0.02, 6), [bx, deckYAt(bx, bz) + 0.024, bz], [pitch, 0, roll]));
           }
         }
       };
-      addPatchPanel(bPatchSage, -P.halfW * 0.46, 0.15, 0.84, 1.18);
-      addPatchPanel(bPatchOchre, P.halfW * 0.42, -1.35, 0.72, 0.96);
-      addPatchPanel(bPatchSteel, P.halfW * 0.34, 1.85, 0.56, 0.78);
-      addPatchPanel(bPatchSage, -P.halfW * 0.38, -2.55, 0.62, 0.72);
+      addPatchPanel(bPatchSage, -0.78, -0.58, 0.56, 0.78);
+      addPatchPanel(bPatchOchre, 0.76, -1.24, 0.52, 0.68);
+      addPatchPanel(bPatchSteel, 0.66, -0.18, 0.42, 0.52);
+      addPatchPanel(bPatchSage, -0.68, -1.82, 0.46, 0.54);
 
-      // Chine bumper rub-rails (worn metal trim along nose/mid side chine)
+      // Chine bumper rub-rails along rear hull sides
       for (const side of [-1, 1]) {
-        for (let i = 0; i < 5; i++) {
-          const t = 0.20 + i * 0.14;
-          const p0 = hullProfile(t);
-          const p1 = hullProfile(t + 0.12);
+        for (let i = 0; i < 4; i++) {
+          const t0 = 0.08 + i * 0.21;
+          const p0 = rearProfile(t0);
+          const p1 = rearProfile(t0 + 0.19);
           const cx = side * (p0.w + p1.w) * 0.5;
           const cy = ((p0.botY + (p0.topY - p0.botY) * 0.22) + (p1.botY + (p1.topY - p1.botY) * 0.22)) * 0.5;
           const cz = (p0.z + p1.z) * 0.5;
           const segLen = Math.hypot(p1.w - p0.w, p1.z - p0.z);
           const yaw = Math.atan2(side * (p1.w - p0.w), p1.z - p0.z);
-          bDark.push(placed(new THREE.BoxGeometry(0.08, 0.09, segLen * 0.94), [cx, cy, cz], [0, yaw, 0]));
+          bDark.push(placed(new THREE.BoxGeometry(0.06, 0.07, segLen * 0.94), [cx, cy, cz], [0, yaw, 0]));
         }
       }
 
-      // --- 7. Framed cockpit window + visible interior (tub, dual seats, dash, flight stick) ---
-      const cZ = P.canopyZ;
-      const cBaseY = deckYAt(0, cZ) - 0.16;
-      const cW = P.canopyW;
-      const cH = P.canopyH;
-      const cL = P.canopyLen;
-
-      // Recessed cockpit tub & side consoles
-      bInterior.push(placed(new THREE.BoxGeometry(cW * 0.88, 0.38, cL * 0.78), [0, cBaseY + 0.10, cZ - 0.05]));
-      bInterior.push(placed(new THREE.BoxGeometry(0.16, 0.28, cL * 0.72), [-cW * 0.39, cBaseY + 0.22, cZ - 0.06]));
-      bInterior.push(placed(new THREE.BoxGeometry(0.16, 0.28, cL * 0.72), [cW * 0.39, cBaseY + 0.22, cZ - 0.06]));
-
-      // Pilot + co-pilot cozy padded seats (1.5/2-person side-by-side or staggered)
-      const seatOffsets = P.canopyW > 1.48 ? [-0.30, 0.30] : [-0.24, 0.24];
-      for (const sx of seatOffsets) {
-        // Cushion
-        bSeat.push(placed(new THREE.BoxGeometry(0.40, 0.10, 0.42), [sx, cBaseY + 0.18, cZ - 0.24]));
-        // Backrest + headrest
-        bSeat.push(placed(new THREE.BoxGeometry(0.38, 0.50, 0.10), [sx, cBaseY + 0.44, cZ - 0.46], [-0.18, 0, 0]));
-        bSeat.push(placed(new THREE.BoxGeometry(0.24, 0.16, 0.11), [sx, cBaseY + 0.70, cZ - 0.52], [-0.12, 0, 0]));
-        // Seat frame rails
-        bDark.push(placed(new THREE.BoxGeometry(0.42, 0.06, 0.44), [sx, cBaseY + 0.12, cZ - 0.25]));
+      // --- 7. HELICOPTER COCKPIT INTERIOR (human scale: 1.8 m adults, floor y=0, pan y=0.45, eye y=1.20) ---
+      // 7a. Cockpit Rear Bulkhead (z = +0.52) with soundproofing & bolted hatch into rear body
+      const bkZ = 0.54;
+      const bkTop = V.name === 'C' ? 1.66 : 1.48;
+      // Bulkhead wall facing cockpit interior (+Z)
+      bIntWall.push(placed(new THREE.BoxGeometry(1.82, bkTop - 0.02, 0.08), [0, bkTop * 0.5, bkZ]));
+      // Soundproofing quilted side padding panels
+      for (const side of [-1, 1]) {
+        bIntDark.push(placed(new THREE.BoxGeometry(0.46, 0.82, 0.04), [side * 0.64, 0.72, bkZ + 0.045]));
       }
-      // Center flight stick & throttle lever
-      bDark.push(placed(new THREE.CylinderGeometry(0.018, 0.022, 0.30, 8), [0, cBaseY + 0.28, cZ + 0.16], [0.24, 0, 0]));
-      bPatchOchre.push(placed(new THREE.SphereGeometry(0.036, 8, 8), [0, cBaseY + 0.43, cZ + 0.20]));
+      // Bolted oval/rounded-rect access hatch to rear machinery bay
+      bDark.push(placed(new THREE.BoxGeometry(0.62, 0.86, 0.06), [0, 0.74, bkZ + 0.04]));
+      bPatchSteel.push(placed(new THREE.BoxGeometry(0.54, 0.78, 0.04), [0, 0.74, bkZ + 0.06]));
+      // Hatch locking wheel & hinges
+      bMetal.push(placed(new THREE.TorusGeometry(0.11, 0.016, 8, 16), [0, 0.78, bkZ + 0.11]));
+      addStrut(bMetal, [-0.10, 0.78, bkZ + 0.11], [0.10, 0.78, bkZ + 0.11], 0.012, 6);
+      addStrut(bMetal, [0, 0.68, bkZ + 0.11], [0, 0.88, bkZ + 0.11], 0.012, 6);
+      bDark.push(placed(new THREE.BoxGeometry(0.05, 0.12, 0.05), [-0.29, 0.96, bkZ + 0.07]));
+      bDark.push(placed(new THREE.BoxGeometry(0.05, 0.12, 0.05), [-0.29, 0.52, bkZ + 0.07]));
+      // Cable conduits running up bulkhead corners
+      for (const side of [-1, 1]) {
+        addStrut(bCopper, [side * 0.82, 0.08, bkZ + 0.06], [side * 0.78, bkTop - 0.18, bkZ + 0.06], 0.018, 6);
+      }
 
-      // Illuminated instrument dashboard (own mesh so emissive dash texture pops!)
-      const dashGroup = new THREE.Group();
-      const dashHousing = new THREE.Mesh(new THREE.BoxGeometry(cW * 0.84, 0.30, 0.36), M.interiorTrim);
-      dashHousing.position.set(0, cBaseY + 0.34, cZ + cL * 0.24);
-      dashHousing.rotation.x = 0.24;
-      dashGroup.add(dashHousing);
+      // 7b. Cockpit Structural Floor, Center Keel Spine & Open Chin Window Bay
+      // Solid floor pan under the seats (z = +0.54 .. +1.36)
+      bIntDark.push(placed(new THREE.BoxGeometry(1.78, 0.10, 0.84), [0, -0.05, 0.95]));
+      // Ceramic heat-shield under-pan directly beneath seat floor
+      bHeat.push(placed(new THREE.BoxGeometry(1.76, 0.07, 0.84), [0, -0.13, 0.95]));
+      // Center structural keel spine extending between the two chin windows (z = +1.36 .. +2.58)
+      bIntDark.push(placed(new THREE.BoxGeometry(0.30, 0.14, 1.24), [0, -0.04, 1.98]));
+      bHeat.push(placed(new THREE.BoxGeometry(0.32, 0.08, 1.22), [0, -0.14, 1.97]));
+      // Raised narrow center console tunnel between seats (y = 0 .. 0.30)
+      bIntWall.push(placed(new THREE.BoxGeometry(0.24, 0.26, 1.18), [0, 0.13, 1.14]));
+      bDark.push(placed(new THREE.BoxGeometry(0.26, 0.04, 1.14), [0, 0.27, 1.14]));
+      // Side sill beams framing outer edge of cockpit & chin window bay (x = ±0.88)
+      for (const side of [-1, 1]) {
+        bDark.push(placed(new THREE.BoxGeometry(0.11, 0.14, 2.02), [side * 0.88, 0.02, 1.54]));
+        // Narrow outer scuff/kick plate along side edge of chin bay
+        bMetal.push(placed(new THREE.BoxGeometry(0.09, 0.02, 1.12), [side * 0.79, 0.03, 1.94]));
+      }
+      // Perforated metal floor grating / heel rest strips over rear portion of chin bay (z = +1.38 .. +1.76)
+      // Leaves wide open chin glass between & ahead of slats so pilots see the street straight down!
+      for (const side of [-1, 1]) {
+        // Longitudinal heel rails (pilot's heels rest here over the glass)
+        for (const rx of [0.26, 0.46, 0.66]) {
+          bMetal.push(placed(new THREE.BoxGeometry(0.038, 0.018, 0.44), [side * rx, 0.015, 1.58]));
+        }
+        // Cross grating bars
+        for (const rz of [1.42, 1.54, 1.66, 1.78]) {
+          bDark.push(placed(new THREE.BoxGeometry(0.62, 0.016, 0.026), [side * 0.48, 0.008, rz]));
+        }
+      }
 
-      const dashFace = new THREE.Mesh(new THREE.PlaneGeometry(cW * 0.78, 0.26), M.dashMat);
-      dashFace.position.set(0, cBaseY + 0.37, cZ + cL * 0.24 - 0.185);
-      dashFace.rotation.set(-0.34, Math.PI, 0);
-      dashGroup.add(dashFace);
-      bodyGroup.add(dashGroup);
+      // 7c. Two Human-Scale Bucket Seats with 4-Point Harness (pilot left +X, passenger right -X)
+      for (const sx of [BODY.pilotX, BODY.passX]) {
+        const seatZ = 1.04;
+        // Tubular steel seat mount frame (floor y=0 to pan y=0.45)
+        for (const ox of [-0.22, 0.22]) {
+          addStrut(bDark, [sx + ox, 0.0, seatZ - 0.18], [sx + ox, 0.39, seatZ - 0.18], 0.018, 6);
+          addStrut(bDark, [sx + ox, 0.0, seatZ + 0.16], [sx + ox, 0.39, seatZ + 0.16], 0.018, 6);
+          addStrut(bDark, [sx + ox, 0.39, seatZ - 0.20], [sx + ox, 0.39, seatZ + 0.18], 0.018, 6);
+        }
+        addStrut(bDark, [sx - 0.22, 0.20, seatZ + 0.16], [sx + 0.22, 0.20, seatZ + 0.16], 0.015, 6);
+        // Bucket shell base + padded seat cushion (top at y = 0.45 m)
+        bIntDark.push(placed(new THREE.BoxGeometry(0.54, 0.05, 0.48), [sx, 0.40, seatZ]));
+        bSeat.push(placed(new THREE.BoxGeometry(0.50, 0.08, 0.46), [sx, 0.43, seatZ + 0.01]));
+        // Side thigh bolsters
+        for (const bx of [-0.24, 0.24]) {
+          bSeat.push(placed(new THREE.BoxGeometry(0.06, 0.10, 0.44), [sx + bx, 0.47, seatZ + 0.01]));
+        }
+        // Padded backrest (slightly reclined 10 deg) + side shoulder bolsters
+        bIntDark.push(placed(new THREE.BoxGeometry(0.52, 0.64, 0.06), [sx, 0.76, seatZ - 0.25], [-0.16, 0, 0]));
+        bSeat.push(placed(new THREE.BoxGeometry(0.46, 0.60, 0.08), [sx, 0.77, seatZ - 0.21], [-0.16, 0, 0]));
+        for (const bx of [-0.23, 0.23]) {
+          bSeat.push(placed(new THREE.BoxGeometry(0.07, 0.50, 0.11), [sx + bx, 0.75, seatZ - 0.18], [-0.16, 0, 0]));
+        }
+        // Headrest
+        bMetal.push(placed(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6), [sx - 0.08, 1.11, seatZ - 0.31], [-0.16, 0, 0]));
+        bMetal.push(placed(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6), [sx + 0.08, 1.11, seatZ - 0.31], [-0.16, 0, 0]));
+        bSeat.push(placed(new THREE.BoxGeometry(0.26, 0.18, 0.10), [sx, 1.22, seatZ - 0.32], [-0.12, 0, 0]));
+        // 4-point harness shoulder straps & metal quick-release chest buckle
+        for (const hx of [-0.12, 0.12]) {
+          bHarness.push(placed(new THREE.BoxGeometry(0.055, 0.44, 0.025), [sx + hx, 0.80, seatZ - 0.15], [-0.16, 0, hx * 0.4]));
+          bHarness.push(placed(new THREE.BoxGeometry(0.055, 0.025, 0.24), [sx + hx * 1.4, 0.48, seatZ - 0.04], [0, -hx * 0.8, 0]));
+        }
+        bMetal.push(placed(new THREE.CylinderGeometry(0.042, 0.042, 0.025, 10), [sx, 0.58, seatZ - 0.10], [Math.PI * 0.42, 0, 0]));
+      }
 
-      // Canopy structural frame (hand-welded mullions & heavy roof brow)
-      // Rear fairing fairing-in behind canopy
-      const rearRoofY = cBaseY + cH;
-      const rearZ = cZ - cL * 0.46;
-      const midZ = cZ + cL * 0.04;
-      const frontZ = cZ + cL * 0.52;
-      const topW = cW * 0.68;
-      const baseW = cW * 0.96;
+      // 7d. Rudder / Anti-Torque Pedals on a Pedal Bar (suspended cleanly over the chin glass!)
+      const pedZ = 2.12;
+      const pedY = 0.21;
+      // Cross torque tube / pedal bar mounted to center keel and side chin frame
+      addStrut(bDark, [-0.82, pedY, pedZ], [0.82, pedY, pedZ], 0.020, 8);
+      addStrut(bDark, [0, 0.02, pedZ - 0.08], [0, pedY, pedZ], 0.024, 8);
+      // Four cast-metal pedals (2 for pilot, 2 for passenger) + pushrod linkages
+      for (const sx of [BODY.pilotX, BODY.passX]) {
+        for (const px of [-0.16, 0.16]) {
+          const x = sx + px;
+          // Pedal swing arm
+          addStrut(bMetal, [x, pedY, pedZ], [x, pedY + 0.04, pedZ - 0.11], 0.012, 6);
+          // Foot stirrup plate (ribbed cast aluminum look)
+          bMetal.push(placed(new THREE.BoxGeometry(0.095, 0.17, 0.018), [x, pedY + 0.06, pedZ - 0.12], [-0.26, 0, 0]));
+          bDark.push(placed(new THREE.BoxGeometry(0.098, 0.022, 0.036), [x, pedY - 0.02, pedZ - 0.13])); // heel stop bar
+          // Linkage rod running back to center torque bellcrank
+          addStrut(bCopper, [x, pedY - 0.02, pedZ + 0.04], [sx * 0.35, 0.04, pedZ - 0.24], 0.008, 5);
+        }
+      }
 
-      // Solid aft turtledeck behind canopy
-      const turtleGeo = new THREE.CylinderGeometry(topW * 0.56, baseW * 0.56, 0.86, 8, 1, false, 0, Math.PI);
-      bHull.push(placed(turtleGeo, [0, cBaseY + cH * 0.44, rearZ - 0.36], [Math.PI * 0.5, 0, Math.PI * 0.5], [1, 1, cH / (topW * 0.6)]));
+      // 7e. Dual Cyclic Control Sticks (between each pilot's knees)
+      for (const sx of [BODY.pilotX, BODY.passX]) {
+        const cz = 1.54;
+        // Floor gimbal boot
+        bIntDark.push(placed(new THREE.CylinderGeometry(0.042, 0.065, 0.09, 10), [sx, 0.045, cz]));
+        // Classic curved helicopter gooseneck shaft
+        addStrut(bDark, [sx, 0.08, cz], [sx, 0.34, cz + 0.07], 0.015, 8);
+        addStrut(bDark, [sx, 0.34, cz + 0.07], [sx, 0.56, cz - 0.06], 0.015, 8);
+        // Sculpted pistol grip + red trim coolie hat + trigger
+        bIntDark.push(placed(new THREE.CylinderGeometry(0.023, 0.020, 0.14, 10), [sx, 0.62, cz - 0.08], [0.22, 0, 0]));
+        bDark.push(placed(new THREE.BoxGeometry(0.056, 0.055, 0.055), [sx, 0.69, cz - 0.07], [0.22, 0, 0]));
+        bRed.push(placed(new THREE.CylinderGeometry(0.014, 0.012, 0.018, 8), [sx, 0.72, cz - 0.08], [0.22, 0, 0]));
+      }
 
-      // Helper to add strut between two 3D points
-      const addStrut = (bucket, a, b, rad = 0.042, segs = 8) => {
-        const va = new THREE.Vector3(...a);
-        const vb = new THREE.Vector3(...b);
-        const dir = vb.clone().sub(va);
-        const len = dir.length();
-        if (len < 0.001) return;
-        const mid = va.clone().add(vb).multiplyScalar(0.5);
-        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-        const geo = new THREE.CylinderGeometry(rad, rad, len, segs);
-        geo.applyMatrix4(new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)));
-        bucket.push(geo);
-      };
+      // 7f. Collective Pitch Lever (by pilot's left hip, x = +0.68)
+      {
+        const colX = 0.69;
+        const pivZ = 0.88;
+        bIntDark.push(placed(new THREE.BoxGeometry(0.08, 0.16, 0.24), [colX, 0.14, pivZ]));
+        addStrut(bDark, [colX, 0.20, pivZ], [colX - 0.02, 0.49, pivZ + 0.44], 0.017, 8);
+        // Twist-grip throttle sleeve
+        bIntDark.push(placed(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 10), [colX - 0.02, 0.50, pivZ + 0.47], [Math.PI * 0.34, 0, 0]));
+        // Switch head box at tip of collective
+        bDark.push(placed(new THREE.BoxGeometry(0.065, 0.055, 0.095), [colX - 0.02, 0.56, pivZ + 0.57], [0.35, 0, 0]));
+        bRed.push(placed(new THREE.BoxGeometry(0.022, 0.016, 0.022), [colX - 0.02, 0.59, pivZ + 0.56]));
+      }
 
-      // Helper to add a flat glass quad between 4 points
-      const addGlassQuad = (a, b, c, d) => {
-        const g = new THREE.BufferGeometry();
-        const verts = new Float32Array([
-          ...a, ...b, ...c,
-          ...a, ...c, ...d
-        ]);
-        g.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-        g.computeVertexNormals();
-        bGlass.push(g);
-      };
+      // 7g. Slim Center Instrument Pod on Short Centre Post (leaves forward & chin views wide open!)
+      {
+        const podZ = 1.94;
+        // Short center steel post rising from floor keel (y = 0 .. 0.56)
+        bDark.push(placed(new THREE.CylinderGeometry(0.048, 0.062, 0.54, 10), [0, 0.27, podZ + 0.04]));
+        // Base flange bolted to keel
+        bMetal.push(placed(new THREE.CylinderGeometry(0.095, 0.105, 0.03, 8), [0, 0.02, podZ + 0.04]));
+        // Instrument pod body (compact 0.48 m wide x 0.42 m tall; top at y = 0.90, well below eye y = 1.20!)
+        const podTilt = -0.34; // tilted gently up toward pilots' eyes
+        const podGroup = new THREE.Group();
+        podGroup.position.set(0, 0.69, podZ);
+        podGroup.rotation.x = podTilt;
+        bodyGroup.add(podGroup);
 
-      const sillY = cBaseY + 0.12;
-      const browY = cBaseY + cH * 0.86;
-      const noseSillY = deckYAt(0, frontZ) + 0.06;
+        const podBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.42, 0.18), M.interiorDark);
+        podBox.castShadow = true;
+        podBox.receiveShadow = true;
+        podGroup.add(podBox);
 
-      // Key canopy vertices
-      const fBL = [-baseW * 0.38, noseSillY, frontZ];
-      const fBR = [ baseW * 0.38, noseSillY, frontZ];
-      const fTL = [-topW * 0.42, browY, midZ + 0.24];
-      const fTR = [ topW * 0.42, browY, midZ + 0.24];
-      const mBL = [-baseW * 0.50, sillY, midZ + 0.02];
-      const mBR = [ baseW * 0.50, sillY, midZ + 0.02];
-      const rBL = [-baseW * 0.48, sillY + 0.06, rearZ];
-      const rBR = [ baseW * 0.48, sillY + 0.06, rearZ];
-      const rTL = [-topW * 0.46, rearRoofY, rearZ];
-      const rTR = [ topW * 0.46, rearRoofY, rearZ];
-      const fC_Bot = [0, noseSillY + 0.04, frontZ + 0.14];
-      const fC_Top = [0, browY + 0.06, midZ + 0.32];
+        // Glare shield brow hood over top of pod
+        const glareHood = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.028, 0.24), M.darkMetal);
+        glareHood.position.set(0, 0.215, -0.03);
+        podGroup.add(glareHood);
 
-      // Heavy hand-welded window mullions
-      const mR = 0.048;
-      // Front center & side A-pillars
-      addStrut(bDark, fC_Bot, fC_Top, mR * 0.92);
-      addStrut(bDark, fBL, fTL, mR);
-      addStrut(bDark, fBR, fTR, mR);
-      // Lower windshield sill
-      addStrut(bDark, fBL, fC_Bot, mR);
-      addStrut(bDark, fBR, fC_Bot, mR);
-      // Upper windshield brow
-      addStrut(bDark, fTL, fC_Top, mR);
-      addStrut(bDark, fTR, fC_Top, mR);
-      // Side sills & side pillars
-      addStrut(bDark, fBL, mBL, mR);
-      addStrut(bDark, fBR, mBR, mR);
-      addStrut(bDark, mBL, rBL, mR);
-      addStrut(bDark, mBR, rBR, mR);
-      addStrut(bDark, mBL, fTL, mR * 0.85);
-      addStrut(bDark, mBR, fTR, mR * 0.85);
-      addStrut(bDark, rBL, rTL, mR * 1.05);
-      addStrut(bDark, rBR, rTR, mR * 1.05);
-      // Roof rails & rear arch
-      addStrut(bDark, fTL, rTL, mR);
-      addStrut(bDark, fTR, rTR, mR);
-      addStrut(bDark, rTL, rTR, mR * 1.05);
-      addStrut(bDark, fC_Top, [0, rearRoofY + 0.04, rearZ], mR * 0.85);
+        // Glowing instrument faceplate facing pilots (-Z)
+        const dashFace = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.39), M.dashMat);
+        dashFace.position.set(0, 0, -0.092);
+        dashFace.rotation.y = Math.PI;
+        podGroup.add(dashFace);
 
-      // Solid metal roof panel between top rails (Variant C keeps a skylight gap!)
-      if (P.name === 'C') {
-        addGlassQuad(fTL, fC_Top, [0, rearRoofY + 0.04, rearZ], rTL);
-        addGlassQuad(fC_Top, fTR, rTR, [0, rearRoofY + 0.04, rearZ]);
+        // Physical 3D metal bezels around round gauges + chunky toggle switches along bottom edge
+        const podDetailsMetal = [];
+        const podDetailsRed = [];
+        // 3 top gauge bezels + 2 mid gauge bezels (matching dashCanvas layout)
+        const bezels = [
+          [0.140, 0.112, 0.050],
+          [0.000, 0.116, 0.060],
+          [-0.140, 0.112, 0.050],
+          [0.144, 0.000, 0.043],
+          [-0.144, 0.000, 0.043]
+        ];
+        for (const [bx, by, br] of bezels) {
+          podDetailsMetal.push(placed(new THREE.TorusGeometry(br, 0.006, 6, 16), [bx, by, -0.094]));
+        }
+        // Row of 6 chunky metal toggle switches + red guarded master switch on lower lip
+        for (let i = 0; i < 6; i++) {
+          const tx = -0.175 + i * 0.070;
+          podDetailsMetal.push(placed(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 6), [tx, -0.165, -0.095], [Math.PI * 0.5, 0, 0]));
+          podDetailsMetal.push(placed(new THREE.CylinderGeometry(0.004, 0.005, 0.028, 6), [tx, -0.160, -0.108], [Math.PI * 0.38, 0, 0]));
+        }
+        // Red flip guard on leftmost master switch
+        podDetailsRed.push(placed(new THREE.BoxGeometry(0.026, 0.038, 0.024), [0.175, -0.162, -0.104]));
+        podGroup.add(mergeBucket(podDetailsMetal, M.bareMetal, false, false));
+        podGroup.add(mergeBucket(podDetailsRed, M.redAccent, false, false));
+      }
+
+      // 7h. Overhead Switch Panel + Dim Red Cockpit Flood Lamp
+      {
+        const ovY = V.overheadY;
+        const ovZ = 1.46;
+        const ovGroup = new THREE.Group();
+        ovGroup.position.set(0, ovY, ovZ);
+        ovGroup.rotation.x = 0.20; // angled slightly down-aft toward pilots
+        bodyGroup.add(ovGroup);
+
+        const ovBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.065, 0.52), M.interiorDark);
+        ovGroup.add(ovBox);
+
+        const ovFace = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.48), M.overheadMat);
+        ovFace.position.set(0, -0.034, 0);
+        ovFace.rotation.x = Math.PI * 0.5;
+        ovGroup.add(ovFace);
+
+        // Overhead toggle switches sticking down
+        const ovToggles = [];
+        for (let i = 0; i < 6; i++) {
+          const tz = -0.16 + i * 0.066;
+          ovToggles.push(placed(new THREE.CylinderGeometry(0.004, 0.005, 0.026, 6), [-0.04, -0.046, tz], [0.2, 0, 0]));
+          ovToggles.push(placed(new THREE.CylinderGeometry(0.004, 0.005, 0.026, 6), [0.02, -0.046, tz], [-0.2, 0, 0]));
+        }
+        ovGroup.add(mergeBucket(ovToggles, M.bareMetal, false, false));
+
+        // Red cockpit flood light fixture at rear end of overhead panel
+        const floodRim = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.024, 10), M.darkMetal);
+        floodRim.position.set(0, -0.038, -0.22);
+        ovGroup.add(floodRim);
+        const floodLens = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), M.floodBulb);
+        floodLens.position.set(0, -0.048, -0.22);
+        ovGroup.add(floodLens);
+      }
+
+      // 7i. Magnetic Whiskey Compass on Upper Windscreen Center Frame
+      {
+        const cmpGroup = new THREE.Group();
+        cmpGroup.position.set(0, V.compassY, V.compassZ);
+        bodyGroup.add(cmpGroup);
+        const cmpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.046, 0.064, 12), M.darkMetal);
+        cmpGroup.add(cmpBody);
+        const cmpBracket = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.06, 0.04), M.bareMetal);
+        cmpBracket.position.set(0, 0.052, 0.01);
+        cmpGroup.add(cmpBracket);
+        const cmpFace = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.034), M.compassMat);
+        cmpFace.position.set(0, 0, -0.046);
+        cmpFace.rotation.y = Math.PI;
+        cmpGroup.add(cmpFace);
+      }
+
+      // 7j. Clipboard / Flight Chart (clipped to right side of center console, easily glanced at!)
+      {
+        const cbGroup = new THREE.Group();
+        cbGroup.position.set(-0.18, 0.34, 1.48);
+        cbGroup.rotation.set(-0.62, 0.34, 0.16);
+        bodyGroup.add(cbGroup);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 0.012), M.woodBoard);
+        cbGroup.add(board);
+        const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.23), M.chartMat);
+        paper.position.set(0, -0.006, 0.007);
+        cbGroup.add(paper);
+        const clip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.026, 0.018), M.bareMetal);
+        clip.position.set(0, 0.115, 0.008);
+        cbGroup.add(clip);
+      }
+
+      // 7k. Red Fire Extinguisher strapped on rear bulkhead between the seats
+      {
+        const fx = 0.0, fy = 0.26, fz = 0.62;
+        bRed.push(placed(new THREE.CylinderGeometry(0.058, 0.058, 0.32, 12), [fx, fy, fz]));
+        bRed.push(placed(new THREE.SphereGeometry(0.058, 10, 8), [fx, fy + 0.16, fz]));
+        bDark.push(placed(new THREE.CylinderGeometry(0.018, 0.024, 0.06, 8), [fx, fy + 0.23, fz]));
+        bMetal.push(placed(new THREE.BoxGeometry(0.02, 0.018, 0.08), [fx, fy + 0.25, fz + 0.03])); // trigger handle
+        // Black hose & cone horn
+        addStrut(bIntDark, [fx + 0.04, fy + 0.23, fz + 0.02], [fx + 0.07, fy + 0.08, fz + 0.04], 0.010, 6);
+        bIntDark.push(placed(new THREE.ConeGeometry(0.026, 0.08, 8), [fx + 0.07, fy + 0.04, fz + 0.04], [Math.PI, 0, 0]));
+        // Mounting straps
+        bMetal.push(placed(new THREE.TorusGeometry(0.061, 0.008, 6, 12), [fx, fy + 0.06, fz], [Math.PI * 0.5, 0, 0]));
+        bMetal.push(placed(new THREE.TorusGeometry(0.061, 0.008, 6, 12), [fx, fy - 0.07, fz], [Math.PI * 0.5, 0, 0]));
+      }
+
+      // 7l. Headset Hook & Hanging Aviation Headset on left rear cockpit pillar
+      {
+        const hx = 0.80, hy = 1.12, hz = 0.66;
+        // Metal hook bolted to rear frame arch
+        addStrut(bMetal, [hx + 0.08, hy + 0.04, hz - 0.04], [hx, hy + 0.04, hz], 0.009, 6);
+        addStrut(bMetal, [hx, hy + 0.04, hz], [hx - 0.03, hy + 0.07, hz + 0.02], 0.009, 6);
+        // Hanging headset headband + two earcups + mic boom
+        bIntDark.push(placed(new THREE.TorusGeometry(0.085, 0.012, 6, 14, Math.PI), [hx - 0.01, hy - 0.05, hz + 0.01], [0, Math.PI * 0.4, 0]));
+        bPatchSage.push(placed(new THREE.CylinderGeometry(0.044, 0.044, 0.034, 10), [hx - 0.02, hy - 0.13, hz - 0.06], [Math.PI * 0.5, 0, 0]));
+        bPatchSage.push(placed(new THREE.CylinderGeometry(0.044, 0.044, 0.034, 10), [hx + 0.01, hy - 0.13, hz + 0.08], [Math.PI * 0.5, 0, 0]));
+        addStrut(bDark, [hx + 0.01, hy - 0.14, hz + 0.08], [hx - 0.07, hy - 0.19, hz + 0.12], 0.005, 5);
+      }
+
+      // 7m. Overhead & Side Grab Handles (for pulling into the cabin)
+      for (const side of [-1, 1]) {
+        const gy = V.name === 'C' ? 1.50 : 1.32;
+        addStrut(bDark, [side * 0.72, gy, 1.05], [side * 0.68, gy, 1.38], 0.014, 6);
+        addStrut(bMetal, [side * 0.78, gy + 0.04, 1.05], [side * 0.72, gy, 1.05], 0.010, 6);
+        addStrut(bMetal, [side * 0.74, gy + 0.04, 1.38], [side * 0.68, gy, 1.38], 0.010, 6);
+      }
+
+      // --- 8. CANOPY VARIANTS (A = Bubble, B = Faceted Greenhouse, C = Work Cab) ---
+      // Rear canopy mounting collar arch (shared structural anchor at z = +0.54)
+      {
+        const archPts = [];
+        const segs = 16;
+        const archH = V.name === 'C' ? 1.68 : 1.50;
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI;
+          const ax = Math.cos(a) * 0.94;
+          const ay = 0.04 + Math.pow(Math.sin(a), V.name === 'C' ? 0.55 : 0.75) * (archH - 0.04);
+          archPts.push([ax, ay, 0.56]);
+        }
+        for (let i = 0; i < segs; i++) {
+          addStrut(bDark, archPts[i], archPts[i + 1], 0.040, 8);
+        }
+      }
+
+      if (V.name === 'A') {
+        // === VARIANT A: Smooth Rounded Bell 47-Style Bubble (few struts, max visibility) ===
+        const zSegs = 18;
+        const uSegs = 28;
+        const positions = [], uvs = [], indices = [];
+        const rings = [];
+
+        const bubblePoint = (t, ang) => {
+          // t in [0..1]: 0 = rear collar (z=0.56), 1 = rounded nose tip (z=3.06)
+          // ang in [0..2*PI]: 0 = +X sill, PI/2 = top crown, PI = -X sill, 3*PI/2 = chin bottom
+          const z = 0.56 + t * (V.noseZ - 0.56);
+          const dome = Math.pow(Math.max(0.0001, 1 - Math.pow(t, 2.05)), 0.52);
+          const halfW = 0.94 * dome;
+          // Crown rises slightly over pilots then curves cleanly down to nose tip
+          const crownBoost = Math.sin(t * Math.PI) * 0.14;
+          const topY = 0.34 + (1.24 + crownBoost) * dome;
+          const botY = 0.34 - (0.50 * Math.pow(Math.max(0.0001, 1 - Math.pow(t, 1.9)), 0.48));
+          const c = Math.cos(ang), s = Math.sin(ang);
+          const x = Math.sign(c) * Math.pow(Math.abs(c), 0.90) * halfW;
+          let y;
+          if (s >= 0) {
+            y = 0.34 + Math.pow(s, 0.85) * (topY - 0.34);
+          } else {
+            y = 0.34 - Math.pow(-s, 0.82) * (0.34 - botY);
+          }
+          // Floor cut: behind z = 1.36, clamp bottom to solid floor level (y = -0.02)
+          if (z < 1.36 && y < -0.02) y = -0.02;
+          return [x, y, z];
+        };
+
+        for (let i = 0; i <= zSegs; i++) {
+          const lin = i / zSegs;
+          const t = lin < 0.82 ? lin : 0.82 + 0.18 * Math.sin(((lin - 0.82) / 0.18) * Math.PI * 0.5);
+          const ring = [];
+          for (let j = 0; j <= uSegs; j++) {
+            const ang = (j / uSegs) * Math.PI * 2;
+            ring.push(bubblePoint(t, ang));
+          }
+          rings.push(ring);
+        }
+
+        const stride = uSegs + 1;
+        for (let i = 0; i <= zSegs; i++) {
+          for (let j = 0; j <= uSegs; j++) {
+            const p = rings[i][j];
+            positions.push(p[0], p[1], p[2]);
+            uvs.push(j / uSegs, i / zSegs);
+          }
+        }
+        for (let i = 0; i < zSegs; i++) {
+          for (let j = 0; j < uSegs; j++) {
+            // Skip bottom solid-floor sector behind chin bay (z < 1.36 and lower arc)
+            const angMid = ((j + 0.5) / uSegs) * Math.PI * 2;
+            const zMid = 0.56 + ((i + 0.5) / zSegs) * (V.noseZ - 0.56);
+            if (zMid < 1.34 && angMid > Math.PI * 1.12 && angMid < Math.PI * 1.88) continue;
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1);
+            const d = i * stride + (j + 1);
+            indices.push(a, d, b, b, d, c);
+          }
+        }
+        const bubbleGeo = new THREE.BufferGeometry();
+        bubbleGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        bubbleGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        bubbleGeo.setIndex(indices);
+        bubbleGeo.computeVertexNormals();
+        bGlass.push(bubbleGeo);
+
+        // Minimal slender tubular frame hoops for Bubble:
+        // 1. Center dorsal spine bow + chin keel bow
+        for (let i = 0; i < zSegs; i++) {
+          const t0 = i / zSegs, t1 = (i + 1) / zSegs;
+          addStrut(bDark, bubblePoint(t0, Math.PI * 0.5), bubblePoint(t1, Math.PI * 0.5), 0.026, 8);
+          if (t0 > 0.30) {
+            addStrut(bDark, bubblePoint(t0, Math.PI * 1.5), bubblePoint(t1, Math.PI * 1.5), 0.024, 8);
+          }
+        }
+        // 2. Slim side waist beltline rail & single lightweight mid-cabin hoop
+        for (const sideAng of [0, Math.PI]) {
+          for (let i = 0; i < zSegs - 1; i++) {
+            const t0 = i / zSegs, t1 = (i + 1) / zSegs;
+            addStrut(bDark, bubblePoint(t0, sideAng), bubblePoint(t1, sideAng), 0.022, 6);
+          }
+        }
+        // Subtle nose tip bumper ring
+        for (let j = 0; j < 12; j++) {
+          const a0 = (j / 12) * Math.PI * 2;
+          const a1 = ((j + 1) / 12) * Math.PI * 2;
+          addStrut(bMetal, bubblePoint(0.95, a0), bubblePoint(0.95, a1), 0.018, 6);
+        }
+        // Small solid sun-visor roof fairing right at rear collar top (t = 0 .. 0.30)
+        bHull.push(placed(new THREE.BoxGeometry(0.92, 0.055, 0.72), [0, 1.55, 0.90], [-0.08, 0, 0]));
+
+      } else if (V.name === 'B') {
+        // === VARIANT B: Faceted Multi-Pane Greenhouse (flat panes, bolted mullions) ===
+        const r = 0.030;
+        // Key 3D wireframe nodes (symmetric L = +X, R = -X)
+        const rearTopC = [0, 1.54, 0.56];
+        const rearTopL = [0.64, 1.46, 0.56];
+        const rearTopR = [-0.64, 1.46, 0.56];
+        const rearMidL = [0.94, 0.82, 0.56];
+        const rearMidR = [-0.94, 0.82, 0.56];
+        const rearBotL = [0.90, 0.04, 0.56];
+        const rearBotR = [-0.90, 0.04, 0.56];
+
+        const browC = [0, 1.50, 1.84];
+        const browL = [0.60, 1.40, 1.76];
+        const browR = [-0.60, 1.40, 1.76];
+
+        const midSillL = [0.90, 0.76, 1.76];
+        const midSillR = [-0.90, 0.76, 1.76];
+        const midChinL = [0.88, 0.04, 1.54];
+        const midChinR = [-0.88, 0.04, 1.54];
+
+        const noseTopC = [0, 0.62, 2.98];
+        const noseTopL = [0.62, 0.56, 2.74];
+        const noseTopR = [-0.62, 0.56, 2.74];
+
+        const noseBotC = [0, -0.06, 2.86];
+        const noseBotL = [0.54, -0.08, 2.56];
+        const noseBotR = [-0.54, -0.08, 2.56];
+        const keelFront = [0, -0.13, 2.48];
+        const keelMid = [0, -0.12, 1.38];
+
+        // Struts
+        const struts = [
+          // Top roof & eyebrow frame
+          [rearTopC, browC], [rearTopL, browL], [rearTopR, browR],
+          [browL, browC], [browC, browR],
+          // Windscreen mullions (center + A-pillars)
+          [browC, noseTopC], [browL, noseTopL], [browR, noseTopR],
+          [noseTopL, noseTopC], [noseTopC, noseTopR],
+          // Side greenhouse frames
+          [rearMidL, midSillL], [rearMidR, midSillR],
+          [midSillL, noseTopL], [midSillR, noseTopR],
+          [browL, midSillL], [browR, midSillR],
+          [rearTopL, rearMidL], [rearTopR, rearMidR],
+          [midSillL, midChinL], [midSillR, midChinR],
+          // Lower nose & chin window frame
+          [noseTopC, noseBotC], [noseTopL, noseBotL], [noseTopR, noseBotR],
+          [noseBotL, noseBotC], [noseBotC, noseBotR],
+          [midChinL, noseBotL], [midChinR, noseBotR],
+          [midChinL, keelMid], [midChinR, keelMid],
+          [noseBotL, keelFront], [noseBotR, keelFront],
+          [keelMid, keelFront], [keelFront, noseBotC],
+          [midSillL, noseBotL], [midSillR, noseBotR]
+        ];
+        for (const [a, b] of struts) addStrut(bDark, a, b, r, 6);
+
+        // Bolted corner gusset plates at main greenhouse junctions
+        for (const pt of [browC, browL, browR, noseTopC, noseTopL, noseTopR]) {
+          bMetal.push(placed(new THREE.BoxGeometry(0.085, 0.085, 0.085), pt));
+        }
+
+        // Solid riveted center roof strip (leaving eyebrow skylight glass on both sides!)
+        bHull.push(placed(new THREE.BoxGeometry(0.42, 0.06, 1.24), [0, 1.54, 1.18], [0.03, 0, 0]));
+
+        // Flat Glass Panes
+        // Main windscreens (L & R)
+        addQuad(bGlass, browC, noseTopC, noseTopL, browL);
+        addQuad(bGlass, browR, noseTopR, noseTopC, browC);
+        // Upper eyebrow / skylight panes
+        addQuad(bGlass, rearTopC, browC, browL, rearTopL);
+        addQuad(bGlass, rearTopR, browR, browC, rearTopC);
+        // Side upper windows
+        addQuad(bGlass, rearTopL, browL, midSillL, rearMidL);
+        addQuad(bGlass, rearMidR, midSillR, browR, rearTopR);
+        // Front side quarter windows
+        addTri(bGlass, browL, noseTopL, midSillL);
+        addTri(bGlass, browR, midSillR, noseTopR);
+        // Side lower door windows
+        addQuad(bGlass, rearMidL, midSillL, midChinL, rearBotL);
+        addQuad(bGlass, rearBotR, midChinR, midSillR, rearMidR);
+        // Front cheek lower windows
+        addTri(bGlass, midSillL, noseTopL, noseBotL);
+        addTri(bGlass, midSillL, noseBotL, midChinL);
+        addTri(bGlass, midSillR, noseBotR, noseTopR);
+        addTri(bGlass, midSillR, midChinR, noseBotR);
+        // Lower nose panes
+        addQuad(bGlass, noseTopC, noseBotC, noseBotL, noseTopL);
+        addQuad(bGlass, noseTopR, noseBotR, noseBotC, noseTopC);
+        // Big flat CHIN WINDOWS beneath pilots' feet!
+        addQuad(bGlass, keelMid, keelFront, noseBotL, midChinL);
+        addQuad(bGlass, midChinR, noseBotR, keelFront, keelMid);
+        addTri(bGlass, keelFront, noseBotC, noseBotL);
+        addTri(bGlass, keelFront, noseBotR, noseBotC);
+
       } else {
-        bHull.push(placed(
-          new THREE.BoxGeometry(topW * 0.92, 0.07, Math.abs(midZ + 0.24 - rearZ)),
-          [0, (browY + rearRoofY) * 0.5 + 0.01, (midZ + 0.24 + rearZ) * 0.5],
-          [-Math.atan2(rearRoofY - browY, Math.abs(midZ + 0.24 - rearZ)), 0, 0]
-        ));
+        // === VARIANT C: "Work Cab" (Taller cabin, squarer glass, BIGGEST chin windows) ===
+        const r = 0.032;
+        const rearTopC = [0, 1.78, 0.56];
+        const rearTopL = [0.76, 1.72, 0.56];
+        const rearTopR = [-0.76, 1.72, 0.56];
+        const rearMidL = [0.95, 0.88, 0.56];
+        const rearMidR = [-0.95, 0.88, 0.56];
+        const rearBotL = [0.92, 0.02, 0.56];
+        const rearBotR = [-0.92, 0.02, 0.56];
+
+        // Boxy forward roof brow (pushed forward for upright utility heli cab feel!)
+        const browC = [0, 1.74, 2.24];
+        const browL = [0.74, 1.68, 2.16];
+        const browR = [-0.74, 1.68, 2.16];
+
+        // Upright tall windscreen base
+        const wsBotC = [0, 0.66, 2.94];
+        const wsBotL = [0.78, 0.64, 2.74];
+        const wsBotR = [-0.78, 0.64, 2.74];
+
+        // Mid door post
+        const doorMidL = [0.93, 0.84, 1.88];
+        const doorMidR = [-0.93, 0.84, 1.88];
+        const doorBotL = [0.90, -0.02, 1.44];
+        const doorBotR = [-0.90, -0.02, 1.44];
+
+        // Deep wide panoramic CHIN bay
+        const chinFrontC = [0, -0.14, 2.86];
+        const chinFrontL = [0.70, -0.15, 2.66];
+        const chinFrontR = [-0.70, -0.15, 2.66];
+        const keelMid = [0, -0.15, 1.36];
+        const keelFront = [0, -0.17, 2.58];
+
+        const struts = [
+          // Roof roll-cage
+          [rearTopC, browC], [rearTopL, browL], [rearTopR, browR],
+          [browL, browC], [browC, browR],
+          // Tall upright windscreen pillars
+          [browC, wsBotC], [browL, wsBotL], [browR, wsBotR],
+          [wsBotL, wsBotC], [wsBotC, wsBotR],
+          // Big square side observation doors
+          [rearMidL, doorMidL], [rearMidR, doorMidR],
+          [doorMidL, wsBotL], [doorMidR, wsBotR],
+          [browL, doorMidL], [browR, doorMidR],
+          [doorMidL, doorBotL], [doorMidR, doorBotR],
+          [rearBotL, doorBotL], [rearBotR, doorBotR],
+          // Deep panoramic chin bay frame
+          [wsBotC, chinFrontC], [wsBotL, chinFrontL], [wsBotR, chinFrontR],
+          [chinFrontL, chinFrontC], [chinFrontC, chinFrontR],
+          [doorBotL, chinFrontL], [doorBotR, chinFrontR],
+          [doorBotL, keelMid], [doorBotR, keelMid],
+          [chinFrontL, keelFront], [chinFrontR, keelFront],
+          [keelMid, keelFront], [keelFront, chinFrontC]
+        ];
+        for (const [a, b] of struts) addStrut(bDark, a, b, r, 8);
+
+        // Utility sun-visor overhang & roof cargo rack rails on Work Cab
+        bHull.push(placed(new THREE.BoxGeometry(1.48, 0.06, 0.88), [0, 1.77, 0.98], [0.02, 0, 0]));
+        bDark.push(placed(new THREE.BoxGeometry(1.46, 0.035, 0.14), [0, 1.74, 2.26], [0.22, 0, 0])); // brow visor lip
+        for (const side of [-1, 1]) {
+          addStrut(bMetal, [side * 0.68, 1.83, 0.66], [side * 0.68, 1.83, 1.38], 0.015, 6);
+          addStrut(bMetal, [side * 0.68, 1.77, 0.72], [side * 0.68, 1.83, 0.72], 0.013, 6);
+          addStrut(bMetal, [side * 0.68, 1.77, 1.32], [side * 0.68, 1.83, 1.32], 0.013, 6);
+        }
+
+        // Glass panes (Work Cab: huge upright windscreens + skylight eyebrows + full-height side windows + giant chin windows!)
+        addQuad(bGlass, browC, wsBotC, wsBotL, browL);
+        addQuad(bGlass, browR, wsBotR, wsBotC, browC);
+        // Forward overhead skylight panes (ahead of rear roof panel)
+        addQuad(bGlass, [0, 1.76, 1.42], browC, browL, [0.75, 1.70, 1.42]);
+        addQuad(bGlass, [-0.75, 1.70, 1.42], browR, browC, [0, 1.76, 1.42]);
+        // Huge squared side windows (upper & lower full drop doors)
+        addQuad(bGlass, rearTopL, browL, doorMidL, rearMidL);
+        addQuad(bGlass, rearMidR, doorMidR, browR, rearTopR);
+        addTri(bGlass, browL, wsBotL, doorMidL);
+        addTri(bGlass, browR, doorMidR, wsBotR);
+        addQuad(bGlass, rearMidL, doorMidL, doorBotL, rearBotL);
+        addQuad(bGlass, rearBotR, doorBotR, doorMidR, rearMidR);
+        // Deep lower front side drop windows
+        addQuad(bGlass, doorMidL, wsBotL, chinFrontL, doorBotL);
+        addQuad(bGlass, doorBotR, chinFrontR, wsBotR, doorMidR);
+        // Tall lower nose glass
+        addQuad(bGlass, wsBotC, chinFrontC, chinFrontL, wsBotL);
+        addQuad(bGlass, wsBotR, chinFrontR, chinFrontC, wsBotC);
+        // MASSIVE chin floor windows!
+        addQuad(bGlass, keelMid, keelFront, chinFrontL, doorBotL);
+        addQuad(bGlass, doorBotR, chinFrontR, keelFront, keelMid);
+        addTri(bGlass, keelFront, chinFrontC, chinFrontL);
+        addTri(bGlass, keelFront, chinFrontR, chinFrontC);
       }
 
-      // Glass panes
-      addGlassQuad(fBL, fC_Bot, fC_Top, fTL); // front left
-      addGlassQuad(fC_Bot, fBR, fTR, fC_Top); // front right
-      addGlassQuad(mBL, fBL, fTL, fTL); // corner left triangle
-      addGlassQuad(fBR, mBR, fTR, fTR); // corner right triangle
-      addGlassQuad(rBL, mBL, fTL, rTL); // side left
-      addGlassQuad(mBR, rBR, rTR, fTR); // side right
+      // --- 9. HINGED RE-ENTRY HEAT-SHIELD SHUTTERS (close over chin windows & lower nose glass!) ---
+      const shutterAssemblies = [];
 
-      // --- 8. Exposed cylindrical dorsal fuel tank strapped on top with metal bands ---
-      const tankY = deckYAt(0, P.tankZ) + P.tankR * 0.74;
+      // 9a. Left & Right Bi-Fold Hinged Ceramic Chin Shutters
+      for (const side of [-1, 1]) {
+        const outerPivot = new THREE.Group();
+        outerPivot.position.set(side * 0.89, 0.02, 1.98);
+        bodyGroup.add(outerPivot);
+
+        // Visible hinge knuckles along outer side sill
+        for (const hz of [-0.46, 0.0, 0.46]) {
+          bMetal.push(placed(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 8), [side * 0.90, 0.02, 1.98 + hz], [Math.PI * 0.5, 0, 0]));
+        }
+
+        // Leaf 1 (outer chin panel, spans inward 0.39 m)
+        const l1Tile = [], l1Ribs = [];
+        l1Tile.push(placed(new THREE.BoxGeometry(0.41, 0.036, 1.24), [-side * 0.20, -0.05, 0], [0, 0, side * 0.24]));
+        // Interior metal stiffening ribs visible from Pilot View when closed!
+        for (const rz of [-0.42, 0, 0.42]) {
+          l1Ribs.push(placed(new THREE.BoxGeometry(0.38, 0.026, 0.045), [-side * 0.20, -0.024, rz], [0, 0, side * 0.24]));
+        }
+        outerPivot.add(mergeBucket(l1Tile, M.shutterTile), mergeBucket(l1Ribs, M.darkMetal));
+
+        // Leaf 2 (inner chin panel, hinged to tip of Leaf 1)
+        const innerPivot = new THREE.Group();
+        innerPivot.position.set(-side * 0.39, -0.10, 0);
+        outerPivot.add(innerPivot);
+
+        const l2Tile = [], l2Ribs = [];
+        l2Tile.push(placed(new THREE.BoxGeometry(0.40, 0.034, 1.24), [-side * 0.19, -0.03, 0], [0, 0, side * 0.14]));
+        for (const rz of [-0.42, 0, 0.42]) {
+          l2Ribs.push(placed(new THREE.BoxGeometry(0.36, 0.024, 0.045), [-side * 0.19, -0.006, rz], [0, 0, side * 0.14]));
+        }
+        // Hinge pins between Leaf 1 & Leaf 2
+        for (const hz of [-0.42, 0.42]) {
+          l2Ribs.push(placed(new THREE.CylinderGeometry(0.018, 0.018, 0.10, 6), [0, 0, hz], [Math.PI * 0.5, 0, 0]));
+        }
+        innerPivot.add(mergeBucket(l2Tile, M.shutterTile), mergeBucket(l2Ribs, M.darkMetal));
+
+        shutterAssemblies.push({ type: 'bifold', side, outerPivot, innerPivot });
+      }
+
+      // 9b. Forward Lower-Nose Hinged Ceramic Visor Shutter (shields lower nose glass on re-entry!)
+      {
+        const visorPivot = new THREE.Group();
+        visorPivot.position.set(0, -0.08, 2.66);
+        bodyGroup.add(visorPivot);
+
+        // Hinge brackets under forward chin bar
+        for (const hx of [-0.34, 0.34]) {
+          bMetal.push(placed(new THREE.CylinderGeometry(0.022, 0.022, 0.10, 8), [hx, -0.08, 2.66], [0, 0, Math.PI * 0.5]));
+        }
+
+        const vTile = [], vRibs = [];
+        // Three-segment faceted ceramic prow covering lower nose glass
+        vTile.push(placed(new THREE.BoxGeometry(0.76, 0.50, 0.042), [0, 0.25, 0.24], [0.46, 0, 0]));
+        for (const side of [-1, 1]) {
+          vTile.push(placed(new THREE.BoxGeometry(0.46, 0.46, 0.040), [side * 0.54, 0.24, 0.09], [0.42, -side * 0.56, -side * 0.18]));
+          vRibs.push(placed(new THREE.BoxGeometry(0.045, 0.46, 0.036), [side * 0.34, 0.24, 0.20], [0.46, 0, 0]));
+        }
+        // Center locking latch bar on interior face
+        vRibs.push(placed(new THREE.BoxGeometry(0.72, 0.045, 0.036), [0, 0.26, 0.20], [0.46, 0, 0]));
+        visorPivot.add(mergeBucket(vTile, M.shutterTile), mergeBucket(vRibs, M.darkMetal));
+
+        shutterAssemblies.push({ type: 'visor', pivot: visorPivot });
+      }
+
+      // --- 10. Exposed Cylindrical Dorsal Fuel Tank strapped behind cabin ---
+      const tankR = 0.34;
+      const tankLen = 1.82;
+      const tankZ = -0.96;
+      const tankY = deckYAt(0, tankZ) + tankR * 0.68;
+
       const tankMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(P.tankR, P.tankR, P.tankLen, 20),
+        new THREE.CylinderGeometry(tankR, tankR, tankLen, 20),
         M.fuelTank
       );
       tankMesh.rotation.x = Math.PI * 0.5;
-      tankMesh.position.set(0, tankY, P.tankZ);
+      tankMesh.position.set(0, tankY, tankZ);
       tankMesh.castShadow = true;
       tankMesh.receiveShadow = true;
       bodyGroup.add(tankMesh);
 
-      // Rounded pressure dome caps on fuel tank
       for (const end of [-1, 1]) {
-        const capZ = P.tankZ + end * (P.tankLen * 0.5);
         bMetal.push(placed(
-          new THREE.SphereGeometry(P.tankR * 0.99, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-          [0, tankY, capZ],
+          new THREE.SphereGeometry(tankR * 0.99, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+          [0, tankY, tankZ + end * (tankLen * 0.5)],
           [end > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, 0, 0]
         ));
       }
-
-      // Three heavy metal tie-down cradle straps + turnbuckles
       for (const frac of [-0.36, 0, 0.36]) {
-        const sz = P.tankZ + frac * P.tankLen;
-        bDark.push(placed(
-          new THREE.TorusGeometry(P.tankR + 0.032, 0.032, 8, 22),
-          [0, tankY, sz]
-        ));
-        // Anchor brackets bolted to dorsal hull
+        const sz = tankZ + frac * tankLen;
+        bDark.push(placed(new THREE.TorusGeometry(tankR + 0.026, 0.025, 8, 20), [0, tankY, sz]));
         for (const side of [-1, 1]) {
-          const ax = side * (P.tankR + 0.14);
-          const ay = deckYAt(ax, sz) + 0.05;
-          bDark.push(placed(new THREE.BoxGeometry(0.18, 0.16, 0.18), [ax, ay, sz], [0, 0, -side * 0.35]));
-          bMetal.push(placed(new THREE.CylinderGeometry(0.025, 0.025, 0.24, 6), [side * (P.tankR + 0.08), ay + 0.14, sz], [0, 0, side * 0.28]));
+          const ax = side * (tankR + 0.11);
+          const ay = deckYAt(ax, sz) + 0.04;
+          bDark.push(placed(new THREE.BoxGeometry(0.14, 0.12, 0.14), [ax, ay, sz], [0, 0, -side * 0.35]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.020, 0.020, 0.18, 6), [side * (tankR + 0.06), ay + 0.11, sz], [0, 0, side * 0.28]));
         }
       }
-
-      // Pressure relief valve on top + braided copper feed lines into aft hull
-      bCopper.push(placed(new THREE.CylinderGeometry(0.06, 0.075, 0.18, 10), [0.08, tankY + P.tankR + 0.07, P.tankZ + 0.35]));
-      bPatchOchre.push(placed(new THREE.TorusGeometry(0.065, 0.016, 6, 12), [0.08, tankY + P.tankR + 0.16, P.tankZ + 0.35], [Math.PI * 0.5, 0, 0]));
+      // Pressure valve & braided copper feed lines into aft hull
+      bCopper.push(placed(new THREE.CylinderGeometry(0.045, 0.058, 0.14, 10), [0.06, tankY + tankR + 0.05, tankZ + 0.24]));
+      bPatchOchre.push(placed(new THREE.TorusGeometry(0.050, 0.013, 6, 12), [0.06, tankY + tankR + 0.12, tankZ + 0.24], [Math.PI * 0.5, 0, 0]));
       for (const side of [-1, 1]) {
-        const pZ0 = P.tankZ - P.tankLen * 0.5 - 0.14;
-        const pZ1 = -halfL + 0.28;
-        addStrut(bCopper, [side * 0.16, tankY - 0.04, pZ0], [side * 0.34, tankY - 0.22, pZ1], 0.036, 8);
-        addStrut(bCopper, [side * 0.34, tankY - 0.22, pZ1], [side * 0.34, deckYAt(side * 0.34, pZ1) - 0.12, pZ1], 0.036, 8);
+        const pZ0 = tankZ - tankLen * 0.5 - 0.10;
+        const pZ1 = BODY.rearZ + 0.20;
+        addStrut(bCopper, [side * 0.12, tankY - 0.03, pZ0], [side * 0.26, tankY - 0.18, pZ1], 0.028, 8);
+        addStrut(bCopper, [side * 0.26, tankY - 0.18, pZ1], [side * 0.26, deckYAt(side * 0.26, pZ1) - 0.10, pZ1], 0.028, 8);
       }
 
-      // --- 9. Small tail fin (hand-riveted dorsal fin behind fuel tank) ---
-      const finBaseZ = -halfL + 0.26;
-      const finBaseY = deckYAt(0, finBaseZ + 0.65) - 0.06;
+      // --- 11. Small Tail Fin (reaches ~2.84 m total height on legs) ---
+      const finBaseZ = BODY.rearZ + 0.16;
+      const finBaseY = deckYAt(0, finBaseZ + 0.45) - 0.06;
+      const finH = 0.94;
+      const finLen = 1.18;
       const finShape = new THREE.Shape();
       finShape.moveTo(0, 0);
-      finShape.lineTo(P.finLen, 0);
-      finShape.lineTo(P.finLen * 0.42, P.finH);
-      finShape.lineTo(0.08, P.finH * 0.92);
+      finShape.lineTo(finLen, 0);
+      finShape.lineTo(finLen * 0.40, finH);
+      finShape.lineTo(0.06, finH * 0.92);
       finShape.closePath();
 
       const finGeo = new THREE.ExtrudeGeometry(finShape, {
-        depth: 0.14,
+        depth: 0.11,
         bevelEnabled: true,
-        bevelThickness: 0.03,
-        bevelSize: 0.025,
+        bevelThickness: 0.024,
+        bevelSize: 0.020,
         bevelSegments: 2
       });
-      finGeo.translate(0, 0, -0.07);
-      // Rotate so shape X runs forward (+Z) and shape Y runs up (+Y)
+      finGeo.translate(0, 0, -0.055);
       finGeo.rotateY(-Math.PI * 0.5);
       finGeo.translate(0, finBaseY, finBaseZ);
       bHull.push(finGeo);
 
-      // Orange trim tab / tip cap on tail fin
       bPatchOchre.push(placed(
-        new THREE.BoxGeometry(0.17, 0.22, P.finLen * 0.34),
-        [0, finBaseY + P.finH * 0.82, finBaseZ + P.finLen * 0.28],
+        new THREE.BoxGeometry(0.135, 0.17, finLen * 0.34),
+        [0, finBaseY + finH * 0.82, finBaseZ + finLen * 0.27],
         [0.14, 0, 0]
       ));
-      // Fin root reinforcing gussets
       for (const side of [-1, 1]) {
-        bDark.push(placed(new THREE.BoxGeometry(0.08, 0.12, P.finLen * 0.82), [side * 0.11, finBaseY + 0.08, finBaseZ + P.finLen * 0.46]));
+        bDark.push(placed(new THREE.BoxGeometry(0.06, 0.09, finLen * 0.80), [side * 0.085, finBaseY + 0.06, finBaseZ + finLen * 0.44]));
       }
 
-      // --- 10. Whip antenna with coiled spring base & glowing orange tip light ---
-      const antX = -P.halfW * 0.36;
-      const antZ = P.tankZ + 0.55;
-      const antY = deckYAt(antX, antZ) + 0.02;
-      const antLen = 2.05;
-      bDark.push(placed(new THREE.CylinderGeometry(0.06, 0.08, 0.10, 8), [antX, antY + 0.04, antZ]));
-      bMetal.push(placed(new THREE.CylinderGeometry(0.035, 0.045, 0.14, 8), [antX, antY + 0.14, antZ]));
-      // Slightly swept-back flexible whip mast (segmented slight curve)
-      const antTip = [antX - 0.12, antY + antLen, antZ - 0.46];
-      const antMid = [antX - 0.03, antY + antLen * 0.52, antZ - 0.14];
-      addStrut(bMetal, [antX, antY + 0.18, antZ], antMid, 0.015, 6);
-      addStrut(bMetal, antMid, antTip, 0.009, 6);
+      // --- 12. Whip Antenna with spring base & glowing orange tip light ---
+      const antX = -0.68;
+      const antZ = -0.58;
+      const antY = deckYAt(antX, antZ) + 0.01;
+      const antLen = 1.48;
+      bDark.push(placed(new THREE.CylinderGeometry(0.045, 0.06, 0.08, 8), [antX, antY + 0.03, antZ]));
+      bMetal.push(placed(new THREE.CylinderGeometry(0.026, 0.034, 0.11, 8), [antX, antY + 0.11, antZ]));
+      const antMid = [antX - 0.02, antY + antLen * 0.52, antZ - 0.10];
+      const antTip = [antX - 0.09, antY + antLen, antZ - 0.34];
+      addStrut(bMetal, [antX, antY + 0.14, antZ], antMid, 0.012, 6);
+      addStrut(bMetal, antMid, antTip, 0.007, 6);
 
-      const antennaBulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), M.antennaLight);
+      const antennaBulb = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), M.antennaLight);
       antennaBulb.position.set(...antTip);
       bodyGroup.add(antennaBulb);
 
-      // --- 11. Four-nozzle RCS thruster clusters at nose and tail corners ---
+      // --- 13. Four-Nozzle RCS Clusters at Nose/Cabin Corners & Tail Corners ---
       const addRCSCluster = (x, y, z, sideSign, foreSign) => {
-        // Mounting housing block
-        bDark.push(placed(new THREE.BoxGeometry(0.24, 0.20, 0.28), [x, y, z]));
-        // 4 small conical thruster nozzles: outward, up, down, and fore/aft
-        const dirs = [
-          [sideSign, 0, 0],
-          [0, 1, 0],
-          [0, -1, 0],
-          [0, 0, foreSign]
-        ];
+        bDark.push(placed(new THREE.BoxGeometry(0.18, 0.15, 0.22), [x, y, z]));
+        const dirs = [[sideSign, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, foreSign]];
         for (const d of dirs) {
           const v = new THREE.Vector3(...d);
-          const pos = new THREE.Vector3(x, y, z).addScaledVector(v, 0.15);
+          const pos = new THREE.Vector3(x, y, z).addScaledVector(v, 0.115);
           const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), v);
-          const nozzle = new THREE.ConeGeometry(0.052, 0.12, 8, 1, true);
+          const nozzle = new THREE.ConeGeometry(0.039, 0.09, 8, 1, true);
           nozzle.applyMatrix4(new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1)));
           bMetal.push(nozzle);
         }
       };
-      // Nose corners
-      const noseP = hullProfile(0.84);
-      const noseY = noseP.botY + (noseP.topY - noseP.botY) * 0.42;
+      // Forward cabin cheek corners (mounted cleanly on lower nose sill, flanking the cockpit)
       for (const side of [-1, 1]) {
-        addRCSCluster(side * (noseP.w - 0.04), noseY, noseP.z, side, 1);
+        addRCSCluster(side * 0.94, 0.24, 1.56, side, 1);
       }
       // Tail corners
-      const tailP = hullProfile(0.09);
+      const tailP = rearProfile(0.10);
       const tailY = tailP.botY + (tailP.topY - tailP.botY) * 0.48;
       for (const side of [-1, 1]) {
-        addRCSCluster(side * (tailP.w - 0.04), tailY, tailP.z, side, -1);
+        addRCSCluster(side * (tailP.w - 0.03), tailY, tailP.z, side, -1);
       }
 
-      // Nav lights (port = red on +X or -X; standard aerospace: left/port = red, right/starboard = green)
-      // Facing +Z (nose): left/port is +X, right/starboard is -X.
-      const navP = hullProfile(0.42);
-      const navY = navP.botY + (navP.topY - navP.botY) * 0.28;
-      const navMeshes = [];
+      // Nav lights: port (left, +X) = red, starboard (right, -X) = green
+      const navP = rearProfile(0.68);
+      const navY = navP.botY + (navP.topY - navP.botY) * 0.34;
       for (const [side, mat] of [[1, M.navRed], [-1, M.navGreen]]) {
-        const nx = side * (navP.w + 0.06);
-        bDark.push(placed(new THREE.BoxGeometry(0.12, 0.10, 0.20), [nx - side * 0.04, navY, navP.z]));
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), mat);
-        bulb.position.set(nx + side * 0.01, navY, navP.z + 0.04);
+        const nx = side * (navP.w + 0.04);
+        bDark.push(placed(new THREE.BoxGeometry(0.10, 0.08, 0.16), [nx - side * 0.03, navY, navP.z]));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat);
+        bulb.position.set(nx + side * 0.01, navY, navP.z + 0.03);
         bodyGroup.add(bulb);
-        navMeshes.push(bulb);
       }
 
-      // --- 12. Main engine bell at the rear with glowing throat & plumbing ---
-      const engY = 0.08;
-      const engZ = -halfL;
-      // Bulkhead heat ring & gimbal collar
-      bDark.push(placed(new THREE.CylinderGeometry(0.76, 0.84, 0.28, 20), [0, engY, engZ - 0.06], [Math.PI * 0.5, 0, 0]));
-      bMetal.push(placed(new THREE.TorusGeometry(0.56, 0.06, 8, 20), [0, engY, engZ - 0.22]));
+      // --- 14. Main Engine Bell at Rear with Glowing Throat ---
+      const engY = 0.28;
+      const engZ = BODY.rearZ;
+      bDark.push(placed(new THREE.CylinderGeometry(0.56, 0.62, 0.22, 20), [0, engY, engZ - 0.04], [Math.PI * 0.5, 0, 0]));
+      bMetal.push(placed(new THREE.TorusGeometry(0.42, 0.045, 8, 20), [0, engY, engZ - 0.16]));
 
-      // Lathe engine bell profile
       const bellPts = [
-        new THREE.Vector2(0.28, 0.0),
-        new THREE.Vector2(0.23, 0.14),
-        new THREE.Vector2(0.36, 0.36),
-        new THREE.Vector2(0.54, 0.68),
-        new THREE.Vector2(0.68, 1.02),
-        new THREE.Vector2(0.72, 1.18)
+        new THREE.Vector2(0.20, 0.0),
+        new THREE.Vector2(0.17, 0.08),
+        new THREE.Vector2(0.28, 0.22),
+        new THREE.Vector2(0.42, 0.42),
+        new THREE.Vector2(0.50, 0.58),
+        new THREE.Vector2(0.53, 0.66)
       ];
       const mainBellGeo = new THREE.LatheGeometry(bellPts, 24);
       mainBellGeo.rotateX(-Math.PI * 0.5);
       const mainBell = new THREE.Mesh(mainBellGeo, M.engineBell);
-      mainBell.position.set(0, engY, engZ - 0.14);
+      mainBell.position.set(0, engY, engZ - 0.04);
       mainBell.castShadow = true;
       mainBell.receiveShadow = true;
       bodyGroup.add(mainBell);
 
-      // Exterior cooling bands + turbopump exhaust pipe around main engine
-      for (const [r, dz] of [[0.44, 0.52], [0.60, 0.86], [0.71, 1.14]]) {
-        bMetal.push(placed(new THREE.TorusGeometry(r, 0.024, 6, 20), [0, engY, engZ - 0.14 - dz]));
+      for (const [r, dz] of [[0.34, 0.30], [0.46, 0.50], [0.525, 0.64]]) {
+        bMetal.push(placed(new THREE.TorusGeometry(r, 0.018, 6, 20), [0, engY, engZ - 0.04 - dz]));
       }
-      addStrut(bCopper, [0.42, engY + 0.42, engZ - 0.08], [0.52, engY + 0.14, engZ - 0.54], 0.052, 8);
-      addStrut(bCopper, [-0.42, engY + 0.34, engZ - 0.08], [-0.48, engY + 0.06, engZ - 0.48], 0.044, 8);
+      addStrut(bCopper, [0.32, engY + 0.30, engZ - 0.04], [0.39, engY + 0.10, engZ - 0.36], 0.038, 8);
+      addStrut(bCopper, [-0.32, engY + 0.26, engZ - 0.04], [-0.36, engY + 0.04, engZ - 0.32], 0.032, 8);
 
-      // Glowing engine throat core inside bell
       const mainThroat = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.32, 0.38, 16),
+        new THREE.CylinderGeometry(0.16, 0.24, 0.26, 16),
         M.engineGlow
       );
       mainThroat.rotation.x = Math.PI * 0.5;
-      mainThroat.position.set(0, engY, engZ - 0.42);
+      mainThroat.position.set(0, engY, engZ - 0.22);
       bodyGroup.add(mainThroat);
 
-      // --- 13. Three sturdy animated landing legs with articulated pads ---
+      // --- 15. Three Animated Landing Legs (pads touch EXACTLY y = 0 when legs down!) ---
       const legJoints = [];
+      const PAD_DROP = 0.082; // distance from padPivot center to bottom of grip ribs
+
       const buildLandingLeg = (cfg) => {
-        const { x, z, isNose, splayOut, foldAxis, foldAngle } = cfg;
-        const mountY = bellyYAt(x, z) + 0.08;
+        const { x, z, mountY, isNose, depRotX, depRotZ, foldAxis, foldAngle } = cfg;
         const hip = new THREE.Group();
         hip.position.set(x, mountY, z);
         bodyGroup.add(hip);
 
-        // Housing bracket bolted onto belly
-        bDark.push(placed(new THREE.BoxGeometry(0.32, 0.18, 0.36), [x, mountY + 0.04, z]));
+        bDark.push(placed(new THREE.BoxGeometry(0.24, 0.14, 0.28), [x, mountY + 0.03, z]));
 
         const legPivot = new THREE.Group();
         hip.add(legPivot);
 
-        const legLen = P.legReachY;
-        const legPartsDark = [];
-        const legPartsMetal = [];
+        // Compute exact legLen so bottom of horizontal pad lands precisely on BODY.groundYLocal!
+        const legLen = (mountY - PAD_DROP - BODY.groundYLocal) / (Math.cos(depRotX) * Math.cos(depRotZ));
 
-        // Upper heavy A-frame housing + hydraulic shock cylinder
-        legPartsDark.push(placed(new THREE.CylinderGeometry(0.085, 0.072, legLen * 0.56, 10), [0, -legLen * 0.28, 0]));
-        legPartsMetal.push(placed(new THREE.CylinderGeometry(0.052, 0.050, legLen * 0.50, 10), [0, -legLen * 0.72, 0]));
-        // Side diagonal bracing struts
-        addStrut(legPartsDark, [0, -0.05, 0.14], [0, -legLen * 0.52, 0], 0.032, 6);
-        addStrut(legPartsDark, [0, -0.05, -0.14], [0, -legLen * 0.52, 0], 0.032, 6);
-        // Shock collar ring
-        legPartsMetal.push(placed(new THREE.CylinderGeometry(0.105, 0.105, 0.08, 10), [0, -legLen * 0.54, 0]));
+        const legDark = [], legMetal = [];
+        legDark.push(placed(new THREE.CylinderGeometry(0.064, 0.054, legLen * 0.56, 10), [0, -legLen * 0.28, 0]));
+        legMetal.push(placed(new THREE.CylinderGeometry(0.040, 0.038, legLen * 0.50, 10), [0, -legLen * 0.72, 0]));
+        addStrut(legDark, [0, -0.04, 0.11], [0, -legLen * 0.52, 0], 0.024, 6);
+        addStrut(legDark, [0, -0.04, -0.11], [0, -legLen * 0.52, 0], 0.024, 6);
+        legMetal.push(placed(new THREE.CylinderGeometry(0.080, 0.080, 0.06, 10), [0, -legLen * 0.54, 0]));
+        legPivot.add(mergeBucket(legDark, M.darkMetal), mergeBucket(legMetal, M.bareMetal));
 
-        const legDarkMesh = mergeBucket(legPartsDark, M.darkMetal);
-        const legMetalMesh = mergeBucket(legPartsMetal, M.bareMetal);
-        legPivot.add(legDarkMesh, legMetalMesh);
-
-        // Articulated foot pad at tip of strut
         const padPivot = new THREE.Group();
-        padPivot.position.set(0, -legLen * 0.98, 0);
+        padPivot.position.set(0, -legLen, 0);
         legPivot.add(padPivot);
 
-        const padDark = [];
-        const padMetal = [];
-        padMetal.push(placed(new THREE.SphereGeometry(0.075, 8, 8), [0, 0, 0]));
-        padDark.push(placed(new THREE.CylinderGeometry(0.24, 0.34, 0.09, 10), [0, -0.06, 0]));
-        // Rubberized grip ribs under pad
-        padDark.push(placed(new THREE.BoxGeometry(0.56, 0.04, 0.10), [0, -0.105, 0]));
-        padDark.push(placed(new THREE.BoxGeometry(0.10, 0.04, 0.56), [0, -0.105, 0]));
+        const padDark = [], padMetal = [];
+        padMetal.push(placed(new THREE.SphereGeometry(0.056, 8, 8), [0, 0, 0]));
+        padDark.push(placed(new THREE.CylinderGeometry(0.19, 0.27, 0.068, 10), [0, -0.038, 0]));
+        padDark.push(placed(new THREE.BoxGeometry(0.44, 0.028, 0.08), [0, -0.068, 0]));
+        padDark.push(placed(new THREE.BoxGeometry(0.08, 0.028, 0.44), [0, -0.068, 0]));
         padPivot.add(mergeBucket(padDark, M.darkMetal), mergeBucket(padMetal, M.bareMetal));
 
-        // Base deployed orientation (splayed outward for sturdy stance)
-        const depRotX = isNose ? 0.20 : -0.12;
-        const depRotZ = isNose ? 0 : splayOut;
-
-        legJoints.push({
-          legPivot,
-          padPivot,
-          isNose,
-          depRotX,
-          depRotZ,
-          foldAxis,
-          foldAngle
-        });
+        legJoints.push({ legPivot, padPivot, isNose, depRotX, depRotZ, foldAxis, foldAngle });
       };
 
-      // Nose leg (folds forward/aft tucked flat under chin)
+      // Nose leg mounted on solid center keel between chin windows (folds aft under belly!)
       buildLandingLeg({
         x: 0,
-        z: halfL * 0.52,
+        z: 1.24,
+        mountY: -0.15,
         isNose: true,
-        splayOut: 0,
+        depRotX: 0.24,
+        depRotZ: 0,
         foldAxis: 'x',
-        foldAngle: 1.56
+        foldAngle: -1.48
       });
-      // Port & Starboard main aft legs (splay outward, fold inward/up against belly)
-      buildLandingLeg({
-        x: P.legSpreadX * 0.72,
-        z: -halfL * 0.44,
-        isNose: false,
-        splayOut: 0.28,
-        foldAxis: 'z',
-        foldAngle: -1.46
-      });
-      buildLandingLeg({
-        x: -P.legSpreadX * 0.72,
-        z: -halfL * 0.44,
-        isNose: false,
-        splayOut: -0.28,
-        foldAxis: 'z',
-        foldAngle: 1.46
-      });
+      // Port & Starboard main aft legs
+      for (const side of [1, -1]) {
+        const lx = side * 1.12;
+        const lz = -1.34;
+        buildLandingLeg({
+          x: lx,
+          z: lz,
+          mountY: bellyYAt(lx, lz) + 0.06,
+          isNose: false,
+          depRotX: -0.10,
+          depRotZ: side * 0.30,
+          foldAxis: 'z',
+          foldAngle: -side * 1.42
+        });
+      }
 
-      // --- 14. Two ~7 m Orange Side Boosters + Heavy Hinged Clamp Arms ---
+      // --- 16. Two ~5.0 m Orange Side Boosters + Heavy Hinged Clamp Arms (total width <= 5.0 m) ---
       const clampArms = [];
       const boosterGroups = [];
-      const boosterThroats = [];
 
       for (const side of [-1, 1]) {
-        const attachZ_F = 1.15;
-        const attachZ_A = -2.25;
-        const pF = hullProfile((attachZ_F + halfL) / P.length);
-        const pA = hullProfile((attachZ_A + halfL) / P.length);
+        const attachZ_F = 0.06;
+        const attachZ_A = -1.86;
+        const pF = rearProfile((attachZ_F - BODY.rearZ) / rearLen);
+        const pA = rearProfile((attachZ_A - BODY.rearZ) / rearLen);
+        const mountY = 0.30;
 
-        const hullMountX_F = side * (pF.w - 0.12);
-        const hullMountX_A = side * (pA.w - 0.12);
-        const mountY = 0.08;
+        for (const [zPos, p] of [[attachZ_F, pF], [attachZ_A, pA]]) {
+          const hx = side * (p.w - 0.10);
+          bDark.push(placed(new THREE.BoxGeometry(0.22, 0.34, 0.34), [hx, mountY, zPos]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.048, 0.048, 0.40, 8), [hx + side * 0.06, mountY, zPos], [Math.PI * 0.5, 0, 0]));
 
-        // Heavy hinged clamp arm assemblies at forward & aft stations (stay on hull, swing open/closed!)
-        for (const [zPos, hx] of [[attachZ_F, hullMountX_F], [attachZ_A, hullMountX_A]]) {
-          // Hull-side heavy hinge block
-          bDark.push(placed(new THREE.BoxGeometry(0.28, 0.42, 0.42), [hx, mountY, zPos]));
-          bMetal.push(placed(new THREE.CylinderGeometry(0.06, 0.06, 0.50, 8), [hx + side * 0.08, mountY, zPos], [Math.PI * 0.5, 0, 0]));
-
-          const armSpan = Math.abs(P.boosterX - Math.abs(hx)) - P.boosterR * 0.85;
-          // Upper & lower hinged jaws per clamp station
+          const armSpan = Math.max(0.08, Math.abs(BODY.boosterX - Math.abs(hx)) - BODY.boosterR * 0.86);
           for (const jawSign of [1, -1]) {
             const jawPivot = new THREE.Group();
-            jawPivot.position.set(hx + side * 0.08, mountY + jawSign * 0.16, zPos);
+            jawPivot.position.set(hx + side * 0.06, mountY + jawSign * 0.13, zPos);
             bodyGroup.add(jawPivot);
 
-            const jDark = [];
-            const jMetal = [];
-            // Main reach beam out toward booster
+            const jDark = [], jMetal = [];
             const midX = side * (armSpan * 0.52);
-            const tipX = side * (armSpan + P.boosterR * 0.88);
-            const curveY = jawSign * (P.boosterR * 0.78);
-            addStrut(jDark, [0, 0, 0], [midX, jawSign * 0.24, 0], 0.068, 8);
-            addStrut(jDark, [midX, jawSign * 0.24, 0], [tipX, curveY, 0], 0.062, 8);
-            // Curved clamping cradle shoe gripping booster barrel
-            const shoeX = side * (armSpan + P.boosterR * 0.92);
+            const tipX = side * (armSpan + BODY.boosterR * 0.86);
+            const curveY = jawSign * (BODY.boosterR * 0.76);
+            addStrut(jDark, [0, 0, 0], [midX, jawSign * 0.19, 0], 0.052, 8);
+            addStrut(jDark, [midX, jawSign * 0.19, 0], [tipX, curveY, 0], 0.048, 8);
+            const shoeX = side * (armSpan + BODY.boosterR * 0.90);
             jMetal.push(placed(
-              new THREE.TorusGeometry(P.boosterR + 0.055, 0.052, 8, 12, Math.PI * 0.62),
-              [shoeX, -jawSign * 0.16, 0],
+              new THREE.TorusGeometry(BODY.boosterR + 0.045, 0.042, 8, 12, Math.PI * 0.62),
+              [shoeX, -jawSign * 0.13, 0],
               [0, 0, jawSign > 0 ? (side > 0 ? 0.35 : Math.PI - 0.35 - Math.PI * 0.62) : (side > 0 ? -Math.PI * 0.62 - 0.35 : Math.PI + 0.35)]
             ));
-            // Hydraulic piston rod
-            jMetal.push(placed(new THREE.CylinderGeometry(0.032, 0.032, armSpan * 0.6, 8), [midX * 0.65, -jawSign * 0.04, 0.09], [0, 0, Math.PI * 0.5]));
+            jMetal.push(placed(new THREE.CylinderGeometry(0.024, 0.024, armSpan * 0.65, 8), [midX * 0.65, -jawSign * 0.03, 0.07], [0, 0, Math.PI * 0.5]));
             jawPivot.add(mergeBucket(jDark, M.darkMetal), mergeBucket(jMetal, M.bareMetal));
 
             clampArms.push({
@@ -1490,21 +2188,21 @@
               side,
               jawSign,
               closedRotZ: 0,
-              openRotZ: side * jawSign * 0.54 // swings wide open when boosters detached
+              openRotZ: side * jawSign * 0.52
             });
           }
         }
 
-        // The 7 m cylindrical orange booster itself
+        // The ~4.95 m cylindrical orange booster
         const bGroup = new THREE.Group();
-        const bBaseX = side * P.boosterX;
-        const bCenterZ = -0.58;
+        const bBaseX = side * BODY.boosterX;
+        const bCenterZ = -0.62;
         bGroup.position.set(bBaseX, mountY, bCenterZ);
         bodyGroup.add(bGroup);
 
-        const bodyLen = P.boosterLen - 1.55; // barrel length excluding nose cone & engine bell
+        const bodyLen = BODY.boosterLen - 1.32;
         const barrel = new THREE.Mesh(
-          new THREE.CylinderGeometry(P.boosterR, P.boosterR, bodyLen, 22),
+          new THREE.CylinderGeometry(BODY.boosterR, BODY.boosterR, bodyLen, 22),
           M.boosterOrange
         );
         barrel.rotation.x = Math.PI * 0.5;
@@ -1512,15 +2210,10 @@
         barrel.receiveShadow = true;
         bGroup.add(barrel);
 
-        const bPartsDark = [];
-        const bPartsMetal = [];
-        const bPartsCopper = [];
-        const bPartsOchre = [];
-
-        // Slightly rounded nose cone + tip cap
-        const noseLen = 1.05;
+        const bPartsDark = [], bPartsMetal = [], bPartsCopper = [], bPartsOchre = [];
+        const noseLen = 0.84;
         const noseCone = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.11, P.boosterR, noseLen, 20),
+          new THREE.CylinderGeometry(0.09, BODY.boosterR, noseLen, 20),
           M.boosterOrange
         );
         noseCone.rotation.x = Math.PI * 0.5;
@@ -1529,50 +2222,45 @@
         noseCone.receiveShadow = true;
         bGroup.add(noseCone);
 
-        bPartsDark.push(placed(new THREE.SphereGeometry(0.115, 12, 8), [0, 0, bodyLen * 0.5 + noseLen]));
-        bPartsMetal.push(placed(new THREE.TorusGeometry(P.boosterR + 0.015, 0.025, 6, 20), [0, 0, bodyLen * 0.5]));
-        bPartsMetal.push(placed(new THREE.TorusGeometry(P.boosterR + 0.015, 0.025, 6, 20), [0, 0, -bodyLen * 0.5]));
+        bPartsDark.push(placed(new THREE.SphereGeometry(0.095, 10, 8), [0, 0, bodyLen * 0.5 + noseLen]));
+        bPartsMetal.push(placed(new THREE.TorusGeometry(BODY.boosterR + 0.012, 0.020, 6, 20), [0, 0, bodyLen * 0.5]));
+        bPartsMetal.push(placed(new THREE.TorusGeometry(BODY.boosterR + 0.012, 0.020, 6, 20), [0, 0, -bodyLen * 0.5]));
 
-        // Exposed external feed pipe, manifolds & pressure valves along outer/top flank
+        // External feed pipes, clamps & handwheels along flank
         const pAng = side > 0 ? 0.55 : Math.PI - 0.55;
-        const px = Math.cos(pAng) * (P.boosterR + 0.075);
-        const py = Math.sin(pAng) * (P.boosterR + 0.075);
-        addStrut(bPartsCopper, [px, py, bodyLen * 0.36], [px, py, -bodyLen * 0.46], 0.044, 8);
-        addStrut(bPartsMetal, [px * 0.85, py + 0.08, bodyLen * 0.14], [px * 0.85, py + 0.08, -bodyLen * 0.42], 0.028, 6);
-
-        // Pipe clamps & handwheel valves along the booster flank
-        for (const vz of [bodyLen * 0.22, -0.18, -bodyLen * 0.30]) {
-          bPartsDark.push(placed(new THREE.BoxGeometry(0.12, 0.12, 0.14), [px, py, vz]));
-          bPartsOchre.push(placed(new THREE.TorusGeometry(0.068, 0.016, 6, 10), [px + side * 0.07, py + 0.04, vz], [0, Math.PI * 0.5, 0]));
+        const px = Math.cos(pAng) * (BODY.boosterR + 0.062);
+        const py = Math.sin(pAng) * (BODY.boosterR + 0.062);
+        addStrut(bPartsCopper, [px, py, bodyLen * 0.36], [px, py, -bodyLen * 0.46], 0.036, 8);
+        addStrut(bPartsMetal, [px * 0.85, py + 0.06, bodyLen * 0.14], [px * 0.85, py + 0.06, -bodyLen * 0.42], 0.022, 6);
+        for (const vz of [bodyLen * 0.22, -0.14, -bodyLen * 0.30]) {
+          bPartsDark.push(placed(new THREE.BoxGeometry(0.10, 0.10, 0.12), [px, py, vz]));
+          bPartsOchre.push(placed(new THREE.TorusGeometry(0.056, 0.014, 6, 10), [px + side * 0.06, py + 0.03, vz], [0, Math.PI * 0.5, 0]));
         }
-        // Small spherical pressurant bottle strapped near aft skirt
-        bPartsMetal.push(placed(new THREE.SphereGeometry(0.18, 12, 10), [side * (P.boosterR + 0.06), -0.18, -bodyLen * 0.34]));
+        bPartsMetal.push(placed(new THREE.SphereGeometry(0.14, 12, 10), [side * (BODY.boosterR + 0.05), -0.14, -bodyLen * 0.34]));
 
-        // Aft engine skirt + booster engine bell
-        bPartsDark.push(placed(new THREE.CylinderGeometry(P.boosterR * 0.96, P.boosterR * 0.82, 0.34, 18), [0, 0, -bodyLen * 0.5 - 0.16], [Math.PI * 0.5, 0, 0]));
-
+        // Aft skirt & booster engine bell
+        bPartsDark.push(placed(new THREE.CylinderGeometry(BODY.boosterR * 0.96, BODY.boosterR * 0.82, 0.28, 18), [0, 0, -bodyLen * 0.5 - 0.13], [Math.PI * 0.5, 0, 0]));
         const bBellPts = [
-          new THREE.Vector2(0.17, 0.0),
-          new THREE.Vector2(0.15, 0.10),
-          new THREE.Vector2(0.28, 0.32),
-          new THREE.Vector2(0.42, 0.64),
-          new THREE.Vector2(0.46, 0.78)
+          new THREE.Vector2(0.14, 0.0),
+          new THREE.Vector2(0.12, 0.08),
+          new THREE.Vector2(0.23, 0.26),
+          new THREE.Vector2(0.35, 0.52),
+          new THREE.Vector2(0.38, 0.62)
         ];
         const bBellGeo = new THREE.LatheGeometry(bBellPts, 18);
         bBellGeo.rotateX(-Math.PI * 0.5);
         const bBell = new THREE.Mesh(bBellGeo, M.engineBell);
-        bBell.position.set(0, 0, -bodyLen * 0.5 - 0.24);
+        bBell.position.set(0, 0, -bodyLen * 0.5 - 0.18);
         bBell.castShadow = true;
         bGroup.add(bBell);
 
         const bThroat = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.22, 0.28, 12),
+          new THREE.CylinderGeometry(0.12, 0.18, 0.22, 12),
           M.engineGlow
         );
         bThroat.rotation.x = Math.PI * 0.5;
-        bThroat.position.set(0, 0, -bodyLen * 0.5 - 0.44);
+        bThroat.position.set(0, 0, -bodyLen * 0.5 - 0.36);
         bGroup.add(bThroat);
-        boosterThroats.push(bThroat);
 
         bGroup.add(
           mergeBucket(bPartsDark, M.darkMetal),
@@ -1580,11 +2268,10 @@
           mergeBucket(bPartsCopper, M.copperPipe),
           mergeBucket(bPartsOchre, M.patchOchre)
         );
-
         boosterGroups.push({ group: bGroup, side, baseX: bBaseX, baseY: mountY, baseZ: bCenterZ });
       }
 
-      // --- 15. Merge hull & detail buckets into clean meshes ---
+      // --- 17. Merge all opaque buckets first, then add Canopy Glass LAST (renderOrder = 10) ---
       const addIf = (m) => { if (m) bodyGroup.add(m); };
       addIf(mergeBucket(bHull, M.hull, true, true, true));
       addIf(mergeBucket(bHeat, M.heatShield, true, true, true));
@@ -1594,40 +2281,54 @@
       addIf(mergeBucket(bPatchSage, M.patchSage, true, true));
       addIf(mergeBucket(bPatchOchre, M.patchOchre, true, true));
       addIf(mergeBucket(bPatchSteel, M.patchSteel, true, true));
-      addIf(mergeBucket(bInterior, M.interiorTrim, false, true));
-      addIf(mergeBucket(bSeat, M.seatFabric, false, true));
-      addIf(mergeBucket(bGlass, M.canopyGlass, false, false));
+      addIf(mergeBucket(bIntWall, M.interiorWall, true, true));
+      addIf(mergeBucket(bIntDark, M.interiorDark, true, true));
+      addIf(mergeBucket(bSeat, M.seatFabric, true, true));
+      addIf(mergeBucket(bHarness, M.harnessMat, false, true));
+      addIf(mergeBucket(bRed, M.redAccent, true, true));
+      addIf(mergeBucket(bWood, M.woodBoard, false, true));
 
-      // --- 16. Local night-mode interior & accent lights (attached to model) ---
-      const cockpitLight = new THREE.PointLight(0xffb45c, 0, 5.5, 1.8);
-      cockpitLight.position.set(0, cBaseY + cH * 0.62, cZ + 0.10);
-      bodyGroup.add(cockpitLight);
+      const glassMesh = mergeBucket(bGlass, M.canopyGlass, false, false);
+      if (glassMesh) {
+        glassMesh.renderOrder = 10;
+        bodyGroup.add(glassMesh);
+      }
 
-      const engineLight = new THREE.PointLight(0xff6b24, 0, 7.0, 1.8);
-      engineLight.position.set(0, engY, engZ - 1.35);
+      // --- 18. Local Night-Mode Lights (dim RED cockpit flood + engine + antenna) ---
+      const cockpitRedFlood = new THREE.PointLight(0xff3824, 0, 3.8, 1.8);
+      cockpitRedFlood.position.set(0, V.overheadY - 0.10, 1.32);
+      bodyGroup.add(cockpitRedFlood);
+
+      const dashGlowLight = new THREE.PointLight(0x88ffd8, 0, 1.8, 2.0);
+      dashGlowLight.position.set(0, 0.72, 1.72);
+      bodyGroup.add(dashGlowLight);
+
+      const engineLight = new THREE.PointLight(0xff6b24, 0, 6.0, 1.8);
+      engineLight.position.set(0, engY, engZ - 0.95);
       bodyGroup.add(engineLight);
 
-      const antennaPointLight = new THREE.PointLight(0xff7722, 0, 3.8, 2.0);
+      const antennaPointLight = new THREE.PointLight(0xff7722, 0, 3.2, 2.0);
       antennaPointLight.position.set(...antTip);
       bodyGroup.add(antennaPointLight);
 
-      // --- 17. Animation & state controller exposed on root.userData ---
+      // --- 19. Animation, State Controller & Exported eyePos ---
       const state = {
         boostersAttached: opts.boosters !== undefined ? !!opts.boosters : true,
         legsDown: opts.legsDown !== undefined ? !!opts.legsDown : true,
+        shuttersOpen: opts.shuttersOpen !== undefined ? !!opts.shuttersOpen : true,
         night: !!opts.night,
-        // Smoothed 0..1 animation parameters
         legT: (opts.legsDown !== undefined ? !!opts.legsDown : true) ? 1 : 0,
-        clampT: (opts.boosters !== undefined ? !!opts.boosters : true) ? 1 : 0, // 1 = clamped closed, 0 = open
+        clampT: (opts.boosters !== undefined ? !!opts.boosters : true) ? 1 : 0,
+        shutterT: (opts.shuttersOpen !== undefined ? !!opts.shuttersOpen : true) ? 1 : 0, // 1 = open, 0 = closed
         time: 0
       };
 
-      // Resting height so pads touch Y = 0 when legs are deployed
-      const deployedGroundY = P.bellyDrop + P.legReachY * 0.94 + 0.08;
-      const stowedHoverY = P.bellyDrop + 1.15; // gentle hover height when legs folded up in viewer
+      const deployedGroundY = -BODY.groundYLocal; // 0.82 m -> pads touch y = 0
+      const stowedHoverY = 1.16;                  // gentle flight-ready hover height when legs folded
+      const eyePos = new THREE.Vector3(BODY.pilotX, deployedGroundY + BODY.eyeY, BODY.eyeZ);
 
       const applyTransforms = () => {
-        // Ease legs (0 = folded snug, 1 = deployed)
+        // Legs (0 = folded, 1 = deployed)
         const lt = state.legT * state.legT * (3 - 2 * state.legT);
         for (const j of legJoints) {
           if (j.foldAxis === 'x') {
@@ -1635,29 +2336,43 @@
             j.legPivot.rotation.z = 0;
             j.padPivot.rotation.x = -j.legPivot.rotation.x * lt;
           } else {
-            j.legPivot.rotation.x = THREE.MathUtils.lerp(0.18, j.depRotX, lt);
+            j.legPivot.rotation.x = THREE.MathUtils.lerp(0.14, j.depRotX, lt);
             j.legPivot.rotation.z = THREE.MathUtils.lerp(j.foldAngle, j.depRotZ, lt);
             j.padPivot.rotation.z = -j.legPivot.rotation.z * lt;
             j.padPivot.rotation.x = -j.legPivot.rotation.x * lt;
           }
         }
-        // Subtle hull altitude shift between landed on pads vs. flight-ready hover
         bodyGroup.position.y = THREE.MathUtils.lerp(stowedHoverY, deployedGroundY, lt);
+        // Keep exported local-space eyePos always synced with hull height
+        eyePos.set(BODY.pilotX, bodyGroup.position.y + BODY.eyeY, BODY.eyeZ);
 
-        // Clamp arms swing closed (1) or open (0); boosters slide out & hide when detached
+        // Re-entry heat-shield shutters (1 = open/stowed clear of glass, 0 = closed/sealed over chin + nose)
+        const st = state.shutterT * state.shutterT * (3 - 2 * state.shutterT);
+        for (const s of shutterAssemblies) {
+          if (s.type === 'bifold') {
+            // Inner leaf folds first when opening, unfolds last when closing
+            const foldIn = THREE.MathUtils.clamp(st / 0.55, 0, 1);
+            const swingOut = THREE.MathUtils.clamp((st - 0.18) / 0.82, 0, 1);
+            s.innerPivot.rotation.z = s.side * 2.95 * foldIn;
+            s.outerPivot.rotation.z = s.side * 4.38 * swingOut;
+          } else if (s.type === 'visor') {
+            // Lower nose visor swings down & tucks neatly under the forward nose lip
+            s.pivot.rotation.x = 3.58 * st;
+          }
+        }
+
+        // Boosters & Clamp Arms
         const ct = state.clampT * state.clampT * (3 - 2 * state.clampT);
-        // Clamps close during second half of attach animation (0.35 -> 1.0)
         const jawClose = THREE.MathUtils.clamp((ct - 0.25) / 0.75, 0, 1);
         for (const arm of clampArms) {
           arm.pivot.rotation.z = THREE.MathUtils.lerp(arm.openRotZ, arm.closedRotZ, jawClose);
         }
-        // Boosters slide outward and drop slightly as they detach
         const slideOut = 1 - THREE.MathUtils.clamp(ct / 0.65, 0, 1);
         const visible = ct > 0.02;
         for (const b of boosterGroups) {
           b.group.visible = visible;
-          b.group.position.x = b.baseX + b.side * slideOut * 1.45;
-          b.group.position.y = b.baseY - slideOut * 0.32;
+          b.group.position.x = b.baseX + b.side * slideOut * 1.15;
+          b.group.position.y = b.baseY - slideOut * 0.26;
           b.group.rotation.z = -b.side * slideOut * 0.14;
         }
       };
@@ -1665,27 +2380,35 @@
       const applyLighting = (tSec = 0) => {
         const isNight = state.night;
         const pulse = 0.85 + 0.15 * Math.sin(tSec * 3.8);
-        const antBlink = isNight ? (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.6), 2)) : 0.35;
+        const antBlink = isNight ? (0.42 + 0.58 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.6), 2)) : 0.35;
 
-        M.dashMat.emissiveIntensity = isNight ? 1.85 : 0.35;
-        M.engineGlow.emissiveIntensity = (isNight ? 3.2 : 1.1) * pulse;
+        M.dashMat.emissiveIntensity = isNight ? 1.85 : 0.38;
+        M.overheadMat.emissiveIntensity = isNight ? 1.45 : 0.25;
+        M.compassMat.emissiveIntensity = isNight ? 1.60 : 0.30;
+        M.floodBulb.emissiveIntensity = isNight ? 2.6 : 0.15;
+        M.engineGlow.emissiveIntensity = (isNight ? 3.2 : 1.05) * pulse;
         M.antennaLight.emissiveIntensity = isNight ? 3.4 * antBlink : 0.7;
         M.navRed.emissiveIntensity = isNight ? 2.8 : 0.45;
         M.navGreen.emissiveIntensity = isNight ? 2.8 : 0.45;
 
-        cockpitLight.intensity = isNight ? 3.4 : 0.0;
-        engineLight.intensity = isNight ? 4.2 * pulse : 0.0;
-        antennaPointLight.intensity = isNight ? 1.8 * antBlink : 0.0;
+        cockpitRedFlood.intensity = isNight ? 2.2 : 0.0;
+        dashGlowLight.intensity = isNight ? 0.55 : 0.0;
+        engineLight.intensity = isNight ? 3.6 * pulse : 0.0;
+        antennaPointLight.intensity = isNight ? 1.6 * antBlink : 0.0;
       };
 
       applyTransforms();
       applyLighting(0);
 
       root.userData = {
-        variant: P.name,
-        lengthMeters: P.length,
+        variant: V.name,
+        lengthMeters: totalLength,
+        widthMeters: hullWidth,
+        widthWithBoostersMeters: totalWidthWithBoosters,
+        eyePos,
         setBoosters(attached) { state.boostersAttached = !!attached; },
         setLegsDown(down) { state.legsDown = !!down; },
+        setShutters(open) { state.shuttersOpen = !!open; },
         setNight(isNight) {
           state.night = !!isNight;
           applyLighting(state.time);
@@ -1694,15 +2417,23 @@
           state.time += dt;
           const legTarget = state.legsDown ? 1 : 0;
           const clampTarget = state.boostersAttached ? 1 : 0;
+          const shutterTarget = state.shuttersOpen ? 1 : 0;
           const speed = 2.6;
+          let dirty = false;
+
           if (Math.abs(state.legT - legTarget) > 0.0005) {
             state.legT += Math.sign(legTarget - state.legT) * Math.min(Math.abs(legTarget - state.legT), dt * speed);
-            applyTransforms();
+            dirty = true;
           }
           if (Math.abs(state.clampT - clampTarget) > 0.0005) {
             state.clampT += Math.sign(clampTarget - state.clampT) * Math.min(Math.abs(clampTarget - state.clampT), dt * (speed * 0.85));
-            applyTransforms();
+            dirty = true;
           }
+          if (Math.abs(state.shutterT - shutterTarget) > 0.0005) {
+            state.shutterT += Math.sign(shutterTarget - state.shutterT) * Math.min(Math.abs(shutterTarget - state.shutterT), dt * 1.9);
+            dirty = true;
+          }
+          if (dirty) applyTransforms();
           applyLighting(state.time);
         },
         dispose() {
@@ -1710,6 +2441,9 @@
             if (o.isMesh && o.geometry) o.geometry.dispose();
           });
           M.dashMat.dispose();
+          M.overheadMat.dispose();
+          M.compassMat.dispose();
+          M.floodBulb.dispose();
           M.engineGlow.dispose();
           M.antennaLight.dispose();
           M.navRed.dispose();
@@ -1737,37 +2471,37 @@
     scene.background = new THREE.Color(0xcbd9e4);
     scene.fog = new THREE.FogExp2(0xcbd9e4, 0.011);
 
-    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 220);
-    camera.position.set(10.5, 5.4, 11.2);
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.04, 240);
+    camera.position.set(7.4, 3.8, 8.0);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.target.set(0, 1.9, 0.1);
-    controls.minDistance = 4.2;
-    controls.maxDistance = 32;
+    controls.target.set(0, 1.45, 0.35);
+    controls.minDistance = 2.4;
+    controls.maxDistance = 30;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.update();
 
     // Soft sky hemisphere + warm sun with shadows + subtle rim fill
-    const hemiLight = new THREE.HemisphereLight(0xdbe9f6, 0x8a7964, 1.05);
+    const hemiLight = new THREE.HemisphereLight(0xdbe9f6, 0x8a7964, 1.08);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1dc, 2.35);
-    sunLight.position.set(14, 21, 13);
+    sunLight.position.set(12, 19, 12);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 55;
-    const d = 11;
+    const d = 10;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
     sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.bias = -0.0004;
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x9fc2e6, 0.45);
+    const rimLight = new THREE.DirectionalLight(0x9fc2e6, 0.48);
     rimLight.position.set(-14, 8, -12);
     scene.add(rimLight);
 
@@ -1779,7 +2513,6 @@
       const ctx = c.getContext('2d');
       const cx = 512, cy = 512;
 
-      // Dusty warm concrete/gravel base
       const g = ctx.createRadialGradient(cx, cy, 30, cx, cy, 512);
       g.addColorStop(0, '#9a8f7e');
       g.addColorStop(0.62, '#857a69');
@@ -1788,39 +2521,36 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 1024, 1024);
 
-      // Grain & subtle exhaust scorch in center
       for (let i = 0; i < 4200; i++) {
         const x = Math.random() * 1024, y = Math.random() * 1024;
         ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,245,230,0.06)' : 'rgba(35,28,22,0.08)';
         ctx.fillRect(x, y, 3, 3);
       }
-      const scorch = ctx.createRadialGradient(cx, cy + 120, 10, cx, cy + 120, 190);
+      const scorch = ctx.createRadialGradient(cx, cy + 95, 10, cx, cy + 95, 150);
       scorch.addColorStop(0, 'rgba(34, 28, 24, 0.34)');
       scorch.addColorStop(1, 'rgba(34, 28, 24, 0)');
       ctx.fillStyle = scorch;
       ctx.fillRect(0, 0, 1024, 1024);
 
-      // Painted pad ring & compass ticks (subtle, worn)
-      ctx.strokeStyle = 'rgba(232, 206, 152, 0.46)';
+      ctx.strokeStyle = 'rgba(232, 206, 152, 0.48)';
       ctx.lineWidth = 10;
       ctx.setLineDash([42, 22]);
       ctx.beginPath();
-      ctx.arc(cx, cy, 310, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 260, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.setLineDash([]);
       ctx.strokeStyle = 'rgba(224, 128, 62, 0.42)';
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(cx, cy, 342, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 290, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Centerline cross
       ctx.strokeStyle = 'rgba(235, 222, 198, 0.25)';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(cx - 260, cy); ctx.lineTo(cx + 260, cy);
-      ctx.moveTo(cx, cy - 260); ctx.lineTo(cx, cy + 260);
+      ctx.moveTo(cx - 220, cy); ctx.lineTo(cx + 220, cy);
+      ctx.moveTo(cx, cy - 220); ctx.lineTo(cx, cy + 220);
       ctx.stroke();
 
       const t = new THREE.CanvasTexture(c);
@@ -1841,7 +2571,7 @@
 
     // ---- Scale check (Claude, 12-07): real Sky City sizes from the game ----
     // Floors 3.55 m (33w-skywell.js FLOOR_H); local streets 9 m, collectors 14 m (33g-skycity-gemini.js).
-    // Two tower faces either side of the Wedge, a 1.8 m person, and a 6 m car-length marker.
+    // Two tower faces either side of the Wedge, a 1.8 m person, and a street road deck.
     const FLOOR_H = 3.55, FLOORS = 14;
     const streetGroup = new THREE.Group();
     streetGroup.visible = false;
@@ -1857,12 +2587,12 @@
       core.position.set(side * D * 0.5, H * 0.5, 0);
       core.castShadow = core.receiveShadow = true;
       g.add(core);
-      for (let i = 0; i <= FLOORS; i++) {           // floor slab edges, one per storey
+      for (let i = 0; i <= FLOORS; i++) {
         const slab = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.45, L), slabMat);
         slab.position.set(0, i * FLOOR_H + 0.22, 0);
         g.add(slab);
       }
-      for (let z = -L / 2; z <= L / 2; z += 4.5) {  // window mullions every 4.5 m
+      for (let z = -L / 2; z <= L / 2; z += 4.5) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, H, 0.35), wallMat);
         m.position.set(0, H * 0.5, z);
         g.add(m);
@@ -1871,7 +2601,34 @@
       streetGroup.add(g);
       towerSides.push(g);
     }
-    // person: 1.8 m
+    // Street surface deck with dashed centre line so chin-window views see road markings below
+    const roadCanvas = document.createElement('canvas');
+    roadCanvas.width = 256;
+    roadCanvas.height = 512;
+    {
+      const ctx = roadCanvas.getContext('2d');
+      ctx.fillStyle = '#4c4f54';
+      ctx.fillRect(0, 0, 256, 512);
+      ctx.fillStyle = '#d8c98a';
+      for (let y = 16; y < 512; y += 64) ctx.fillRect(123, y, 10, 34);
+      ctx.fillStyle = 'rgba(220,220,215,0.45)';
+      ctx.fillRect(18, 0, 6, 512);
+      ctx.fillRect(232, 0, 6, 512);
+    }
+    const roadTex = new THREE.CanvasTexture(roadCanvas);
+    roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
+    roadTex.repeat.set(1, 5);
+    roadTex.colorSpace = THREE.SRGBColorSpace;
+    const roadDeck = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 44),
+      new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92 })
+    );
+    roadDeck.rotation.x = -Math.PI * 0.5;
+    roadDeck.position.y = 0.002;
+    roadDeck.receiveShadow = true;
+    streetGroup.add(roadDeck);
+
+    // person: 1.8 m standing beside the nose/cockpit for clear human scale reference
     const personMat = new THREE.MeshStandardMaterial({ color: 0xe07133, roughness: 0.6 });
     const person = new THREE.Group();
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.1, 4, 10), personMat);
@@ -1880,22 +2637,26 @@
     head.position.y = 1.67;
     person.add(body, head);
     person.traverse(o => { o.castShadow = true; });
-    person.position.set(2.2, 0, 6.2);
+    person.position.set(2.15, 0, 3.6);
     scene.add(person);
+
     const STREETS = [null, { w: 9, label: '9 m STREET' }, { w: 14, label: '14 m MAIN' }];
     let streetIdx = 0;
     const applyStreet = () => {
       const s = STREETS[streetIdx];
       streetGroup.visible = !!s;
-      if (s) for (const g of towerSides) g.position.x = g.userData.side * s.w * 0.5;
+      if (s) {
+        for (const g of towerSides) g.position.x = g.userData.side * s.w * 0.5;
+        roadDeck.scale.x = s.w / 14;
+      }
       groundDisc.visible = !s;
       scene.fog.density = s ? 0.004 : 0.011;
-      controls.maxDistance = s ? 90 : 32;
+      if (!uiState.pilotView) controls.maxDistance = s ? 90 : 30;
     };
     const SIZES = [1, 0.8, 0.65, 0.5];
     let sizeIdx = 0;
 
-    // Subtle night starfield dome (shown only in Night mode)
+    // Subtle night starfield dome
     const starPositions = new Float32Array(700 * 3);
     for (let i = 0; i < 700; i++) {
       const th = Math.random() * Math.PI * 2;
@@ -1917,18 +2678,69 @@
     // --- Viewer state & variant switching ---
     const uiState = {
       variant: 'A',
+      pilotView: false,
+      shuttersOpen: true,
       boosters: true,
       legsDown: true,
       night: false
     };
 
+    const savedExtCam = {
+      pos: camera.position.clone(),
+      target: controls.target.clone()
+    };
+    let lastPilotEyeWorld = new THREE.Vector3();
+
     const VARIANT_DESCS = {
-      A: '<strong>Variant A — Chunky / Rounded:</strong> Plump hand-riveted lifting body, cozy rounded canopy brow, and sturdy wide-set gear.',
-      B: '<strong>Variant B — Flatter / Wider:</strong> Broad pancake lifting-body chines, lower dorsal deck, and wide-stance landing struts.',
-      C: '<strong>Variant C — Taller / Big Canopy:</strong> High-headroom hull with a roomy glasshouse skylight canopy and upright stance.'
+      A: '<strong>Variant A — Rounded Bubble:</strong> Smooth Bell 47-style teardrop canopy with minimal struts and wraparound panoramic chin glass.',
+      B: '<strong>Variant B — Faceted Greenhouse:</strong> Crisp flat multi-pane angled glass held by hand-bolted frame mullions and eyebrow panes.',
+      C: '<strong>Variant C — Work Cab:</strong> Taller cabin (+20 cm headroom), boxy upright glass, full-drop doors, and the biggest chin windows.'
     };
 
     let currentWedge = null;
+
+    const getWorldEye = () => {
+      currentWedge.updateMatrixWorld(true);
+      return currentWedge.localToWorld(currentWedge.userData.eyePos.clone());
+    };
+
+    const enterPilotView = (saveCurrent = true) => {
+      if (!currentWedge) return;
+      if (saveCurrent) {
+        savedExtCam.pos.copy(camera.position);
+        savedExtCam.target.copy(controls.target);
+      }
+      const eyeW = getWorldEye();
+      lastPilotEyeWorld.copy(eyeW);
+      camera.fov = 72;
+      camera.updateProjectionMatrix();
+      controls.enablePan = false;
+      controls.minDistance = 0.04;
+      controls.maxDistance = 0.28;
+      controls.minPolarAngle = 0.08;
+      controls.maxPolarAngle = Math.PI - 0.16;
+      controls.rotateSpeed = 0.55;
+      // Put camera right at pilot eye, OrbitControls target just ahead & slightly down
+      camera.position.copy(eyeW);
+      controls.target.set(eyeW.x, eyeW.y - 0.030, eyeW.z + 0.13);
+      controls.update();
+      document.getElementById('hint-bar').textContent = 'Pilot View · Drag to look around & down through chin windows';
+    };
+
+    const exitPilotView = () => {
+      camera.fov = 42;
+      camera.updateProjectionMatrix();
+      controls.enablePan = true;
+      controls.minDistance = 2.4;
+      controls.maxDistance = streetIdx > 0 ? 90 : 30;
+      controls.minPolarAngle = 0.05;
+      controls.maxPolarAngle = Math.PI * 0.495;
+      controls.rotateSpeed = 1.0;
+      camera.position.copy(savedExtCam.pos);
+      controls.target.copy(savedExtCam.target);
+      controls.update();
+      document.getElementById('hint-bar').textContent = 'Drag to orbit · Scroll to zoom · Right-drag to pan';
+    };
 
     const updateStats = () => {
       if (!currentWedge) return;
@@ -1941,7 +2753,13 @@
           tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
         }
       });
-      document.getElementById('stat-len').textContent = `${currentWedge.userData.lengthMeters.toFixed(1)} m`;
+      const ud = currentWedge.userData;
+      const sc = SIZES[sizeIdx];
+      document.getElementById('stat-len').textContent = `${(ud.lengthMeters * sc).toFixed(2)} m`;
+      const widText = uiState.boosters
+        ? `${(ud.widthMeters * sc).toFixed(2)} m (${(ud.widthWithBoostersMeters * sc).toFixed(2)} m w/ boosters)`
+        : `${(ud.widthMeters * sc).toFixed(2)} m`;
+      document.getElementById('stat-wid').textContent = widText;
       document.getElementById('stat-tris').textContent = Math.round(tris).toLocaleString();
       document.getElementById('stat-meshes').textContent = String(meshes);
     };
@@ -1955,11 +2773,14 @@
       currentWedge = buildWedge(v, {
         boosters: uiState.boosters,
         legsDown: uiState.legsDown,
+        shuttersOpen: uiState.shuttersOpen,
         night: uiState.night
       });
+      currentWedge.scale.setScalar(SIZES[sizeIdx]);
       scene.add(currentWedge);
       document.getElementById('variant-desc').innerHTML = VARIANT_DESCS[v];
       updateStats();
+      if (uiState.pilotView) enterPilotView(false);
     };
 
     const applyDayNightStage = () => {
@@ -1967,17 +2788,17 @@
       const skyHex = n ? 0x0b101b : 0xcbd9e4;
       scene.background.setHex(skyHex);
       scene.fog.color.setHex(skyHex);
-      scene.fog.density = n ? 0.008 : 0.011;
+      scene.fog.density = streetIdx > 0 ? (n ? 0.004 : 0.004) : (n ? 0.008 : 0.011);
 
       hemiLight.color.setHex(n ? 0x3b5378 : 0xdbe9f6);
       hemiLight.groundColor.setHex(n ? 0x1a1612 : 0x8a7964);
-      hemiLight.intensity = n ? 0.34 : 1.05;
+      hemiLight.intensity = n ? 0.34 : 1.08;
 
       sunLight.color.setHex(n ? 0x8fb0e0 : 0xfff1dc);
       sunLight.intensity = n ? 0.42 : 2.35;
-      sunLight.position.set(n ? -12 : 14, n ? 18 : 21, n ? -10 : 13);
+      sunLight.position.set(n ? -12 : 12, n ? 18 : 19, n ? -10 : 12);
 
-      rimLight.intensity = n ? 0.22 : 0.45;
+      rimLight.intensity = n ? 0.22 : 0.48;
       stars.visible = n;
       renderer.toneMappingExposure = n ? 1.18 : 1.06;
 
@@ -1993,6 +2814,25 @@
       });
     });
 
+    const btnPilot = document.getElementById('btn-pilot');
+    const pillPilot = document.getElementById('pill-pilot');
+    btnPilot.addEventListener('click', () => {
+      uiState.pilotView = !uiState.pilotView;
+      btnPilot.classList.toggle('pilot-active', uiState.pilotView);
+      pillPilot.textContent = uiState.pilotView ? 'ON' : 'OFF';
+      if (uiState.pilotView) enterPilotView(true);
+      else exitPilotView();
+    });
+
+    const btnShutters = document.getElementById('btn-shutters');
+    const pillShutters = document.getElementById('pill-shutters');
+    btnShutters.addEventListener('click', () => {
+      uiState.shuttersOpen = !uiState.shuttersOpen;
+      btnShutters.classList.toggle('active', uiState.shuttersOpen);
+      pillShutters.textContent = uiState.shuttersOpen ? 'OPEN' : 'CLOSED';
+      if (currentWedge) currentWedge.userData.setShutters(uiState.shuttersOpen);
+    });
+
     const btnBoosters = document.getElementById('btn-boosters');
     const pillBoosters = document.getElementById('pill-boosters');
     btnBoosters.addEventListener('click', () => {
@@ -2000,6 +2840,7 @@
       btnBoosters.classList.toggle('active', uiState.boosters);
       pillBoosters.textContent = uiState.boosters ? 'ON' : 'OFF';
       if (currentWedge) currentWedge.userData.setBoosters(uiState.boosters);
+      updateStats();
     });
 
     const btnLegs = document.getElementById('btn-legs');
@@ -2020,6 +2861,13 @@
       applyDayNightStage();
     });
 
+    // (Claude 12-07: Gemini's reply was cut off here; the rest is hand-finished)
+    const streetCam = () => {
+      if (uiState.pilotView) return;
+      camera.position.set(0, 9, 30);
+      controls.target.set(0, 3, 0);
+      controls.update();
+    };
     const btnStreet = document.getElementById('btn-street');
     const pillStreet = document.getElementById('pill-street');
     btnStreet.addEventListener('click', () => {
@@ -2027,7 +2875,8 @@
       btnStreet.classList.toggle('active', streetIdx > 0);
       pillStreet.textContent = STREETS[streetIdx] ? STREETS[streetIdx].label : 'OFF';
       applyStreet();
-      if (streetIdx > 0) { camera.position.set(0, 9, 30); controls.target.set(0, 3, 0); controls.update(); }
+      applyDayNightStage();
+      if (streetIdx > 0) streetCam();
     });
     const btnSize = document.getElementById('btn-size');
     const pillSize = document.getElementById('pill-size');
@@ -2035,25 +2884,27 @@
       sizeIdx = (sizeIdx + 1) % SIZES.length;
       btnSize.classList.toggle('active', sizeIdx > 0);
       pillSize.textContent = `${Math.round(SIZES[sizeIdx] * 100)}%`;
+      if (currentWedge) currentWedge.scale.setScalar(SIZES[sizeIdx]);
+      updateStats();
+      if (uiState.pilotView) enterPilotView(false);
     });
-    // ?street=9|14 and ?size=0.65 for quick links / screenshots
-    {
-      const q = new URLSearchParams(location.search);
-      const sw = Number(q.get('street'));
-      const si = STREETS.findIndex(s => s && s.w === sw);
-      if (si > 0) { streetIdx = si; btnStreet.classList.add('active'); pillStreet.textContent = STREETS[si].label; applyStreet(); }
-      if (si > 0 || q.get('cam') === 'street') {    // look down the street like a chase cam
-        camera.position.set(0, 9, 30);
-        controls.target.set(0, 3, 0);
-        controls.update();
-      }
-      const sz = SIZES.indexOf(Number(q.get('size')));
-      if (sz > 0) { sizeIdx = sz; btnSize.classList.add('active'); pillSize.textContent = `${Math.round(SIZES[sz] * 100)}%`; }
-    }
 
     // Initial load
     loadVariant('A');
     applyDayNightStage();
+
+    // ?street=9|14, ?size=0.8|0.65|0.5, ?variant=A|B|C, ?pilot=1, ?night=1 for quick links / screenshots
+    {
+      const q = new URLSearchParams(location.search);
+      const v = (q.get('variant') || '').toUpperCase();
+      if (['B', 'C'].includes(v)) document.querySelector(`[data-variant="${v}"]`).click();
+      const sz = SIZES.indexOf(Number(q.get('size')));
+      if (sz > 0) { sizeIdx = sz - 1; btnSize.click(); }
+      const si = STREETS.findIndex(s => s && s.w === Number(q.get('street')));
+      if (si > 0) { streetIdx = si - 1; btnStreet.click(); }
+      if (q.get('night') === '1') btnNight.click();
+      if (q.get('pilot') === '1') btnPilot.click();
+    }
 
     // Resize & animation loop
     window.addEventListener('resize', () => {
@@ -2068,7 +2919,15 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       if (currentWedge) {
         currentWedge.userData.update(dt);
-        currentWedge.scale.setScalar(SIZES[sizeIdx]);  // size test; pads still touch y=0 since scale is about the origin
+        if (uiState.pilotView) {           // keep the eye glued to the seat while legs/hull animate
+          const eye = getWorldEye();
+          const delta = eye.clone().sub(lastPilotEyeWorld);
+          if (delta.lengthSq() > 1e-8) {
+            camera.position.add(delta);
+            controls.target.add(delta);
+            lastPilotEyeWorld.copy(eye);
+          }
+        }
       }
       controls.update();
       renderer.render(scene, camera);

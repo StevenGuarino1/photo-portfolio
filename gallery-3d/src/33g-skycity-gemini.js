@@ -42,7 +42,7 @@
     const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
     const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
     C.D = D; C.P = P;
-    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
+    const cityU = { uCityHour: WX.U.cityHour, uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
     C.cityU = cityU;
     const DEG = Math.PI / 180;
     const pol = (deg, r) => [Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r];
@@ -1316,6 +1316,7 @@
         varying float vBase;
         varying float vFoot;
         uniform float uNight;
+        uniform float uCityHour; // round 23: clock for window lights
         uniform vec3 uTowerEye;
         uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
         float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -1452,17 +1453,29 @@
             col = mix(col, vec3(0.035, 0.04, 0.045), sp);
             col = mix(col, awC, aw);
             float spDet = mix(step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed))), 0.69, smoothstep(0.15, 0.75, fwidth(along / 1.5)));
-            cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * spDet;
+            float nhSp = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+            float shopOpen = max(mix(1.0, 0.22, smoothstep(22.0, 24.5, nhSp)), smoothstep(29.8, 31.0, nhSp));
+            cEm += vec3(1.0, 0.78, 0.50) * sp * (0.03 + uNight * 0.16 * shopOpen) * (0.55 + 0.45 * step(1.1, gy)) * spDet;
             w = max(w, sp * 0.35);
           }
-          float litP = ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight;
-          float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), litP);
+          // round 23: the city goes to sleep - offices 70% lit at dusk -> 10% by 22:00, homes 60% -> 8% by 02:00,
+          // each window with its own switch-off time; some back on from 05:30. nh = continuous night hour, 00:00 = 24.
+          float nh = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+          bool isOff = (st < 0.5 || st > 3.5);
+          float sleepP = isOff ? mix(0.70, 0.10, smoothstep(19.0, 22.0, nh)) : mix(0.60, 0.08, smoothstep(21.0, 26.0, nh));
+          float wakeP = (isOff ? 0.16 : 0.22) * smoothstep(29.5, 31.2, nh);
+          float wId = cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1));
+          float wWake = cHash(vec3(floor(bay), floor(fl), vSeed.y * 5.7 + 1.9));
+          float lit = max(step(wId, sleepP), step(wWake, wakeP));
+          float litP = 1.0 - (1.0 - sleepP) * (1.0 - wakeP);
+          float duskOn = smoothstep(0.05 + wWake * 0.32, 0.20 + wWake * 0.32, uNight);
+          float duskAvg = smoothstep(0.10, 0.48, uNight);
           float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
-          vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh);
-          vec3 glowAvg = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), 0.2) : vec3(1.0, 0.71, 0.41);
+          vec3 glow = isOff ? mix(vec3(1.0, 0.88, 0.70), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.58, 0.24), vec3(1.0, 0.78, 0.46), wh);
+          vec3 glowAvg = isOff ? mix(vec3(1.0, 0.88, 0.70), vec3(0.78, 0.88, 1.0), 0.2) : vec3(1.0, 0.68, 0.35);
           float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK);
-          vec3 emNear = glow * win * inside * (1.0 - wFrame) * lit * (0.02 + uNight * (0.16 + 0.14 * wh));
-          vec3 emFar = glowAvg * WA * litP * (0.02 + uNight * 0.23);
+          vec3 emNear = glow * win * inside * (1.0 - wFrame) * lit * (0.015 + uNight * duskOn * (0.24 + 0.20 * wh));
+          vec3 emFar = glowAvg * WA * litP * (0.015 + uNight * duskAvg * 0.34);
           cEm += upper * mix(emNear, emFar, aa);
           cGlass = w * (1.0 - wFrame);
           float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
@@ -1471,7 +1484,7 @@
           col *= 0.72 + 0.28 * smoothstep(-2.0, 7.0, gy) * mix(1.0, 0.85, plinth);
           col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
           float pool = 0.55 + 0.45 * cos(6.2832 * (wp.x / 30.0 + h1));
-          cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
+          cEm += col * (1.0 - cGlass) * vec3(1.0, 0.72, 0.42) * uNight * 0.65 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
         }
         diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nfloat cSpAA = max(cAA * 0.65, clamp(length(fwidth(vCN)) * 2.0, 0.0, 1.0));\nroughnessFactor = mix(roughnessFactor, mix(mix(0.3, 0.1, cTw), 0.42, cSpAA), cGlass * (1.0 - uNight));")
@@ -1725,8 +1738,9 @@
         spireM.onBeforeCompile = (sh, rr) => {
           prev(sh, rr);
           sh.uniforms.uNight = cityU.uNight;
+          sh.uniforms.uCityHour = cityU.uCityHour;
           sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nattribute float aH;\nvarying float vH;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSp = position;\nvH = aH;");
-          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nvarying float vH;\nuniform float uNight;\nfloat spH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nvarying float vH;\nuniform float uNight;\nuniform float uCityHour;\nfloat spH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
             .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
             {
               float fl = vSp.y / 4.2, ang = atan(vSp.x, vSp.z) / 6.2832 * 18.0;
@@ -1734,11 +1748,16 @@
               float win = step(0.22, fract(fl)) * step(fract(fl), 0.82) * step(0.12, fract(ang)) * step(fract(ang), 0.88) * low;
               float k = clamp(fwidth(fl) * 2.0, 0.0, 1.0);
               win = mix(win, 0.5 * low, k);
-              float lit = step(spH(vec3(floor(fl), floor(ang), vH)), 0.45);
+              // round 23: offices empty out through the evening, a few windows back on before dawn
+              float nh = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+              float spSleep = mix(0.65, 0.09, smoothstep(19.5, 24.0, nh));
+              float spWake = 0.18 * smoothstep(29.5, 31.2, nh);
+              float lit = max(step(spH(vec3(floor(fl), floor(ang), vH)), spSleep), step(spH(vec3(floor(fl), floor(ang), vH + 7.3)), spWake));
+              float litAvg = 1.0 - (1.0 - spSleep) * (1.0 - spWake);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.16), win * 0.6);
-              totalEmissiveRadiance += vec3(1.0, 0.86, 0.66) * win * mix(1.0, 0.45, k) * lit * (0.02 + uNight * 0.55);
+              totalEmissiveRadiance += vec3(1.0, 0.82, 0.58) * win * mix(lit, litAvg, k) * (0.015 + uNight * 0.40);
               float edge = 1.0 - smoothstep(0.0, 0.06, abs(fract(atan(vSp.x, vSp.z) / 6.2832 * 6.0 + 0.5) - 0.5));
-              totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * edge * (0.02 + uNight * 0.5);
+              totalEmissiveRadiance += vec3(0.72, 0.82, 1.0) * edge * (0.015 + uNight * 0.28);
             }`);
         };
         spireM.customProgramCacheKey = () => "citySpire2";
@@ -2193,17 +2212,54 @@
       const headG = new THREE.BoxGeometry(0.35, 0.14, 0.6).translate(0, 7.36, 1.15);
       const poleM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), "cityPole", kU);
       const headM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityLampHead", kU);
+      // round 23: warm light pool on the ground under each lamp (additive decal ~9 m, longer toward the street side),
+      // night only, culled past ~600 m. Sits 0.2 m up so raised pavements don't hide it.
+      const poolG = new THREE.PlaneGeometry(18, 22).rotateX(-Math.PI / 2).translate(0, 0.2, 1.8);
+      const poolM = new THREE.ShaderMaterial({
+        uniforms: { uNight: cityU.uNight },
+        vertexShader: `
+          uniform float uNight;
+          varying vec2 vUv;
+          varying float vFade;
+          void main() {
+            vec3 cPos = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 1.8, 1.0)).xyz;
+            float dist = length(cameraPosition - cPos);
+            if (uNight < 0.005 || dist > 620.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vFade = 0.0; return; }
+            vUv = uv * 2.0 - 1.0;
+            vFade = uNight * (1.0 - smoothstep(460.0, 600.0, dist));
+            gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          varying vec2 vUv;
+          varying float vFade;
+          void main() {
+            vec2 p = vUv; p.y += 0.08;
+            float r2 = dot(p, p);
+            if (r2 >= 1.0) discard;
+            float phys = pow(1.0 + r2 * 2.2, -1.5);
+            float edge = 1.0 - smoothstep(0.45, 1.0, r2);
+            vec3 col = mix(vec3(1.0, 0.76, 0.46), vec3(1.0, 0.58, 0.24), smoothstep(0.0, 0.7, r2));
+            gl_FragColor = vec4(col * phys * edge * edge * vFade * 0.26, 1.0);
+          }`,
+        transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
       const poles = new THREE.InstancedMesh(poleG, poleM, Math.max(1, lamps.length));
       const heads = new THREE.InstancedMesh(headG, headM, Math.max(1, lamps.length));
+      const pools = new THREE.InstancedMesh(poolG, poolM, Math.max(1, lamps.length));
+      pools.frustumCulled = false; pools.renderOrder = 2;
       const m4 = new THREE.Matrix4();
       lamps.forEach(([u, v], k) => {
         const [x, z] = toXZ(u, v);
         m4.makeRotationY(Math.atan2(-x, -z)).setPosition(x, H(u, v), z);
         poles.setMatrixAt(k, m4);
         heads.setMatrixAt(k, m4);
+        pools.setMatrixAt(k, m4);
       });
       add(poles, 0);
       add(heads, 0);
+      add(pools, 0);
+      C.lampPools = pools;
       C.lampM = headM;
       C.lampPts = lamps;
     }

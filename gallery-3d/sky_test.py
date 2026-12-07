@@ -13,11 +13,12 @@ for _ in range(60):
     if p.eval("!!document.getElementById('enter') && !document.getElementById('enter').disabled"): break
     time.sleep(1)
 p.eval("document.getElementById('enter').click()"); time.sleep(4)
-p.eval(f"window.__app.WX.setTime({hour})"); time.sleep(6)
+day = int(sys.argv[2]) if len(sys.argv) > 2 else 2
+p.eval(f"window.__app.WX.setMoonDay({day}); window.__app.WX.setTime({hour})"); time.sleep(10)
 c = p.eval("(() => { const q = window.__app.camera.position; return [q.x, q.y, q.z]; })()"); print("cam", c)
-for name, yaw, pitch in [("up-north", 3.14159, 1.0), ("up-south", 0.0, 1.0), ("zenith", 0.0, 1.5), ("street", 0.0, 0.05)]:
+for name, yaw, pitch in [("up-north", 3.14159, 1.0), ("up-south", 0.0, 1.0), ("zenith", 0.0, 1.5), ("street", 0.0, 0.05), ("street-n", 3.14159, 0.05)]:
     p.eval(f"window.__app.cam = {{ x: {c[0]}, y: {c[1] + 260}, z: {c[2]}, yaw: {yaw}, pitch: {pitch} }}"); time.sleep(2.5)
-    p.shot(f"shots/sky-{name}.png")
+    p.shot(f"shots/sky-{name}-d{day}.png")
 print("errors:", p.console_errors()[:6])
-print(p.eval("JSON.stringify({ready: window.__app.WX.skyU.mwReady.value, stars: window.__app.WX.skyU.stars.value})"))
+print(p.eval("JSON.stringify({ready: window.__app.WX.skyU.mwReady.value, stars: window.__app.WX.skyU.stars.value, moonVis: window.__app.WX.skyU.moonVis.value, illum: window.__app.WX.skyU.moonIllum.value, day: window.__app.WX.state.day, exp: window.__app.renderer.toneMappingExposure})"))
 p.close()

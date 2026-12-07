@@ -3462,15 +3462,23 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const N = WX.now;
       let dtod = WX.state.tod - todNow;
       if (dtod > 12) dtod -= 24; if (dtod < -12) dtod += 24;
-      todNow = (todNow + dtod * Math.min(1, dt * 1.2) + 24) % 24;
+      const nextTod = todNow + dtod * Math.min(1, dt * 1.2);
+      if (nextTod >= 24) WX.state.day = (WX.state.day | 0) + 1; else if (nextTod < 0) WX.state.day = (WX.state.day | 0) - 1; // round 23 moon calendar
+      todNow = ((nextTod % 24) + 24) % 24;
       const sd = WX.sunAt(todNow), e = sd.y, L = WX.lookAt(e);
+      // round 23: the real moon (moves with the stars, has phases); moonlight is 0 when it is down = no phantom glints
+      const moon = WX.moonState(todNow, WX.state.day);
+      const moonUp = smooth(moon.dir.y + Math.sqrt(Math.max(alt, 0) * 2 / 6371000), -0.02, 0.04);
+      const moonAltF = smooth(moon.dir.y, 0.0, 0.25);
       const coverHere = N.cover * weatherHere, darkHere = N.dark * weatherHere, rainHere = N.rain * weatherHere;
       look.zen.copy(L.zen); look.hor.copy(L.hor); look.gnd.copy(L.gnd);
       weatherGrey(look.zen, coverHere, darkHere); weatherGrey(look.hor, coverHere, darkHere); weatherGrey(look.gnd, coverHere * 0.5, darkHere * 0.6);
-      const night = smooth(-e, -0.02, 0.22), moonVis = smooth(-e, 0.0, 0.14);
+      const night = smooth(-e, -0.02, 0.22);
+      const moonVis = moonUp * smooth(-e, -0.22, 0.04);
+      const moonLightK = moon.illum * moonAltF * Math.max(0.08, 1 - coverHere * 0.88);
       const S = WX.skyU;
       S.sunDir.value.copy(sd); S.zen.value.copy(look.zen); S.hor.value.copy(look.hor); S.gnd.value.copy(look.gnd); S.sunCol.value.copy(L.sun);
-      S.sunVis.value = smooth(e, -0.04, 0.02); S.moonVis.value = moonVis; S.stars.value = L.stars; S.aurora.value = 0;
+      S.sunVis.value = smooth(e, -0.04, 0.02); S.moonVis.value = moonVis; S.moonIllum.value = moon.illum; S.stars.value = L.stars; S.aurora.value = 0;
       celestialMatrix(todNow, S.celMat.value); // the stars turn with the time of day (round 22)
       rainMem = Math.max(rainMem * Math.exp(-dt / 55), rainHere);
       S.rainbow.value = clamp(rainMem * 1.4, 0, 1) * clamp(1 - rainHere * 1.6, 0, 1) * smooth(e, 0.01, 0.08) * (1 - smooth(coverHere, 0.45, 0.85)) * weatherHere;
@@ -3480,7 +3488,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const takramFade = 1 - smooth(alt, 4800, 7400);
       if (Q.shadow >= 2048) CLOUDS.load();
       CLOUDS.setSun(sd);
-      cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * (1 - N.cover * 0.4)));
+      cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * moon.illum * moonAltF * (1 - N.cover * 0.4)));
       const cloudCov = 0.26 + 0.46 * N.cover;
       const cloudGain = CLOUDS_GAIN * (1 - N.dark * 0.7);
       CLOUDS.tune(cloudCov, cloudGain, cloudAmb, takramFade);
@@ -3490,6 +3498,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       earthU.uWindOff.value.x += WX.U.windDir.value.x * dt * wSpd;
       earthU.uWindOff.value.y += WX.U.windDir.value.y * dt * wSpd;
       WX.U.night.value = night; WX.U.glow.value = night * (1 - darkHere * 0.3);
+      WX.U.cityHour.value = todNow; // round 23: window lights follow the clock
 
       const hr = todNow, dawn = Math.exp(-(((hr - 6.6) / 1.9) ** 2)), dusk = Math.exp(-(((hr - 20.5) / 2.2) ** 2)) * 0.35;
       mist.u.amount.value = clamp(0.12 + dawn * 0.95 + dusk + night * 0.25 + N.rain * 0.45 + N.cover * 0.2, 0, 1.3) * (1 - smooth(alt, 4000, 10000));
@@ -3507,8 +3516,8 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         sun.color.copy(L.sun).lerp(tmpC.setRGB(1, 0.99, 0.96), hiK * 0.45 * smooth(e, 0.0, 0.15));
         sun.intensity = L.sunI * Math.max(0.04, cut) * smooth(e, -0.035, 0.03) * (1 + hiK * 0.15);
       } else {
-        sun.position.copy(CENTER).addScaledVector(WX.moonDir, 300);
-        sun.color.set(0x9db4ec); sun.intensity = 0.7 * moonVis * Math.max(0.15, 1 - coverHere * 0.85);
+        sun.position.copy(CENTER).addScaledVector(moon.dir, 300);
+        sun.color.set(0xcad8f4); sun.intensity = 0.42 * moonLightK * smooth(-e, 0.035, 0.12);
       }
       shaftU.uL.value.copy(sun.position).sub(CENTER).normalize();
       const beamK = shaftU.uL.value.y > 0.08 ? Math.min(0.03, sun.intensity * (e > -0.035 ? 0.006 : 0.007)) * smooth(shaftU.uL.value.y, 0.08, 0.2) : 0;
@@ -3517,9 +3526,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       shaft.visible = motes.visible = beamK > 0.002 && nearHall;
       hemi.color.copy(L.hemiS); weatherGrey(hemi.color, coverHere * 0.8, darkHere * 0.5);
       hemi.color.lerp(tmpC.setRGB(0.28, 0.42, 0.75), hiK * 0.35 * (1 - night));
+      hemi.color.lerp(tmpC.setRGB(0.68, 0.76, 0.92), night * moonLightK * 0.65);
       hemi.groundColor.copy(L.hemiG).lerp(tmpC.setRGB(0.45, 0.58, 0.78), hiK * 0.55 * (1 - night));
-      hemi.intensity = L.hemiI * (1 - darkHere * 0.12) + darkHere * 0.25;
-      scene.userData.exposure = L.exp * (1 + darkHere * 0.35);
+      hemi.groundColor.lerp(tmpC.setRGB(0.14, 0.17, 0.24), night * moonLightK * 0.5);
+      hemi.intensity = L.hemiI * (1 - darkHere * 0.12) + night * moonLightK * 0.14 + darkHere * 0.25 * (1 - night * 0.85);
+      scene.userData.exposure = L.exp * (1 + darkHere * 0.22 * (1 - night * 0.6));
 
       fogBase.copy(look.hor).lerp(look.zen, 0.25).multiplyScalar(1 - 0.5 * darkHere);
       const fogD = 0.00019 * lerp(1, N.fog, weatherHere) * Math.exp(-alt / 7500);
@@ -3626,11 +3637,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
       M.glass.opacity = 0.16 + night * 0.08;
 
-      const key = `${todNow.toFixed(2)}|${N.cover.toFixed(2)}|${N.dark.toFixed(2)}|${Math.round(alt / 1500)}`;
+      const key = `${todNow.toFixed(2)}|${WX.state.day}|${N.cover.toFixed(2)}|${N.dark.toFixed(2)}|${Math.round(alt / 1500)}`;
       if (key !== envKey && t - envAt > 0.5) {
         envKey = key; envAt = t;
         const rt = pmrem.fromScene(envScene, 0, 0.1, 1000);
-        scene.environment = rt.texture; scene.environmentIntensity = L.env * (1 - darkHere * 0.4);
+        scene.environment = rt.texture; scene.environmentIntensity = (L.env + night * moonLightK * 0.12) * (1 - darkHere * 0.4);
         envRT?.dispose(); envRT = rt;
       }
       sky.position.copy(camera.position).setY(2 * (TER.LAKE + GROUND_Y) - camera.position.y);

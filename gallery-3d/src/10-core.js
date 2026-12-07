@@ -1352,7 +1352,8 @@
   // material ever has to recompile for it.
   function toneFor(scene) {
     renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
-    renderer.toneMappingExposure = scene.userData.exposure ?? 1;
+    // round 23: the eye-adaptation multiplier (12-adapt.js) on top of the scene's base exposure
+    renderer.toneMappingExposure = eyeAdapt.apply(scene.userData.exposure ?? 1);
   }
   // ---------- Post-processing (graphics pass, 2026-12-03) ----------
   // Only where a region asks for it (the sky city, via api.post) and no
@@ -1501,6 +1502,9 @@
       U.uTexel.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height));
       U.uToneMap.value = r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
       U.uExposure.value = r.toneMappingExposure;
+      // round 23 eye adaptation: measure this HDR frame; the new multiplier is applied from the next frame (toneFor)
+      { const now = performance.now(), dt = this._adaptT ? (now - this._adaptT) / 1000 : 0.016; this._adaptT = now;
+        eyeAdapt.sample(r, readBuffer.texture, dt, r.toneMappingExposure / Math.max(1e-3, eyeAdapt.mult)); }
       r.setRenderTarget(this.renderToScreen ? null : writeBuffer);
       if (this.clear) r.clear();
       this.fsQuad.render(r);

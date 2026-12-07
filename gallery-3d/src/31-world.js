@@ -17,6 +17,7 @@
       wet: { value: 0 },
       night: { value: 0 },        // 0 day, 1 deep night
       glow: { value: 0 },         // how much the night garden glows
+      cityHour: { value: 12 },    // round 23: clock for the city's window lights (33g)
       you: { value: new THREE.Vector3() },
       skyLight: { value: new THREE.Color(0.5, 0.55, 0.6) },
     };
@@ -30,14 +31,16 @@
     const state = {
       tod: typeof settings.tod === "number" ? settings.tod : 17.4,
       weather: "clear", // weather effects hidden for now (Steven 12-07); was settings.weather
+      day: 2, // round 23: moon calendar; day 2 = thin waxing crescent at dusk; +1 each time the clock passes midnight
     };
     const now = { ...WEATHERS[state.weather] };
 
+    // Round 23 (Steven: 'night too bright'): night rows darker - exposure 1.55 -> 0.64, hemi fill 0.55 -> 0.08 (moonlight adds back).
     const LOOKS = [
-      { e: -0.45, zen: 0x02040c, hor: 0x081226, gnd: 0x05070c, sun: 0x000000, sunI: 0, hemiS: 0x1d2c5a, hemiG: 0x0b0d14, hemiI: 0.55, exp: 1.55, stars: 1, env: 0.35 },
-      { e: -0.16, zen: 0x07112b, hor: 0x1d2650, gnd: 0x07090f, sun: 0x000000, sunI: 0, hemiS: 0x2c3c70, hemiG: 0x0d0f16, hemiI: 0.6, exp: 1.45, stars: 0.85, env: 0.45 },
-      { e: -0.06, zen: 0x142454, hor: 0x8a5a6a, gnd: 0x0e0d12, sun: 0x000000, sunI: 0, hemiS: 0x4a5490, hemiG: 0x1a1616, hemiI: 0.7, exp: 1.3, stars: 0.35, env: 0.6 },
-      { e: 0.0, zen: 0x23396e, hor: 0xe07a4c, gnd: 0x1c1512, sun: 0xff6a2a, sunI: 0.6, hemiS: 0x6d74a8, hemiG: 0x2a1d16, hemiI: 0.8, exp: 1.15, stars: 0.05, env: 0.75 },
+      { e: -0.45, zen: 0x000104, hor: 0x02050e, gnd: 0x010204, sun: 0x000000, sunI: 0, hemiS: 0x0e1830, hemiG: 0x040508, hemiI: 0.08, exp: 0.64, stars: 1, env: 0.06 },
+      { e: -0.16, zen: 0x020512, hor: 0x080f24, gnd: 0x020306, sun: 0x000000, sunI: 0, hemiS: 0x162244, hemiG: 0x06070c, hemiI: 0.12, exp: 0.72, stars: 0.92, env: 0.12 },
+      { e: -0.06, zen: 0x0c1738, hor: 0x643d4c, gnd: 0x070609, sun: 0x000000, sunI: 0, hemiS: 0x353d6c, hemiG: 0x110e10, hemiI: 0.28, exp: 0.85, stars: 0.45, env: 0.28 },
+      { e: 0.0, zen: 0x1e3263, hor: 0xd46e42, gnd: 0x16100e, sun: 0xff6a2a, sunI: 0.6, hemiS: 0x626a9c, hemiG: 0x221812, hemiI: 0.62, exp: 0.96, stars: 0.06, env: 0.58 },
       { e: 0.07, zen: 0x3a5d96, hor: 0xf3a15c, gnd: 0x2a2018, sun: 0xff9850, sunI: 2.4, hemiS: 0x8ea0c8, hemiG: 0x3a2a1c, hemiI: 0.85, exp: 1.0, stars: 0, env: 0.9 },
       { e: 0.2, zen: 0x4272b4, hor: 0xeccb9c, gnd: 0x3a3226, sun: 0xffcf96, sunI: 3.2, hemiS: 0xa8bedc, hemiG: 0x4a3c2c, hemiI: 0.9, exp: 0.9, stars: 0, env: 1 },
       { e: 0.55, zen: 0x2d66bb, hor: 0xb4cfe9, gnd: 0x4a4a44, sun: 0xfff2df, sunI: 3.6, hemiS: 0xbcd2ef, hemiG: 0x4f4a3e, hemiI: 0.95, exp: 0.82, stars: 0, env: 1 },
@@ -77,6 +80,11 @@
       return sunDir.set(Math.cos(th), Math.sin(th) * Math.cos(tilt), -Math.sin(th) * Math.sin(tilt)).normalize();
     }
     const moonDir = new THREE.Vector3(-0.22, 0.86, 0.46).normalize();
+    // Round 23: the real moon (30a computeMoonState) writes into moonDir in place; other code keeps reading it.
+    const moonOut = { dir: moonDir, phase: 0.1, illum: 0.1 };
+    function moonState(tod = state.tod, day = state.day) { return computeMoonState(tod, day, moonOut); }
+    function setMoonDay(n) { state.day = Math.floor(Number(n) || 0); return moonState(state.tod, state.day); }
+    moonState();
 
     // ---------- The sky ----------
     const NOISE = `
@@ -122,6 +130,7 @@
       celMat: { value: new THREE.Matrix3() },
       mwMap: { value: loadMilkyWay((t) => { skyU.mwMap.value = t; skyU.mwReady.value = 1; }) },
       mwReady: { value: 0 },
+      moonIllum: { value: 0.1 }, // round 23: lit fraction of the moon
     };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -140,6 +149,7 @@
         uniform mat3 celMat;
         uniform sampler2D mwMap;
         uniform float mwReady;
+        uniform float moonIllum;
         uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow, alt, weatherHere;
         uniform vec2 cloudOff;
         varying vec3 vDir;
@@ -271,14 +281,15 @@
             vec2 mwDx = dFdx(mwUv), mwDy = dFdy(mwUv);
             mwDx.x = fract(mwDx.x + 0.5) - 0.5;
             mwDy.x = fract(mwDy.x + 0.5) - 0.5;
-            vec3 mwTex = textureGrad(mwMap, mwUv, mwDx * 1.8, mwDy * 1.8).rgb; // Claude: x1.8 = one mip softer, hides the map's faint-star grain
+            vec3 mwTex = textureGrad(mwMap, mwUv, mwDx, mwDy).rgb; // sharp 8K sampling (bright stars are points)
             vec3 mwLin = pow(max(mwTex, vec3(0.0)), vec3(2.2));
             float mwLum = dot(mwLin, vec3(0.2126, 0.7152, 0.0722));
-            float mwShape = pow(max(mwLum - 0.006, 0.0), 1.3) / max(mwLum, 1e-5); // Claude: higher black point, darker gaps
+            float mwShape = pow(max(mwLum - 0.011, 0.0), 1.3) / max(mwLum, 1e-5); // Claude: black point 0.004 -> 0.011 cuts the map grain
             vec3 mw = mwLin * mwShape;
             float mDot = max(dot(d, moonDir), 0.0);
-            float moonDim = (1.0 - moonVis * mix(0.50, 0.22, space)) * (1.0 - moonVis * 0.35 * pow(mDot, 6.0));
-            col += mw * mix(0.25, 0.62, space) * mwVis * moonDim * extCol; // Claude: was 0.38-1.15, blown out
+            float moonGlare = moonVis * moonIllum * smoothstep(-0.02, 0.35, moonDir.y);
+            float moonDim = (1.0 - moonGlare * mix(0.84, 0.68, space)) * (1.0 - moonGlare * 0.45 * pow(mDot, 5.0));
+            col += mw * mix(0.2, 0.5, space) * mwVis * moonDim * extCol; // Claude: was 0.32-0.85, overwhelmed the sky
           }
           // rare, realistic meteors (about one every 1-3 min, short, thin, white-yellow)
           float metVis = stars * clearSky;
@@ -304,15 +315,35 @@
               col += vec3(1.0, 0.97, 0.88) * streak * sin(u * 3.14159) * 4.5 * metVis * extCol;
             }
           }
-          if (moonVis > 0.002) {
+          // Round 23: real moon with phases; drawn only when above the horizon (so the env map never bakes a set moon)
+          float moonUpSky = moonVis * skyMask * smoothstep(-0.025, 0.025, moonDir.y + sqrt(max(alt, 0.0) * 2.0 / 6371000.0));
+          if (moonUpSky > 0.002) {
             float mm = dot(d, moonDir);
-            float disk = smoothstep(0.99968, 0.99976, mm);
-            vec3 mp = (d - moonDir * mm) * 380.0;
-            float mare = smoothstep(0.45, 0.7, fbm3(mp * 0.9 + 7.0));
-            vec3 mc = vec3(1.0, 0.97, 0.9) * (1.0 - mare * 0.28) * (0.9 + 0.2 * fbm3(mp * 3.0));
             float thru = 1.0 - smoothstep(0.55, 1.0, coverUp);
-            col = mix(col, mc * 2.2, disk * moonVis * thru);
-            col += vec3(0.55, 0.65, 0.95) * (pow(max(mm, 0.0), 900.0) * 0.35 + pow(max(mm, 0.0), 40.0) * 0.06) * moonVis * (0.4 + 0.6 * thru);
+            if (mm > 0.9994) {
+              vec3 mOff = (d - moonDir * mm) / 0.0238;
+              float r2 = dot(mOff, mOff);
+              float aaR = max(fwidth(r2), 0.02);
+              float disk = 1.0 - smoothstep(1.0 - aaR * 1.5, 1.0 + aaR * 0.5, r2);
+              if (disk > 0.001) {
+                vec3 nMoon = normalize(mOff - moonDir * sqrt(max(0.0, 1.0 - r2)));
+                vec3 mUp = vec3(0.0, 0.581035, 0.813878); // ecliptic pole: maria keep their place on the disc
+                vec3 mRight = cross(mUp, moonDir);
+                vec3 mp = vec3(dot(mOff, mRight) * 9.0, dot(mOff, mUp) * 9.0, 1.7);
+                float mare = smoothstep(0.45, 0.72, fbm3(mp * 0.9 + 7.0));
+                vec3 mc = vec3(1.0, 0.97, 0.91) * (1.0 - mare * 0.32) * (0.9 + 0.2 * fbm3(mp * 3.0));
+                float ndl = dot(nMoon, sunDir);
+                float mLit = smoothstep(-0.03, 0.12, ndl) * (0.68 + 0.32 * max(ndl, 0.0));
+                vec3 earthshine = vec3(0.68, 0.80, 1.0) * 0.015 * (1.0 - 0.55 * moonIllum);
+                vec3 phaseCol = mix(earthshine, vec3(1.0), mLit);
+                float moonGain = mix(1.25, 2.5, pow(moonIllum, 0.7));
+                vec3 moonSurf = mc * phaseCol * moonGain * mix(vec3(1.0), extCol, 0.55);
+                vec3 baseCol = col * (1.0 - stars * 0.94 * thru);
+                col = mix(col, baseCol + moonSurf * thru, disk * moonUpSky);
+              }
+            }
+            float haloK = moonUpSky * (0.03 + 0.97 * moonIllum);
+            col += vec3(0.55, 0.65, 0.95) * (pow(max(mm, 0.0), 900.0) * 0.28 + pow(max(mm, 0.0), 40.0) * 0.05) * haloK * (0.35 + 0.65 * thru);
           }
           if (aurora > 0.002) col += auroraAt(d) * aurora * (1.0 - coverUp * 0.9);
 
@@ -328,7 +359,7 @@
             vec3 cc = mix(lit, shade, thick * 0.85);
             cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
             cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
-            cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
+            cc += vec3(0.25, 0.3, 0.45) * moonVis * moonIllum * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h) * (1.0 - smoothstep(1800.0, 2500.0, alt));
             col = mix(col, cc, c * fade * sheet);
           }
@@ -1049,5 +1080,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName, tick, clock };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, moonState, setMoonDay, lookAt, sway, NOISE, setTime, setWeather, timeName, tick, clock };
   })();

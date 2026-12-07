@@ -3370,7 +3370,26 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     })();
 
     const landerGemini = makeGeminiLander({ R, me, toast, floor, PAD, home: { x: -5, z: -13, yaw: 0.35 }, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
-    const lander = (() => {
+    // The Wedge (12-07): with ?wedge=1 it replaces both landers (they're hidden and never posed).
+    // If its code throws while starting, the game carries on with the landers and logs why.
+    const wedge = (() => {
+      if (!/[?&]wedge=1/.test(location.search)) return null;
+      try {
+        const world = makeWedgeWorld({ C: skyCity.C, floor });
+        const w = makeWedge({ R, me, toast, world, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
+        for (const l of [landerOurs, landerGemini]) if (l.root) l.root.visible = false;
+        return w;
+      } catch (e) { console.error("Wedge failed to start; keeping the landers", e); return null; }
+    })();
+    const lander = wedge ? {
+      get st() { return wedge.st; }, get root() { return wedge.root; }, both: [wedge],
+      // the lobby treats "flying" as "has the camera"; for the Wedge that's whenever you're aboard
+      pose: (t, dt) => { wedge.pose(t, dt); wedge.st.flying = wedge.st.seated; },
+      ladder: () => wedge.ladder(), label: () => wedge.label(),
+      hud: (show) => wedge.hud(show), board: () => wedge.board(), engage() {},
+      drive: (dt, input) => wedge.drive(dt, input), view: () => wedge.view(),
+      toggleSeat: null, sitDown() {}, standUp() {}, onKey: (code) => wedge.onKey?.(code), isWedge: true,
+    } : (() => {
       const both = [landerOurs, landerGemini]; let cur = landerOurs;
       const busy = (l) => l.st.flying || l.st.climb > 0;
       const pick = () => {
@@ -3543,7 +3562,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         if (ls.near && !was) toast("Lander", TOUCH ? "Tap Climb in" : "Press F to climb the ladder in");
         const label = ls.flying || ls.near ? lander.label() : car.label;
         if (here === R.reg && (roomActionBtn.hidden !== !label || (label && roomActionBtn.textContent !== label))) { roomActionBtn.hidden = !label; if (label) roomActionBtn.textContent = label; }
-        lander.hud(ls.flying && ls.climb <= 0 && ls.seated && here === R.reg && ls.view === 1);
+        lander.hud(ls.flying && ls.climb <= 0 && ls.seated && here === R.reg && (lander.isWedge || ls.view === 1));
         const onPad = ls.flying && ls.grounded && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) < PAD.half + 2 && Math.abs(ls.pos.y - PAD.y) < 3;
         if (onPad && !ls.welcomed) { ls.welcomed = true; toast("Sky City", "Welcome. F to climb out; the bridge leads through the Gate, the red car is parked at the foot of the ramp"); }
         if (!onPad && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) > 400) ls.welcomed = false;
@@ -3677,7 +3696,8 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         if (code === "KeyF") { if (car.st.driving || car.st.near) car.board(); else lander.board(); }
         if (code === "KeyV" && car.st.driving) car.st.view = 1 - car.st.view;
         if (code === "KeyR" && car.st.driving) car.reset(false);
-        if (code === "KeyV" && lander.st.flying && lander.st.seated) lander.st.view = 1 - lander.st.view;
+        if (lander.isWedge) { if (lander.st.seated && !car.st.driving) lander.onKey(code); }   // V view, R reset, Z assist
+        else if (code === "KeyV" && lander.st.flying && lander.st.seated) lander.st.view = 1 - lander.st.view;
         if (code === "KeyC" && lander.st.flying && lander.st.climb <= 0) lander.engage("cruise");
         if (code === "KeyP" && lander.st.flying && lander.st.climb <= 0) lander.engage("auto");
         if (code === "KeyX" && lander.st.flying && lander.toggleSeat) lander.toggleSeat();

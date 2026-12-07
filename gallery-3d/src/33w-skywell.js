@@ -1069,6 +1069,9 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
     }
   }
 
+  // The Wedge's landing pad off the terrace (Claude 12-07); a marker the flyer reads its spot from.
+  const WEDGE_PAD = { x: 18.4, z: 21.0, r: 5.2 }; // tower-local; terrace east edge is x = 12.2
+  const wedgePad = new THREE.Object3D();
   // --- 8C. OWNER'S LUXURY DOUBLE-HEIGHT APARTMENT (~330 m² + TERRACE + GLASS SKY BAY) & GROUND LOBBY ---
   {
     const APT_HW = 12.5, APT_Z0 = 3.0, APT_Z1 = 17.0, TER_HW = 12.2, TER_Z1 = 25.0, BAY_HW = 5.4, BAY_Z1 = 36.0;
@@ -1442,7 +1445,44 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
     tWall(-4.0,  3.0, -4.0,  5.6, ay0, ay1);
     tWall( 4.0,  3.0,  4.0,  5.6, ay0, ay1);
     tWall(-TER_HW, APT_Z1, -TER_HW, TER_Z1, ay0, ay1);
-    tWall( TER_HW, APT_Z1,  TER_HW, TER_Z1, ay0, ay1);
+    // east terrace wall, with a 3 m opening onto the Wedge pad's walkway (z 19.5..22.5)
+    tWall( TER_HW, APT_Z1,  TER_HW, 19.5, ay0, ay1);
+    tWall( TER_HW, 22.5,  TER_HW, TER_Z1, ay0, ay1);
+    {
+      const P = WEDGE_PAD, Y = APT_Y;
+      // deck, hazard ring, walkway, and two struts back to the tower
+      const padTex = canvasTex(512, 512, (g, w, h) => {
+        g.fillStyle = "#3b3f45"; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+        g.strokeStyle = "#e0a12e"; g.lineWidth = 22; g.beginPath(); g.arc(w / 2, h / 2, w * 0.43, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = "rgba(240,236,226,0.85)"; g.lineWidth = 10; g.beginPath(); g.arc(w / 2, h / 2, w * 0.22, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = "rgba(240,236,226,0.85)"; g.font = "bold 120px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("W", w / 2, h / 2 + 6);
+      });
+      const padM = farLayer(new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.8, metalness: 0.2 }), "wedgePadDeck", kU);
+      add(new THREE.Mesh(new THREE.CylinderGeometry(P.r, P.r * 0.92, 0.5, 48).translate(P.x, Y - 0.21, P.z), [darkSteelM, padM, darkSteelM]), 0, aptGrp);
+      add(new THREE.Mesh(new THREE.BoxGeometry(P.x - P.r - TER_HW + 0.6, 0.3, 3.0).translate((TER_HW + P.x - P.r) / 2, Y - 0.12, P.z), darkSteelM), 0, aptGrp);
+      for (const dz of [-3.2, 3.2]) {
+        const g = new THREE.CylinderGeometry(0.16, 0.16, 7.5, 8).rotateZ(-0.95).translate(P.x - 2.4, Y - 2.9, P.z + dz);
+        add(new THREE.Mesh(g, darkSteelM), 0, aptGrp);
+      }
+      // low railing round the pad, open toward the terrace
+      for (let k = 0; k < 24; k++) {
+        const a0 = (k / 24) * Math.PI * 2, a1 = ((k + 1) / 24) * Math.PI * 2, am = (a0 + a1) / 2;
+        if (Math.cos(am) < -0.9) continue; // gap facing the terrace (-x)
+        const x0 = P.x + Math.cos(a0) * (P.r - 0.1), z0 = P.z + Math.sin(a0) * (P.r - 0.1);
+        const x1 = P.x + Math.cos(a1) * (P.r - 0.1), z1 = P.z + Math.sin(a1) * (P.r - 0.1);
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        add(new THREE.Mesh(new THREE.BoxGeometry(len, 0.06, 0.06).rotateY(-Math.atan2(z1 - z0, x1 - x0)).translate((x0 + x1) / 2, Y + 0.55, (z0 + z1) / 2), darkSteelM), 0, aptGrp);
+        add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.06).translate(x0, Y + 0.27, z0), darkSteelM), 0, aptGrp);
+        tWall(x0, z0, x1, z1, ay0, Y + 0.6);
+      }
+      // walkway side walls
+      tWall(TER_HW, 19.5, P.x - P.r + 0.3, 19.5, ay0, ay1);
+      tWall(TER_HW, 22.5, P.x - P.r + 0.3, 22.5, ay0, ay1);
+      // the marker: on the deck, nose (+z of the Wedge) pointing out over the well (+z local)
+      wedgePad.position.set(P.x, Y + 0.04, P.z);
+      aptGrp.add(wedgePad);
+    }
     tWall(-TER_HW, TER_Z1, -BAY_HW, TER_Z1, ay0, ay1);
     tWall( BAY_HW, TER_Z1,  TER_HW, TER_Z1, ay0, ay1);
     tWall(-BAY_HW, TER_Z1, -BAY_HW, BAY_Z1, ay0, ay1);
@@ -1469,6 +1509,8 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
       if (lz >= APT_Z0 - 0.1 && lz <= APT_Z1 + 0.2 && Math.abs(lx) <= APT_HW) return APT_Y + 0.04;
       if (lz >= APT_Z1 - 0.2 && lz <= TER_Z1 + 0.2 && Math.abs(lx) <= TER_HW) return APT_Y + 0.04;
       if (lz >= TER_Z1 - 0.2 && lz <= BAY_Z1 + 0.1 && Math.abs(lx) <= BAY_HW) return APT_Y + 0.04;
+      if (lz >= 19.4 && lz <= 22.6 && lx >= TER_HW - 0.2 && lx <= WEDGE_PAD.x) return APT_Y + 0.04;   // pad walkway
+      if (Math.hypot(lx - WEDGE_PAD.x, lz - WEDGE_PAD.z) <= WEDGE_PAD.r) return APT_Y + 0.04;          // Wedge pad
       return null;
     });
 
@@ -1520,6 +1562,7 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
 
   return {
     tower: { u: tu, v: tv, y: APT_Y, a: tAng },
+    wedgePad, // Object3D on the Wedge pad deck; its world matrix gives position + heading (local +z = out over the well)
     update(t, nightK, cityDist) {
       const dt = Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;

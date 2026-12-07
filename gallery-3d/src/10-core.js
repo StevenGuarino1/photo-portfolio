@@ -1185,6 +1185,7 @@
       brake: held.has("brake"),
       boost: held.has("run"),
       roll: (held.has("tr") ? 1 : 0) - (held.has("tl") ? 1 : 0), // Q / E (the lander)
+      down: held.has("down"), // C (the Wedge: descend; Space = brake = climb)
       analog: stickVec.x !== 0 || stickVec.y !== 0,
     };
   }
@@ -1932,7 +1933,8 @@
     applyVolume();
     syncMenu();
   });
-  roomActionBtn.addEventListener("click", () => here?.api?.action?.run());
+  // blur after the click: a focused button would be "clicked" again by Space (= climb in the Wedge)
+  roomActionBtn.addEventListener("click", () => { roomActionBtn.blur(); here?.api?.action?.run(); });
   $("gearBtn").addEventListener("click", () => toggleMenu(true));
   $("menuClose").addEventListener("click", () => toggleMenu(false));
   $("resume").addEventListener("click", () => {

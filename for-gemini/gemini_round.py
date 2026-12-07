@@ -161,8 +161,21 @@ def main():
         used["out"] += u.get("candidatesTokenCount", 0)
         used["thoughts"] += u.get("thoughtsTokenCount", 0)
         (out / f"turn{n}.md").write_text(text, encoding="utf-8")
+        print(f"  {len(text):,} chars, finish {fin}, {time.time() - t0:.0f} s -> {out / f'turn{n}.md'}"
+              f"  (this turn: in {u.get('promptTokenCount', 0):,}, out {u.get('candidatesTokenCount', 0):,},"
+              f" thinking {u.get('thoughtsTokenCount', 0):,})", flush=True)
+        if not text.strip():
+            # An empty turn: never answer it with "continue" (rounds 15 and 17 wasted turns that way).
+            # Re-send the same request; give up after 2 empty turns in a row.
+            empties = globals().get("_empties", 0) + 1
+            globals()["_empties"] = empties
+            if empties >= 2:
+                print("!! two empty turns in a row; stopping (try again later or with --thinking low)")
+                break
+            print("  empty turn: re-sending the same request (not 'continue')")
+            continue
+        globals()["_empties"] = 0
         texts.append(text)
-        print(f"  {len(text):,} chars, finish {fin}, {time.time() - t0:.0f} s -> {out / f'turn{n}.md'}")
         done = "END OF ROUND" in text and "CONTINUED" not in text[-200:]
         if done or (fin == "STOP" and "CONTINUED" not in text[-200:]):
             break

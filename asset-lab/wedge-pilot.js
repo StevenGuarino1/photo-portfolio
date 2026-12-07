@@ -12,8 +12,11 @@ export function createPilot({ dom, params }) {
   const p = Object.assign({
     stickSens: 0.0030,      // lowered from 0.0042 (12-07): mouse felt twitchy
     kbMode: true,           // keyboard-only flying (K toggles). W/S pitch, A/D roll, Q/E rudder, T/G throttle
-    kbRamp: 2.5,            // stick deflection per second while a key is held (ramp-in)
+    kbRamp: 1.4,            // stick deflection per second while a key is held (was 2.5; 12-07 softer: full in ~0.7 s)
     kbCentre: 4.0,          // how fast the kb stick re-centres when released
+    kbYawRamp: 2.0,         // rudder eases in too (was instant full deflection)
+    expo: 0.55,             // 0 = linear; higher = gentler near centre, still full at the edge (RC-plane style)
+    rollScale: 0.8,         // roll was the twitchiest axis
     stickReturn: 0.30,
     fovBase: 64,
     fovSpeedGain: 0.16,
@@ -47,7 +50,9 @@ export function createPilot({ dom, params }) {
   let smoothYawRate = 0;
   let smoothRoll = 0;
   // Keyboard stick state (kb mode): ramps toward the held direction, re-centres on release
-  let kbPitch = 0, kbRoll = 0;
+  let kbPitch = 0, kbRoll = 0, kbYaw = 0;
+  // Expo curve: small inputs become gentler, full input stays full
+  const expoCurve = (x, e) => Math.sign(x) * (e * Math.abs(x) ** 3 + (1 - e) * Math.abs(x));
   let chaseView = false;       // set by camera(): true = third person, boxes move out and down
   const SHOW_PITCH_LADDER = false; // hidden for now (Steven 12-07)
   const SIMPLE_HUD = true;         // Steven 12-07: only G + altitude on the right; old readouts off
@@ -284,7 +289,9 @@ export function createPilot({ dom, params }) {
       if (keys['KeyT']) controls.throttle = Math.min(1, controls.throttle + 0.6 * safeDt);
       if (keys['KeyG']) controls.throttle = Math.max(0, controls.throttle - 0.6 * safeDt);
       // Rudder: Q = left, E = right
-      yaw = axis('KeyE', 'KeyQ');
+      const tgtYaw = axis('KeyE', 'KeyQ');
+      kbYaw = approachStick(kbYaw, tgtYaw, tgtYaw !== 0 ? p.kbYawRamp : p.kbCentre, safeDt);
+      yaw = kbYaw;
       controls.roll = Math.max(-1, Math.min(1, kbRoll + stickX));
       controls.pitch = Math.max(-1, Math.min(1, kbPitch + stickY));
     } else {
@@ -301,6 +308,9 @@ export function createPilot({ dom, params }) {
       controls.roll = Math.max(-1, Math.min(1, stickX + kbRollMouse));
       controls.pitch = Math.max(-1, Math.min(1, stickY));
     }
+    // Softening (12-07): expo on pitch/roll, roll scaled down
+    controls.pitch = expoCurve(controls.pitch, p.expo);
+    controls.roll = expoCurve(controls.roll, p.expo) * p.rollScale;
     controls.yaw = yaw;
     controls.boost = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 

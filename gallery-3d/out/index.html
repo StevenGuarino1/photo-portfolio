@@ -1944,7 +1944,8 @@
   // material ever has to recompile for it.
   function toneFor(scene) {
     renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
-    renderer.toneMappingExposure = scene.userData.exposure ?? 1;
+    // round 23: the eye-adaptation multiplier (12-adapt.js) on top of the scene's base exposure
+    renderer.toneMappingExposure = eyeAdapt.apply(scene.userData.exposure ?? 1);
   }
   // ---------- Post-processing (graphics pass, 2026-12-03) ----------
   // Only where a region asks for it (the sky city, via api.post) and no
@@ -2093,6 +2094,9 @@
       U.uTexel.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height));
       U.uToneMap.value = r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
       U.uExposure.value = r.toneMappingExposure;
+      // round 23 eye adaptation: measure this HDR frame; the new multiplier is applied from the next frame (toneFor)
+      { const now = performance.now(), dt = this._adaptT ? (now - this._adaptT) / 1000 : 0.016; this._adaptT = now;
+        eyeAdapt.sample(r, readBuffer.texture, dt, r.toneMappingExposure / Math.max(1e-3, eyeAdapt.mult)); }
       r.setRenderTarget(this.renderToScreen ? null : writeBuffer);
       if (this.clear) r.clear();
       this.fsQuad.render(r);
@@ -2955,6 +2959,153 @@
       }
     };
     return st;
+  })();
+
+  // ---------- Eye adaptation / auto exposure (Gemini round 23, 2026-12-07; installed by Claude) ----------
+  // Downsamples the HDR frame (post chain input) to 64x64 -> 8x8 log-luminance on the GPU about 4 times a second,
+  // reads it back asynchronously (WebGL2 PBO + fenceSync, no stalls) and adapts like an eye: slowly toward dark
+  // (~6.5 s), quickly toward bright (~0.7 s). Only runs where the post chain runs (the sky city, high tiers).
+  // Claude: MAX_MULT 2.4 -> 1.45 so adaptation can't undo the darker night (Steven: "night too bright").
+  const ADAPT = true;
+
+  const eyeAdapt = (() => {
+    const LOG_MIN = -9.0, LOG_MAX = 4.0;
+    const KEY = 0.19, COMP = 0.36;
+    const MIN_MULT = 0.6, MAX_MULT = 1.45;
+    const TAU_DARK = 6.5, TAU_BRIGHT = 0.7;
+    const READ_INTERVAL = 0.25, SIZE_A = 64, SIZE_B = 8;
+
+    const VERT = `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+    const FRAG_LOG = `
+      uniform sampler2D tSrc;
+      uniform vec2 uStep;
+      varying vec2 vUv;
+      float logLumAt(vec2 uv) {
+        vec3 c = texture2D(tSrc, uv).rgb;
+        float l = dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+        l = (l >= 0.0) ? clamp(l, 1e-4, 54.0) : 0.18;
+        return log(l);
+      }
+      void main() {
+        float s = 0.25 * (logLumAt(vUv + vec2(-uStep.x, -uStep.y)) + logLumAt(vUv + vec2(uStep.x, -uStep.y)) +
+                          logLumAt(vUv + vec2(-uStep.x, uStep.y)) + logLumAt(vUv + vec2(uStep.x, uStep.y)));
+        float n = clamp((s - (${LOG_MIN.toFixed(1)})) / ${(LOG_MAX - LOG_MIN).toFixed(1)}, 0.0, 1.0);
+        gl_FragColor = vec4(n, n, n, 1.0);
+      }`;
+    const FRAG_DOWN = `
+      uniform sampler2D tSrc;
+      varying vec2 vUv;
+      void main() {
+        const float d = 1.0 / ${SIZE_A.toFixed(1)};
+        float sum = 0.0;
+        for (int y = 0; y < 4; y++) {
+          float oy = (float(y) * 2.0 - 3.0) * d;
+          for (int x = 0; x < 4; x++) sum += texture2D(tSrc, vUv + vec2((float(x) * 2.0 - 3.0) * d, oy)).r;
+        }
+        float v = sum * 0.0625;
+        gl_FragColor = vec4(v, v, v, 1.0);
+      }`;
+
+    // centre-weighted kernel over the 8x8 grid
+    const weights = new Float32Array(SIZE_B * SIZE_B);
+    let weightSum = 0;
+    for (let y = 0; y < SIZE_B; y++) for (let x = 0; x < SIZE_B; x++) {
+      const dx = x - 3.5, dy = y - 3.5, w = 0.5 + 0.5 * Math.exp(-(dx * dx + dy * dy) / 14.0);
+      weights[y * SIZE_B + x] = w; weightSum += w;
+    }
+
+    let ready = false, supported = true;
+    let rtA = null, rtB = null, cam = null, sceneA = null, sceneB = null, matA = null;
+    let pbo = null, sync = null;
+    const pxBuf = new Uint8Array(SIZE_B * SIZE_B * 4);
+    let curMult = 1.0, targetMult = 1.0, avgLum = 0.22, sinceRead = READ_INTERVAL;
+
+    function init(renderer) {
+      if (ready || !supported) return supported;
+      const gl = renderer.getContext();
+      if (typeof WebGL2RenderingContext === "undefined" || !(gl instanceof WebGL2RenderingContext) || typeof gl.fenceSync !== "function") {
+        supported = false; return false;
+      }
+      const o = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, type: THREE.UnsignedByteType, depthBuffer: false, stencilBuffer: false };
+      rtA = new THREE.WebGLRenderTarget(SIZE_A, SIZE_A, o);
+      rtB = new THREE.WebGLRenderTarget(SIZE_B, SIZE_B, o);
+      const tri = new THREE.BufferGeometry();
+      tri.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+      tri.setAttribute("uv", new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
+      matA = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: null }, uStep: { value: new THREE.Vector2(0.25 / SIZE_A, 0.25 / SIZE_A) } },
+        vertexShader: VERT, fragmentShader: FRAG_LOG, depthTest: false, depthWrite: false, toneMapped: false });
+      const matB = new THREE.ShaderMaterial({ uniforms: { tSrc: { value: rtA.texture } },
+        vertexShader: VERT, fragmentShader: FRAG_DOWN, depthTest: false, depthWrite: false, toneMapped: false });
+      cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const mA = new THREE.Mesh(tri, matA), mB = new THREE.Mesh(tri, matB);
+      mA.frustumCulled = mB.frustumCulled = false;
+      sceneA = new THREE.Scene(); sceneA.add(mA);
+      sceneB = new THREE.Scene(); sceneB.add(mB);
+      pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, pxBuf.byteLength, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      ready = true;
+      return true;
+    }
+
+    function poll(gl) {
+      if (!sync) return;
+      const status = gl.clientWaitSync(sync, 0, 0);
+      if (status === gl.TIMEOUT_EXPIRED) return;
+      gl.deleteSync(sync); sync = null;
+      if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pxBuf);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      let acc = 0;
+      for (let i = 0; i < SIZE_B * SIZE_B; i++) acc += (pxBuf[i * 4] / 255) * weights[i];
+      avgLum = Math.exp(LOG_MIN + (acc / weightSum) * (LOG_MAX - LOG_MIN));
+    }
+
+    function launch(renderer, gl, srcTex) {
+      const prevTarget = renderer.getRenderTarget(), prevAutoClear = renderer.autoClear;
+      const prevScissor = renderer.getScissorTest(), prevTone = renderer.toneMapping;
+      renderer.autoClear = false; renderer.setScissorTest(false); renderer.toneMapping = THREE.NoToneMapping;
+      matA.uniforms.tSrc.value = srcTex;
+      renderer.setRenderTarget(rtA); renderer.render(sceneA, cam);
+      renderer.setRenderTarget(rtB); renderer.render(sceneB, cam);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.readPixels(0, 0, SIZE_B, SIZE_B, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      renderer.toneMapping = prevTone; renderer.setScissorTest(prevScissor);
+      renderer.autoClear = prevAutoClear; renderer.setRenderTarget(prevTarget);
+    }
+
+    return {
+      // call once per frame with the HDR frame texture and the scene's BASE exposure
+      sample(renderer, srcTex, dt, baseExp = 1) {
+        if (!ADAPT || !renderer || !srcTex) return curMult;
+        if (!init(renderer)) return 1.0;
+        const gl = renderer.getContext();
+        const stepDt = Math.min(Math.max(dt || 0.016, 0.001), 0.25);
+        try {
+          poll(gl);
+          sinceRead += stepDt;
+          if (!sync && sinceRead >= READ_INTERVAL) { sinceRead = 0; launch(renderer, gl, srcTex); }
+        } catch {
+          if (sync) { try { gl.deleteSync(sync); } catch {} sync = null; }
+        }
+        const effLum = Math.max(avgLum * Math.max(baseExp, 0.2), 1e-4);
+        targetMult = Math.max(MIN_MULT, Math.min(MAX_MULT, Math.pow(KEY / effLum, COMP)));
+        const tau = targetMult > curMult ? TAU_DARK : TAU_BRIGHT;
+        curMult += (targetMult - curMult) * (1 - Math.exp(-stepDt / tau));
+        return curMult;
+      },
+      apply(baseExp = 1) { return ADAPT ? baseExp * curMult : baseExp; },
+      reset(mult = 1) { curMult = targetMult = Math.max(MIN_MULT, Math.min(MAX_MULT, mult)); },
+      get mult() { return ADAPT ? curMult : 1.0; },
+      get avgLum() { return avgLum; },
+    };
   })();
 
   // ---------- Building parts ----------
@@ -4912,7 +5063,9 @@ void main() {
       R.add(clearer);
     }
 
-    // Dragon circling the distant peaks (lives in groundWorld)
+    // Dragon (12-07, Steven: "make the dragon circle around the dome, delete the dragon on the
+    // ground"): it now loops round the Sky City dome in the main scene; the peak search stays
+    // only for PEAK_SPOT / the earth shader's peak.
     const dragon = (() => {
       const LK = { x: -19, z: 31 };
       let best = [];
@@ -4926,9 +5079,8 @@ void main() {
       const body = new THREE.MeshLambertMaterial({ color: 0x3a1c17, flatShading: true });
       const wingM = new THREE.MeshLambertMaterial({ color: 0x5c2118, flatShading: true, side: THREE.DoubleSide });
       const eyeM = new THREE.MeshBasicMaterial({ color: 0xffa040, fog: false });
-      for (const [m, k] of [[body, "dragonBody"], [wingM, "dragonWing"], [eyeM, "dragonEye"]]) farLayer(m, k);
       const root = new THREE.Group();
-      const part = (geo, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.frustumCulled = false; o.renderOrder = -8.5; parent.add(o); return o; };
+      const part = (geo, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.frustumCulled = false; o.castShadow = true; parent.add(o); return o; };
       part(new THREE.SphereGeometry(1, 7, 5), body, root).scale.set(2.1, 1.8, 6.5);
       const neck = new THREE.Group(); neck.position.set(0, 0.6, 5.5); root.add(neck);
       part(new THREE.CylinderGeometry(0.7, 1.2, 5, 6).rotateX(Math.PI / 2).translate(0, 0, 2.2), body, neck);
@@ -4965,24 +5117,31 @@ void main() {
         bone([0, 0, 0], Wr, outer); bone(Wr, T1, outer); bone(Wr, T2, outer);
         wings.push({ s, inner, outer });
       }
-      root.scale.setScalar(14); root.userData.keep = true; groundDetail.add(root);
-      const RAD = 1000, SPEED = 190;
-      let cur = 0, lapT = 0, head2 = 0, bank = 0;
-      const pos = new THREE.Vector3(A.x + RAD, A.y + 300, A.z), tgt = new THREE.Vector3();
+      root.scale.setScalar(10); root.userData.keep = true; R.add(root);
+      const SPEED = 150;
+      let head2 = 0, bank = 0, ctr = null, RAD = 2000, placed = false;
+      const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
       earthU.uPeakXZ.value.set(A.x, A.z);
       return {
         root, peakA: A,
+        // c = { x, y, z, R } of the city dome (set once the Sky City is built)
+        circle(c) { ctr = c; RAD = c.R + 480; },
         update(t, dt, nightK) {
-          dt = Math.min(dt, 0.1); lapT += dt; if (lapT > 80) { lapT = 0; cur = 1 - cur; }
-          const P2 = peaks[cur], a = Math.atan2(pos.z - P2.z, pos.x - P2.x) + 0.55;
-          tgt.set(P2.x + Math.cos(a) * RAD, P2.y + 420 + Math.sin(t * 0.13) * 80, P2.z + Math.sin(a) * RAD);
+          if (!ctr) { root.visible = false; return; }
+          root.visible = true;
+          dt = Math.min(dt, 0.1);
+          if (!placed) { placed = true; pos.set(ctr.x + RAD, ctr.y + 700, ctr.z); head2 = 0; }
+          const P2 = ctr, a = Math.atan2(pos.z - P2.z, pos.x - P2.x) + 0.35;
+          // weave in and out and swoop up over the crown now and then
+          const r = RAD + Math.sin(t * 0.05) * 260;
+          tgt.set(P2.x + Math.cos(a) * r, P2.y + 650 + Math.sin(t * 0.07) * 350 + Math.max(0, Math.sin(t * 0.031)) * 500, P2.z + Math.sin(a) * r);
           const want = Math.atan2(tgt.x - pos.x, tgt.z - pos.z), dh = Math.atan2(Math.sin(want - head2), Math.cos(want - head2));
           const turn = clamp(dh, -0.45 * dt, 0.45 * dt); head2 += turn;
           bank = lerp(bank, clamp((-turn / Math.max(dt, 1e-3)) * 1.6, -0.7, 0.7), Math.min(1, dt * 2));
           pos.x += Math.sin(head2) * SPEED * dt; pos.z += Math.cos(head2) * SPEED * dt;
           const climb = clamp((tgt.y - pos.y) * 0.3, -40, 40); pos.y += climb * dt;
           root.position.copy(pos); root.rotation.set(-climb / SPEED * 0.6, head2, bank, "YXZ");
-          const farD = Math.hypot(pos.x - P2.x, pos.z - P2.z) > RAD * 1.6;
+          const farD = Math.abs(Math.hypot(pos.x - P2.x, pos.z - P2.z) - RAD) > 600;
           const amp = farD || climb > 15 ? 0.65 : 0.12 + 0.5 * Math.pow(Math.max(0, Math.sin(t * 0.21)), 6), ph = t * 3.4;
           for (const w of wings) { w.inner.rotation.z = w.s * (Math.sin(ph) * amp + 0.08); w.outer.rotation.z = w.s * (Math.sin(ph - 0.9) * amp * 0.8); }
           tail.forEach((seg, i) => { seg.rotation.y = Math.sin(t * 1.3 - i * 0.55) * 0.12 + bank * 0.08; seg.rotation.x = Math.sin(t * 0.9 - i * 0.4) * 0.05; });
@@ -4990,6 +5149,73 @@ void main() {
         },
       };
     })();
+
+    // ---------- Light cloud haze inside the Sky City dome (12-07) ----------
+    // Steven: "a little bit of [Takram] clouds over the city, just some haze and interest".
+    // Takram's layers wrap the whole planet (a layer at 18 km would fill the sky outside the
+    // dome too), so this is a cheap stand-in: ~16 slow, soft, sun-lit puffs drifting between the
+    // tower tops, one instanced draw. ?haze=0 turns it off.
+    let cityHaze = null;
+    const buildCityHaze = (C) => {
+      if (/[?&]haze=0/.test(location.search)) return null;
+      const N = 16, rnd = rng(4242);
+      const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
+      const a = new Float32Array(N * 4);
+      for (let i = 0; i < N; i++) {
+        const r = Math.sqrt(rnd()) * (C.R - 380), th = rnd() * Math.PI * 2;
+        a.set([Math.cos(th) * r, 300 + rnd() * 380, Math.sin(th) * r, 150 + rnd() * 170], i * 4);
+      }
+      geo.setAttribute("aPuff", new THREE.InstancedBufferAttribute(a, 4));
+      geo.instanceCount = N;
+      const U = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) },
+        uSunCol: { value: new THREE.Color(1, 1, 1) }, uSky: { value: new THREE.Color(0.6, 0.7, 0.9) }, uNight: { value: 0 } };
+      const m = new THREE.ShaderMaterial({
+        uniforms: U, transparent: true, depthWrite: false,
+        vertexShader: `
+          attribute vec4 aPuff; uniform float uTime;
+          varying vec2 vUv; varying float vSeed; varying vec3 vW;
+          void main() {
+            vUv = uv; vSeed = aPuff.x * 0.013 + aPuff.z * 0.007;
+            vec3 c = aPuff.xyz + vec3(sin(uTime * 0.011 + vSeed) * 90.0, 0.0, cos(uTime * 0.009 + vSeed) * 90.0);
+            // keep drifting puffs inside the dome
+            float rr = length(c.xz); c.xz *= min(1.0, ${(C.R - 300).toFixed(1)} / max(rr, 1.0));
+            vec4 mv = modelViewMatrix * vec4(c, 1.0);
+            mv.xy += (uv - 0.5) * vec2(aPuff.w * 1.6, aPuff.w * 0.7);
+            vW = (modelMatrix * vec4(c, 1.0)).xyz;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform float uTime, uNight; uniform vec3 uSun, uSunCol, uSky;
+          varying vec2 vUv; varying float vSeed; varying vec3 vW;
+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
+          float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p *= 2.03; a *= 0.5; } return v; }
+          void main() {
+            vec2 q = vUv - 0.5; q.y *= 1.5;
+            float d = length(q) * 2.0;
+            float f = fbm(vUv * 3.2 + vSeed + uTime * 0.004);
+            float dens = smoothstep(1.0, 0.25, d + (f - 0.5) * 0.9);
+            if (dens < 0.01) discard;
+            // lit top, shaded belly; warmer sun side
+            float top = clamp(0.55 + q.y * 1.4 + (f - 0.5) * 0.6, 0.0, 1.0);
+            float day = clamp(uSun.y * 4.0 + 0.2, 0.0, 1.0);
+            vec3 col = mix(mix(uSky, vec3(1.0), 0.45) * 0.9, uSunCol, top * day);
+            col = mix(col, vec3(0.05, 0.06, 0.09), uNight * 0.85);
+            gl_FragColor = vec4(col, dens * dens * mix(0.13, 0.07, uNight));
+            #include <colorspace_fragment>
+          }`,
+      });
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.userData.keep = true;
+      mesh.position.set(C.x, C.y, C.z);
+      R.add(mesh);
+      return {
+        update(t, sd, sunCol, sky, night) {
+          U.uTime.value = t; U.uSun.value.copy(sd); U.uSunCol.value.copy(sunCol); U.uSky.value.copy(sky); U.uNight.value = night;
+        },
+      };
+    };
 
     // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
     // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
@@ -5006,6 +5232,8 @@ void main() {
       }
       C.y = CITY_ALT - ALT_OFF;
       skyCity.root.position.set(C.x, C.y, C.z);
+      dragon.circle(C);
+      cityHaze = buildCityHaze(C);
       // Round 3 glitch fix #1: tuck the 92 m upper exterior hull ring lip below street level
       // (-28 m) so it never sticks up at +21 m as a dark bar slicing across the clouds!
       for (const ch of skyCity.root.children) {
@@ -6856,15 +7084,23 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const N = WX.now;
       let dtod = WX.state.tod - todNow;
       if (dtod > 12) dtod -= 24; if (dtod < -12) dtod += 24;
-      todNow = (todNow + dtod * Math.min(1, dt * 1.2) + 24) % 24;
+      const nextTod = todNow + dtod * Math.min(1, dt * 1.2);
+      if (nextTod >= 24) WX.state.day = (WX.state.day | 0) + 1; else if (nextTod < 0) WX.state.day = (WX.state.day | 0) - 1; // round 23 moon calendar
+      todNow = ((nextTod % 24) + 24) % 24;
       const sd = WX.sunAt(todNow), e = sd.y, L = WX.lookAt(e);
+      // round 23: the real moon (moves with the stars, has phases); moonlight is 0 when it is down = no phantom glints
+      const moon = WX.moonState(todNow, WX.state.day);
+      const moonUp = smooth(moon.dir.y + Math.sqrt(Math.max(alt, 0) * 2 / 6371000), -0.02, 0.04);
+      const moonAltF = smooth(moon.dir.y, 0.0, 0.25);
       const coverHere = N.cover * weatherHere, darkHere = N.dark * weatherHere, rainHere = N.rain * weatherHere;
       look.zen.copy(L.zen); look.hor.copy(L.hor); look.gnd.copy(L.gnd);
       weatherGrey(look.zen, coverHere, darkHere); weatherGrey(look.hor, coverHere, darkHere); weatherGrey(look.gnd, coverHere * 0.5, darkHere * 0.6);
-      const night = smooth(-e, -0.02, 0.22), moonVis = smooth(-e, 0.0, 0.14);
+      const night = smooth(-e, -0.02, 0.22);
+      const moonVis = moonUp * smooth(-e, -0.22, 0.04);
+      const moonLightK = moon.illum * moonAltF * Math.max(0.08, 1 - coverHere * 0.88);
       const S = WX.skyU;
       S.sunDir.value.copy(sd); S.zen.value.copy(look.zen); S.hor.value.copy(look.hor); S.gnd.value.copy(look.gnd); S.sunCol.value.copy(L.sun);
-      S.sunVis.value = smooth(e, -0.04, 0.02); S.moonVis.value = moonVis; S.stars.value = L.stars; S.aurora.value = 0;
+      S.sunVis.value = smooth(e, -0.04, 0.02); S.moonVis.value = moonVis; S.moonIllum.value = moon.illum; S.stars.value = L.stars; S.aurora.value = 0;
       celestialMatrix(todNow, S.celMat.value); // the stars turn with the time of day (round 22)
       rainMem = Math.max(rainMem * Math.exp(-dt / 55), rainHere);
       S.rainbow.value = clamp(rainMem * 1.4, 0, 1) * clamp(1 - rainHere * 1.6, 0, 1) * smooth(e, 0.01, 0.08) * (1 - smooth(coverHere, 0.45, 0.85)) * weatherHere;
@@ -6874,7 +7110,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const takramFade = 1 - smooth(alt, 4800, 7400);
       if (Q.shadow >= 2048) CLOUDS.load();
       CLOUDS.setSun(sd);
-      cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * (1 - N.cover * 0.4)));
+      cloudAmb.copy(look.hor).lerp(look.zen, 0.5).multiplyScalar(0.5 * night).add(cloudMoon.setRGB(0.05, 0.06, 0.09).multiplyScalar(moonVis * moon.illum * moonAltF * (1 - N.cover * 0.4)));
       const cloudCov = 0.26 + 0.46 * N.cover;
       const cloudGain = CLOUDS_GAIN * (1 - N.dark * 0.7);
       CLOUDS.tune(cloudCov, cloudGain, cloudAmb, takramFade);
@@ -6884,6 +7120,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       earthU.uWindOff.value.x += WX.U.windDir.value.x * dt * wSpd;
       earthU.uWindOff.value.y += WX.U.windDir.value.y * dt * wSpd;
       WX.U.night.value = night; WX.U.glow.value = night * (1 - darkHere * 0.3);
+      WX.U.cityHour.value = todNow; // round 23: window lights follow the clock
 
       const hr = todNow, dawn = Math.exp(-(((hr - 6.6) / 1.9) ** 2)), dusk = Math.exp(-(((hr - 20.5) / 2.2) ** 2)) * 0.35;
       mist.u.amount.value = clamp(0.12 + dawn * 0.95 + dusk + night * 0.25 + N.rain * 0.45 + N.cover * 0.2, 0, 1.3) * (1 - smooth(alt, 4000, 10000));
@@ -6901,8 +7138,8 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         sun.color.copy(L.sun).lerp(tmpC.setRGB(1, 0.99, 0.96), hiK * 0.45 * smooth(e, 0.0, 0.15));
         sun.intensity = L.sunI * Math.max(0.04, cut) * smooth(e, -0.035, 0.03) * (1 + hiK * 0.15);
       } else {
-        sun.position.copy(CENTER).addScaledVector(WX.moonDir, 300);
-        sun.color.set(0x9db4ec); sun.intensity = 0.7 * moonVis * Math.max(0.15, 1 - coverHere * 0.85);
+        sun.position.copy(CENTER).addScaledVector(moon.dir, 300);
+        sun.color.set(0xcad8f4); sun.intensity = 0.42 * moonLightK * smooth(-e, 0.035, 0.12);
       }
       shaftU.uL.value.copy(sun.position).sub(CENTER).normalize();
       const beamK = shaftU.uL.value.y > 0.08 ? Math.min(0.03, sun.intensity * (e > -0.035 ? 0.006 : 0.007)) * smooth(shaftU.uL.value.y, 0.08, 0.2) : 0;
@@ -6911,9 +7148,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       shaft.visible = motes.visible = beamK > 0.002 && nearHall;
       hemi.color.copy(L.hemiS); weatherGrey(hemi.color, coverHere * 0.8, darkHere * 0.5);
       hemi.color.lerp(tmpC.setRGB(0.28, 0.42, 0.75), hiK * 0.35 * (1 - night));
+      hemi.color.lerp(tmpC.setRGB(0.68, 0.76, 0.92), night * moonLightK * 0.65);
       hemi.groundColor.copy(L.hemiG).lerp(tmpC.setRGB(0.45, 0.58, 0.78), hiK * 0.55 * (1 - night));
-      hemi.intensity = L.hemiI * (1 - darkHere * 0.12) + darkHere * 0.25;
-      scene.userData.exposure = L.exp * (1 + darkHere * 0.35);
+      hemi.groundColor.lerp(tmpC.setRGB(0.14, 0.17, 0.24), night * moonLightK * 0.5);
+      hemi.intensity = L.hemiI * (1 - darkHere * 0.12) + night * moonLightK * 0.14 + darkHere * 0.25 * (1 - night * 0.85);
+      scene.userData.exposure = L.exp * (1 + darkHere * 0.22 * (1 - night * 0.6));
 
       fogBase.copy(look.hor).lerp(look.zen, 0.25).multiplyScalar(1 - 0.5 * darkHere);
       const fogD = 0.00019 * lerp(1, N.fog, weatherHere) * Math.exp(-alt / 7500);
@@ -6946,6 +7185,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       fire.update(t, lampK, clamp(rainHere, 0, 1));
       dock.update(t, lampK, N.wind);
       dragon.update(t, dt, lampK);
+      cityHaze?.update(t, sd, L.sun, look.hor, lampK);
       islandFx?.update(t);
       lander.pose(t, dt);
       car.update(t, dt, here === R.reg);
@@ -7020,11 +7260,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       for (const m of wetMats) m.roughness = lerp(m.userData.dryRough, 0.18, wet * 0.85);
       M.glass.opacity = 0.16 + night * 0.08;
 
-      const key = `${todNow.toFixed(2)}|${N.cover.toFixed(2)}|${N.dark.toFixed(2)}|${Math.round(alt / 1500)}`;
+      const key = `${todNow.toFixed(2)}|${WX.state.day}|${N.cover.toFixed(2)}|${N.dark.toFixed(2)}|${Math.round(alt / 1500)}`;
       if (key !== envKey && t - envAt > 0.5) {
         envKey = key; envAt = t;
         const rt = pmrem.fromScene(envScene, 0, 0.1, 1000);
-        scene.environment = rt.texture; scene.environmentIntensity = L.env * (1 - darkHere * 0.4);
+        scene.environment = rt.texture; scene.environmentIntensity = (L.env + night * moonLightK * 0.12) * (1 - darkHere * 0.4);
         envRT?.dispose(); envRT = rt;
       }
       sky.position.copy(camera.position).setY(2 * (TER.LAKE + GROUND_Y) - camera.position.y);
@@ -7211,17 +7451,18 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
   sp.position.z = MAIN_DOOR.spillZ - sp.scale.y / 2 + 0.4;
 })(performance.now());
 
-  // ---------- Real night sky (Gemini round 22, 2026-12-07; installed by Claude) ----------
-  // NASA SVS Deep Star Maps 2020 Milky Way map (tex/sky/milkyway_4k.jpg) sampled in the sky shader (31-world.js),
-  // plus ~8,400 real bright stars (Yale BSC, tex/sky/stars.json) as a Points layer on the sky sphere (30-lobby.js).
-  // The sky turns once per game day round the pole P = (0, sin 0.62, cos 0.62), the axis of our sun's path (sunAt).
-  // Credit: Milky Way: NASA/Goddard SVS, Gaia DR2: ESA/Gaia/DPAC; stars: Yale Bright Star Catalogue (tex/CREDITS.txt).
-  // Claude changes: no import/export (src files are concatenated into one module); stars drawn at the far plane
-  // (p.xyww, like the sky dome) so distant buildings hide them.
+  // ---------- Real night sky (Gemini rounds 22-23, 2026-12-07; installed by Claude) ----------
+  // NASA SVS Deep Star Maps 2020 8K Milky Way map (tex/sky/milkyway_8k.jpg, 4K fallback) sampled in the sky shader
+  // (31-world.js), plus 61,816 real stars to mag 8.5 (HYG Database v4.1, tex/sky/stars.json) as a Points layer on the
+  // sky sphere (30-lobby.js). The sky turns once per game day round the pole P = (0, sin 0.62, cos 0.62), the axis of
+  // our sun's path (sunAt). Round 23 adds a real moon (computeMoonState) that moves with the stars and has phases.
+  // Claude changes: no import/export (src files are concatenated into one module); stars drawn at the far plane.
+  const SKY_CREDIT = "Milky Way: NASA/Goddard SVS, Gaia DR2: ESA/Gaia/DPAC; stars: HYG Database (CC BY-SA 4.0)";
   const SKY_DEG2RAD = Math.PI / 180;
   const SKY_TILT = 0.62; // matches sunAt() in 31-world.js
   // Date offset (deg): at 22:00-01:00 game time the Summer Triangle / Cygnus is high and the galactic centre low.
   const SKY_DATE_DEG = 275;
+  const MOON_ADV_DEG = 13.176358; // the moon falls ~13.2 deg/day behind the sun (rises ~50 game-min later each day)
 
   // Rotation matrix celestial J2000 -> world for time of day tod (0..24). Orthogonal, so world -> celestial is
   // its transpose (GLSL: d * celMat). Columns: RA 0, RA 6h, Dec +90.
@@ -7237,22 +7478,44 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     );
   }
 
-  // 1x1 black texture now; the 4K map (mipmaps + anisotropy) when it arrives. Never throws.
-  function loadMilkyWay(onReady, url = "tex/sky/milkyway_4k.jpg") {
+  // The moon on our ecliptic, from the same rotation as the stars. day 2 at dusk = thin waxing crescent (~10% lit).
+  const _moonMat = new THREE.Matrix3();
+  const _sunTmp = new THREE.Vector3();
+  const _moonOut = { dir: new THREE.Vector3(), phase: 0, illum: 0 };
+  function computeMoonState(tod, day = 2, out = _moonOut) {
+    const tDay = (Number.isFinite(day) ? day : 2) + tod / 24;
+    const elongDeg = ((tDay * MOON_ADV_DEG) % 360 + 360) % 360;
+    const sunRa = -SKY_DATE_DEG * SKY_DEG2RAD;
+    const moonRa = sunRa - elongDeg * SKY_DEG2RAD; // lags the sun
+    celestialMatrix(tod, _moonMat);
+    out.dir.set(Math.cos(moonRa), Math.sin(moonRa), 0).applyMatrix3(_moonMat).normalize();
+    const th = ((tod - 6) / 12) * Math.PI;
+    _sunTmp.set(Math.cos(th), Math.sin(th) * Math.cos(SKY_TILT), -Math.sin(th) * Math.sin(SKY_TILT)).normalize();
+    out.phase = elongDeg / 360;
+    out.illum = 0.5 * (1 - out.dir.dot(_sunTmp));
+    return out;
+  }
+
+  // 1x1 black texture now; the 8K map (4K fallback) with mipmaps + anisotropy when it arrives. Never throws.
+  function loadMilkyWay(onReady, url = "tex/sky/milkyway_8k.jpg", fallbackUrl = "tex/sky/milkyway_4k.jpg") {
     const fallback = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     fallback.needsUpdate = true;
+    const loader = new THREE.TextureLoader();
+    const finish = (tex) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 8;
+      tex.colorSpace = THREE.NoColorSpace; // sRGB decoded to linear in the shader
+      tex.needsUpdate = true;
+      if (onReady) onReady(tex);
+    };
     try {
-      new THREE.TextureLoader().load(url, (tex) => {
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.generateMipmaps = true;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.anisotropy = 8;
-        tex.colorSpace = THREE.NoColorSpace; // sRGB decoded to linear in the shader
-        tex.needsUpdate = true;
-        if (onReady) onReady(tex);
-      }, undefined, () => {});
+      loader.load(url, finish, undefined, () => {
+        if (fallbackUrl && fallbackUrl !== url) { try { loader.load(fallbackUrl, finish, undefined, () => {}); } catch { /* silent */ } }
+      });
     } catch { /* silent */ }
     return fallback;
   }
@@ -7280,26 +7543,30 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
 
   const STAR_VERT = `
     uniform mat3 celMat;
-    uniform float stars, moonVis, cover, weatherHere, alt, time, uPointScale;
+    uniform float stars, moonVis, moonIllum, cover, weatherHere, alt, time, uPointScale;
     uniform vec3 moonDir;
     attribute vec3 aColor;
     attribute float aMag;
     attribute float aSeed;
     varying vec3 vColor;
-    varying float vGlow;
+    varying float vGlow, vSpike, vCoreK, vPixSize;
     void main() {
       vec3 wDir = normalize(celMat * position);
       float hLimb = wDir.y + sqrt(max(alt, 0.0) * 2.0 / 6371000.0);
       float skyMask = smoothstep(-0.008, 0.022, hLimb);
-      float space = smoothstep(7000.0, 20000.0, alt);
+      float space = smoothstep(6000.0, 17500.0, alt);
       float clearSky = 1.0 - cover * weatherHere * 0.95;
       float mDot = max(dot(wDir, moonDir), 0.0);
-      float moonDim = (1.0 - moonVis * mix(0.50, 0.22, space)) * (1.0 - moonVis * 0.35 * pow(mDot, 6.0));
-      float hiVis = space * 0.55 * smoothstep(0.16, 0.68, hLimb) * smoothstep(2.8, 0.0, aMag);
+      float moonGlare = moonVis * moonIllum * smoothstep(-0.02, 0.35, moonDir.y);
+      float moonDim = (1.0 - moonGlare * mix(0.75, 0.50, space)) * (1.0 - moonGlare * 0.45 * pow(mDot, 5.0));
+      float hiVis = space * 0.45 * smoothstep(0.18, 0.68, hLimb) * smoothstep(2.2, -0.5, aMag);
       float vis = max(stars * clearSky * moonDim, hiVis);
-      float limFade = smoothstep(mix(5.6, 6.9, space), mix(4.2, 5.4, space), aMag);
+      // limiting magnitude ~6 on the ground, ~8.5 at 18 km, brighter limit under moonlight
+      float limMag = mix(6.1, 8.6, space) - moonGlare * mix(2.0, 1.3, space);
+      float limFade = smoothstep(limMag, limMag - 0.95, aMag);
       if (vis * limFade * skyMask < 0.001) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vColor = vec3(0.0); vGlow = 0.0; return;
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;
+        vColor = vec3(0.0); vGlow = 0.0; vSpike = 0.0; vCoreK = 1.0; vPixSize = 1.0; return;
       }
       float hExt = 1.0 - smoothstep(0.0, 0.15, hLimb);
       vec3 extCol = exp(-hExt * hExt * vec3(1.1, 1.65, 2.55)) * skyMask;
@@ -7310,34 +7577,47 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         float f1 = 4.3 + aSeed * 5.7, f2 = 7.1 + fract(aSeed * 13.37) * 6.3;
         tw = 1.0 + scintAmp * (0.6 * sin(time * f1 + aSeed * 62.8318) + 0.4 * sin(time * f2 + aSeed * 19.7));
       }
-      float bright = pow(10.0, -0.26 * (aMag - 1.5)) * mix(0.75, 1.15, space);
-      float tBright = clamp((4.8 - aMag) / 6.3, 0.0, 1.0);
-      float baseSize = 1.0 + 5.2 * pow(tBright, 2.3);
-      vGlow = smoothstep(2.4, -0.8, aMag);
+      float bright = pow(10.0, -0.30 * (aMag - 1.2)) * mix(0.85, 1.25, space);
+      // faint stars (mag >= 2): crisp single-pixel dots; the brightest dozen: pinpoint core + faint 4-ray spike
+      vGlow = smoothstep(2.0, -0.8, aMag);
+      vSpike = smoothstep(0.55, -1.0, aMag);
+      float baseSize = 1.0 + 1.8 * smoothstep(2.0, 0.4, aMag) + 6.5 * vSpike;
+      float pixSize = aMag >= 2.0 ? max(1.0, floor(uPointScale * 0.85 + 0.25)) : max(1.0, baseSize * uPointScale);
+      vCoreK = pow(max(baseSize / 1.15, 1.0), 2.0);
+      vPixSize = pixSize;
       vColor = aColor * bright * vis * limFade * tw * extCol;
       vec4 p = projectionMatrix * modelViewMatrix * vec4(wDir * 99.0, 1.0);
       gl_Position = p.xyww; // far plane, like the sky dome: anything in front hides the star
-      gl_PointSize = max(1.0, baseSize * uPointScale);
+      gl_PointSize = pixSize;
     }`;
   const STAR_FRAG = `
     varying vec3 vColor;
-    varying float vGlow;
+    varying float vGlow, vSpike, vCoreK, vPixSize;
     void main() {
+      if (vGlow < 0.001) { gl_FragColor = vec4(vColor, 1.0); return; }
       vec2 p = gl_PointCoord - 0.5;
       float r2 = dot(p, p) * 4.0;
       if (r2 > 1.0) discard;
-      float core = exp(-r2 * mix(2.2, 16.0, vGlow));
-      float halo = exp(-r2 * 3.6) * 0.22 * vGlow;
-      float edge = 1.0 - smoothstep(0.68, 1.0, r2);
-      gl_FragColor = vec4(vColor * (core + halo) * edge, 1.0);
+      float core = exp(-r2 * 5.2 * vCoreK);
+      float halo = exp(-r2 * 3.8 * mix(1.0, vCoreK * 0.28, vSpike)) * 0.12 * vGlow;
+      float spike = 0.0;
+      if (vSpike > 0.001) {
+        vec2 ap = abs(p * 2.0);
+        float thin = max(vPixSize * 0.65, 2.2);
+        float sx = exp(-pow(ap.y * thin, 2.0)) * exp(-ap.x * 3.4);
+        float sy = exp(-pow(ap.x * thin, 2.0)) * exp(-ap.y * 3.4);
+        spike = (sx + sy) * 0.14 * vSpike;
+      }
+      float edge = 1.0 - smoothstep(0.72, 1.0, r2);
+      gl_FragColor = vec4(vColor * (core + halo + spike) * edge, 1.0);
     }`;
 
-  // Points layer of real bright stars; add it to the sky sphere so it follows the camera. Shares skyU uniforms.
+  // Points layer of real stars (HYG v4.1); add it to the sky sphere so it follows the camera. Shares skyU uniforms.
   function createStarField(skyU, url = "tex/sky/stars.json") {
     const geo = new THREE.BufferGeometry();
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        celMat: skyU.celMat, stars: skyU.stars, moonVis: skyU.moonVis, moonDir: skyU.moonDir, cover: skyU.cover,
+        celMat: skyU.celMat, stars: skyU.stars, moonVis: skyU.moonVis, moonIllum: skyU.moonIllum || { value: 0.1 }, moonDir: skyU.moonDir, cover: skyU.cover,
         weatherHere: skyU.weatherHere, alt: skyU.alt, time: skyU.time, uPointScale: { value: 1 },
       },
       vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
@@ -9687,6 +9967,7 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       wet: { value: 0 },
       night: { value: 0 },        // 0 day, 1 deep night
       glow: { value: 0 },         // how much the night garden glows
+      cityHour: { value: 12 },    // round 23: clock for the city's window lights (33g)
       you: { value: new THREE.Vector3() },
       skyLight: { value: new THREE.Color(0.5, 0.55, 0.6) },
     };
@@ -9700,14 +9981,16 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
     const state = {
       tod: typeof settings.tod === "number" ? settings.tod : 17.4,
       weather: "clear", // weather effects hidden for now (Steven 12-07); was settings.weather
+      day: 2, // round 23: moon calendar; day 2 = thin waxing crescent at dusk; +1 each time the clock passes midnight
     };
     const now = { ...WEATHERS[state.weather] };
 
+    // Round 23 (Steven: 'night too bright'): night rows darker - exposure 1.55 -> 0.64, hemi fill 0.55 -> 0.08 (moonlight adds back).
     const LOOKS = [
-      { e: -0.45, zen: 0x02040c, hor: 0x081226, gnd: 0x05070c, sun: 0x000000, sunI: 0, hemiS: 0x1d2c5a, hemiG: 0x0b0d14, hemiI: 0.55, exp: 1.55, stars: 1, env: 0.35 },
-      { e: -0.16, zen: 0x07112b, hor: 0x1d2650, gnd: 0x07090f, sun: 0x000000, sunI: 0, hemiS: 0x2c3c70, hemiG: 0x0d0f16, hemiI: 0.6, exp: 1.45, stars: 0.85, env: 0.45 },
-      { e: -0.06, zen: 0x142454, hor: 0x8a5a6a, gnd: 0x0e0d12, sun: 0x000000, sunI: 0, hemiS: 0x4a5490, hemiG: 0x1a1616, hemiI: 0.7, exp: 1.3, stars: 0.35, env: 0.6 },
-      { e: 0.0, zen: 0x23396e, hor: 0xe07a4c, gnd: 0x1c1512, sun: 0xff6a2a, sunI: 0.6, hemiS: 0x6d74a8, hemiG: 0x2a1d16, hemiI: 0.8, exp: 1.15, stars: 0.05, env: 0.75 },
+      { e: -0.45, zen: 0x000104, hor: 0x02050e, gnd: 0x010204, sun: 0x000000, sunI: 0, hemiS: 0x0e1830, hemiG: 0x040508, hemiI: 0.08, exp: 0.64, stars: 1, env: 0.06 },
+      { e: -0.16, zen: 0x020512, hor: 0x080f24, gnd: 0x020306, sun: 0x000000, sunI: 0, hemiS: 0x162244, hemiG: 0x06070c, hemiI: 0.12, exp: 0.72, stars: 0.92, env: 0.12 },
+      { e: -0.06, zen: 0x0c1738, hor: 0x643d4c, gnd: 0x070609, sun: 0x000000, sunI: 0, hemiS: 0x353d6c, hemiG: 0x110e10, hemiI: 0.28, exp: 0.85, stars: 0.45, env: 0.28 },
+      { e: 0.0, zen: 0x1e3263, hor: 0xd46e42, gnd: 0x16100e, sun: 0xff6a2a, sunI: 0.6, hemiS: 0x626a9c, hemiG: 0x221812, hemiI: 0.62, exp: 0.96, stars: 0.06, env: 0.58 },
       { e: 0.07, zen: 0x3a5d96, hor: 0xf3a15c, gnd: 0x2a2018, sun: 0xff9850, sunI: 2.4, hemiS: 0x8ea0c8, hemiG: 0x3a2a1c, hemiI: 0.85, exp: 1.0, stars: 0, env: 0.9 },
       { e: 0.2, zen: 0x4272b4, hor: 0xeccb9c, gnd: 0x3a3226, sun: 0xffcf96, sunI: 3.2, hemiS: 0xa8bedc, hemiG: 0x4a3c2c, hemiI: 0.9, exp: 0.9, stars: 0, env: 1 },
       { e: 0.55, zen: 0x2d66bb, hor: 0xb4cfe9, gnd: 0x4a4a44, sun: 0xfff2df, sunI: 3.6, hemiS: 0xbcd2ef, hemiG: 0x4f4a3e, hemiI: 0.95, exp: 0.82, stars: 0, env: 1 },
@@ -9747,6 +10030,11 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       return sunDir.set(Math.cos(th), Math.sin(th) * Math.cos(tilt), -Math.sin(th) * Math.sin(tilt)).normalize();
     }
     const moonDir = new THREE.Vector3(-0.22, 0.86, 0.46).normalize();
+    // Round 23: the real moon (30a computeMoonState) writes into moonDir in place; other code keeps reading it.
+    const moonOut = { dir: moonDir, phase: 0.1, illum: 0.1 };
+    function moonState(tod = state.tod, day = state.day) { return computeMoonState(tod, day, moonOut); }
+    function setMoonDay(n) { state.day = Math.floor(Number(n) || 0); return moonState(state.tod, state.day); }
+    moonState();
 
     // ---------- The sky ----------
     const NOISE = `
@@ -9792,6 +10080,7 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       celMat: { value: new THREE.Matrix3() },
       mwMap: { value: loadMilkyWay((t) => { skyU.mwMap.value = t; skyU.mwReady.value = 1; }) },
       mwReady: { value: 0 },
+      moonIllum: { value: 0.1 }, // round 23: lit fraction of the moon
     };
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -9810,6 +10099,7 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
         uniform mat3 celMat;
         uniform sampler2D mwMap;
         uniform float mwReady;
+        uniform float moonIllum;
         uniform float sunVis, moonVis, stars, aurora, rainbow, cover, sheet, dark, time, flash, hue, scatter, scatterGain, sRay, sTurb, sPow, alt, weatherHere;
         uniform vec2 cloudOff;
         varying vec3 vDir;
@@ -9941,14 +10231,15 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
             vec2 mwDx = dFdx(mwUv), mwDy = dFdy(mwUv);
             mwDx.x = fract(mwDx.x + 0.5) - 0.5;
             mwDy.x = fract(mwDy.x + 0.5) - 0.5;
-            vec3 mwTex = textureGrad(mwMap, mwUv, mwDx * 1.8, mwDy * 1.8).rgb; // Claude: x1.8 = one mip softer, hides the map's faint-star grain
+            vec3 mwTex = textureGrad(mwMap, mwUv, mwDx, mwDy).rgb; // sharp 8K sampling (bright stars are points)
             vec3 mwLin = pow(max(mwTex, vec3(0.0)), vec3(2.2));
             float mwLum = dot(mwLin, vec3(0.2126, 0.7152, 0.0722));
-            float mwShape = pow(max(mwLum - 0.006, 0.0), 1.3) / max(mwLum, 1e-5); // Claude: higher black point, darker gaps
+            float mwShape = pow(max(mwLum - 0.011, 0.0), 1.3) / max(mwLum, 1e-5); // Claude: black point 0.004 -> 0.011 cuts the map grain
             vec3 mw = mwLin * mwShape;
             float mDot = max(dot(d, moonDir), 0.0);
-            float moonDim = (1.0 - moonVis * mix(0.50, 0.22, space)) * (1.0 - moonVis * 0.35 * pow(mDot, 6.0));
-            col += mw * mix(0.25, 0.62, space) * mwVis * moonDim * extCol; // Claude: was 0.38-1.15, blown out
+            float moonGlare = moonVis * moonIllum * smoothstep(-0.02, 0.35, moonDir.y);
+            float moonDim = (1.0 - moonGlare * mix(0.84, 0.68, space)) * (1.0 - moonGlare * 0.45 * pow(mDot, 5.0));
+            col += mw * mix(0.2, 0.5, space) * mwVis * moonDim * extCol; // Claude: was 0.32-0.85, overwhelmed the sky
           }
           // rare, realistic meteors (about one every 1-3 min, short, thin, white-yellow)
           float metVis = stars * clearSky;
@@ -9974,15 +10265,35 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
               col += vec3(1.0, 0.97, 0.88) * streak * sin(u * 3.14159) * 4.5 * metVis * extCol;
             }
           }
-          if (moonVis > 0.002) {
+          // Round 23: real moon with phases; drawn only when above the horizon (so the env map never bakes a set moon)
+          float moonUpSky = moonVis * skyMask * smoothstep(-0.025, 0.025, moonDir.y + sqrt(max(alt, 0.0) * 2.0 / 6371000.0));
+          if (moonUpSky > 0.002) {
             float mm = dot(d, moonDir);
-            float disk = smoothstep(0.99968, 0.99976, mm);
-            vec3 mp = (d - moonDir * mm) * 380.0;
-            float mare = smoothstep(0.45, 0.7, fbm3(mp * 0.9 + 7.0));
-            vec3 mc = vec3(1.0, 0.97, 0.9) * (1.0 - mare * 0.28) * (0.9 + 0.2 * fbm3(mp * 3.0));
             float thru = 1.0 - smoothstep(0.55, 1.0, coverUp);
-            col = mix(col, mc * 2.2, disk * moonVis * thru);
-            col += vec3(0.55, 0.65, 0.95) * (pow(max(mm, 0.0), 900.0) * 0.35 + pow(max(mm, 0.0), 40.0) * 0.06) * moonVis * (0.4 + 0.6 * thru);
+            if (mm > 0.9994) {
+              vec3 mOff = (d - moonDir * mm) / 0.0238;
+              float r2 = dot(mOff, mOff);
+              float aaR = max(fwidth(r2), 0.02);
+              float disk = 1.0 - smoothstep(1.0 - aaR * 1.5, 1.0 + aaR * 0.5, r2);
+              if (disk > 0.001) {
+                vec3 nMoon = normalize(mOff - moonDir * sqrt(max(0.0, 1.0 - r2)));
+                vec3 mUp = vec3(0.0, 0.581035, 0.813878); // ecliptic pole: maria keep their place on the disc
+                vec3 mRight = cross(mUp, moonDir);
+                vec3 mp = vec3(dot(mOff, mRight) * 9.0, dot(mOff, mUp) * 9.0, 1.7);
+                float mare = smoothstep(0.45, 0.72, fbm3(mp * 0.9 + 7.0));
+                vec3 mc = vec3(1.0, 0.97, 0.91) * (1.0 - mare * 0.32) * (0.9 + 0.2 * fbm3(mp * 3.0));
+                float ndl = dot(nMoon, sunDir);
+                float mLit = smoothstep(-0.03, 0.12, ndl) * (0.68 + 0.32 * max(ndl, 0.0));
+                vec3 earthshine = vec3(0.68, 0.80, 1.0) * 0.015 * (1.0 - 0.55 * moonIllum);
+                vec3 phaseCol = mix(earthshine, vec3(1.0), mLit);
+                float moonGain = mix(1.25, 2.5, pow(moonIllum, 0.7));
+                vec3 moonSurf = mc * phaseCol * moonGain * mix(vec3(1.0), extCol, 0.55);
+                vec3 baseCol = col * (1.0 - stars * 0.94 * thru);
+                col = mix(col, baseCol + moonSurf * thru, disk * moonUpSky);
+              }
+            }
+            float haloK = moonUpSky * (0.03 + 0.97 * moonIllum);
+            col += vec3(0.55, 0.65, 0.95) * (pow(max(mm, 0.0), 900.0) * 0.28 + pow(max(mm, 0.0), 40.0) * 0.05) * haloK * (0.35 + 0.65 * thru);
           }
           if (aurora > 0.002) col += auroraAt(d) * aurora * (1.0 - coverUp * 0.9);
 
@@ -9998,7 +10309,7 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
             vec3 cc = mix(lit, shade, thick * 0.85);
             cc = mix(cc, cc * 0.32 + vec3(0.02, 0.022, 0.03), dark);
             cc += vec3(0.6, 0.66, 0.95) * flash * (0.35 + thick * 0.6);
-            cc += vec3(0.25, 0.3, 0.45) * moonVis * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
+            cc += vec3(0.25, 0.3, 0.45) * moonVis * moonIllum * pow(max(dot(d, moonDir), 0.0), 6.0) * (1.0 - thick) * 0.5;
             float fade = smoothstep(-0.05, 0.16, h) * (1.0 - smoothstep(1800.0, 2500.0, alt));
             col = mix(col, cc, c * fade * sheet);
           }
@@ -10719,7 +11030,7 @@ function makeGeminiLander({ R, me, toast, floor, PAD, night, home = { x: 6, z: -
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName, tick, clock };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, moonState, setMoonDay, lookAt, sway, NOISE, setTime, setWeather, timeName, tick, clock };
   })();
 
   // ---------- The night garden ----------
@@ -16060,7 +16371,7 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
     const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
     const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
     C.D = D; C.P = P;
-    const cityU = { uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
+    const cityU = { uCityHour: WX.U.cityHour, uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
     C.cityU = cityU;
     const DEG = Math.PI / 180;
     const pol = (deg, r) => [Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r];
@@ -17334,6 +17645,7 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
         varying float vBase;
         varying float vFoot;
         uniform float uNight;
+        uniform float uCityHour; // round 23: clock for window lights
         uniform vec3 uTowerEye;
         uniform sampler2D tBrC, tBrN, tPlC, tPlN, tCoC, tCoN;
         float cHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -17470,17 +17782,29 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
             col = mix(col, vec3(0.035, 0.04, 0.045), sp);
             col = mix(col, awC, aw);
             float spDet = mix(step(0.07, fract(along / 1.5)) * step(0.25, cHash(vec3(floor(along / 6.0), vSeed))), 0.69, smoothstep(0.15, 0.75, fwidth(along / 1.5)));
-            cEm += vec3(1.0, 0.8, 0.55) * sp * (0.04 + uNight * 0.12) * (0.55 + 0.45 * step(1.1, gy)) * spDet;
+            float nhSp = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+            float shopOpen = max(mix(1.0, 0.22, smoothstep(22.0, 24.5, nhSp)), smoothstep(29.8, 31.0, nhSp));
+            cEm += vec3(1.0, 0.78, 0.50) * sp * (0.03 + uNight * 0.16 * shopOpen) * (0.55 + 0.45 * step(1.1, gy)) * spDet;
             w = max(w, sp * 0.35);
           }
-          float litP = ((st < 0.5 || st > 3.5) ? 0.16 : 0.24) + 0.32 * uNight;
-          float lit = step(cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1)), litP);
+          // round 23: the city goes to sleep - offices 70% lit at dusk -> 10% by 22:00, homes 60% -> 8% by 02:00,
+          // each window with its own switch-off time; some back on from 05:30. nh = continuous night hour, 00:00 = 24.
+          float nh = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+          bool isOff = (st < 0.5 || st > 3.5);
+          float sleepP = isOff ? mix(0.70, 0.10, smoothstep(19.0, 22.0, nh)) : mix(0.60, 0.08, smoothstep(21.0, 26.0, nh));
+          float wakeP = (isOff ? 0.16 : 0.22) * smoothstep(29.5, 31.2, nh);
+          float wId = cHash(vec3(floor(bay), floor(fl), vSeed.x + vSeed.y * 3.1));
+          float wWake = cHash(vec3(floor(bay), floor(fl), vSeed.y * 5.7 + 1.9));
+          float lit = max(step(wId, sleepP), step(wWake, wakeP));
+          float litP = 1.0 - (1.0 - sleepP) * (1.0 - wakeP);
+          float duskOn = smoothstep(0.05 + wWake * 0.32, 0.20 + wWake * 0.32, uNight);
+          float duskAvg = smoothstep(0.10, 0.48, uNight);
           float wh = cHash(vec3(floor(bay), floor(fl), 4.0));
-          vec3 glow = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.62, 0.3), vec3(1.0, 0.8, 0.52), wh);
-          vec3 glowAvg = (st < 0.5 || st > 3.5) ? mix(vec3(1.0, 0.9, 0.74), vec3(0.78, 0.88, 1.0), 0.2) : vec3(1.0, 0.71, 0.41);
+          vec3 glow = isOff ? mix(vec3(1.0, 0.88, 0.70), vec3(0.78, 0.88, 1.0), step(0.8, cHash(vec3(floor(fl), vSeed)))) : mix(vec3(1.0, 0.58, 0.24), vec3(1.0, 0.78, 0.46), wh);
+          vec3 glowAvg = isOff ? mix(vec3(1.0, 0.88, 0.70), vec3(0.78, 0.88, 1.0), 0.2) : vec3(1.0, 0.68, 0.35);
           float inside = mix(1.0, (0.65 + 0.6 * clamp(wy / max(wH, 0.1), 0.0, 1.0)) * (1.0 - 0.5 * curt), wK);
-          vec3 emNear = glow * win * inside * (1.0 - wFrame) * lit * (0.02 + uNight * (0.16 + 0.14 * wh));
-          vec3 emFar = glowAvg * WA * litP * (0.02 + uNight * 0.23);
+          vec3 emNear = glow * win * inside * (1.0 - wFrame) * lit * (0.015 + uNight * duskOn * (0.24 + 0.20 * wh));
+          vec3 emFar = glowAvg * WA * litP * (0.015 + uNight * duskAvg * 0.34);
           cEm += upper * mix(emNear, emFar, aa);
           cGlass = w * (1.0 - wFrame);
           float plinth = (1.0 - step(-0.3, gy)) * (1.0 - upper);
@@ -17489,7 +17813,7 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
           col *= 0.72 + 0.28 * smoothstep(-2.0, 7.0, gy) * mix(1.0, 0.85, plinth);
           col *= 1.0 + 0.08 * smoothstep(20.0, 120.0, gy);
           float pool = 0.55 + 0.45 * cos(6.2832 * (wp.x / 30.0 + h1));
-          cEm += col * (1.0 - cGlass) * vec3(1.0, 0.78, 0.52) * uNight * 0.9 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
+          cEm += col * (1.0 - cGlass) * vec3(1.0, 0.72, 0.42) * uNight * 0.65 * (1.0 - smoothstep(0.0, 11.0, gy)) * step(-2.0, gy) * pool;
         }
         diffuseColor.rgb = col;`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat cTw = step(3.5, st) * (1.0 - cRoof);\nfloat cSpAA = max(cAA * 0.65, clamp(length(fwidth(vCN)) * 2.0, 0.0, 1.0));\nroughnessFactor = mix(roughnessFactor, mix(mix(0.3, 0.1, cTw), 0.42, cSpAA), cGlass * (1.0 - uNight));")
@@ -17743,8 +18067,9 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
         spireM.onBeforeCompile = (sh, rr) => {
           prev(sh, rr);
           sh.uniforms.uNight = cityU.uNight;
+          sh.uniforms.uCityHour = cityU.uCityHour;
           sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nattribute float aH;\nvarying float vH;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSp = position;\nvH = aH;");
-          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nvarying float vH;\nuniform float uNight;\nfloat spH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSp;\nvarying float vH;\nuniform float uNight;\nuniform float uCityHour;\nfloat spH(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }")
             .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
             {
               float fl = vSp.y / 4.2, ang = atan(vSp.x, vSp.z) / 6.2832 * 18.0;
@@ -17752,11 +18077,16 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
               float win = step(0.22, fract(fl)) * step(fract(fl), 0.82) * step(0.12, fract(ang)) * step(fract(ang), 0.88) * low;
               float k = clamp(fwidth(fl) * 2.0, 0.0, 1.0);
               win = mix(win, 0.5 * low, k);
-              float lit = step(spH(vec3(floor(fl), floor(ang), vH)), 0.45);
+              // round 23: offices empty out through the evening, a few windows back on before dawn
+              float nh = uCityHour < 12.0 ? uCityHour + 24.0 : uCityHour;
+              float spSleep = mix(0.65, 0.09, smoothstep(19.5, 24.0, nh));
+              float spWake = 0.18 * smoothstep(29.5, 31.2, nh);
+              float lit = max(step(spH(vec3(floor(fl), floor(ang), vH)), spSleep), step(spH(vec3(floor(fl), floor(ang), vH + 7.3)), spWake));
+              float litAvg = 1.0 - (1.0 - spSleep) * (1.0 - spWake);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.12, 0.16), win * 0.6);
-              totalEmissiveRadiance += vec3(1.0, 0.86, 0.66) * win * mix(1.0, 0.45, k) * lit * (0.02 + uNight * 0.55);
+              totalEmissiveRadiance += vec3(1.0, 0.82, 0.58) * win * mix(lit, litAvg, k) * (0.015 + uNight * 0.40);
               float edge = 1.0 - smoothstep(0.0, 0.06, abs(fract(atan(vSp.x, vSp.z) / 6.2832 * 6.0 + 0.5) - 0.5));
-              totalEmissiveRadiance += vec3(0.75, 0.85, 1.0) * edge * (0.02 + uNight * 0.5);
+              totalEmissiveRadiance += vec3(0.72, 0.82, 1.0) * edge * (0.015 + uNight * 0.28);
             }`);
         };
         spireM.customProgramCacheKey = () => "citySpire2";
@@ -18211,17 +18541,54 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
       const headG = new THREE.BoxGeometry(0.35, 0.14, 0.6).translate(0, 7.36, 1.15);
       const poleM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.6 }), "cityPole", kU);
       const headM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityLampHead", kU);
+      // round 23: warm light pool on the ground under each lamp (additive decal ~9 m, longer toward the street side),
+      // night only, culled past ~600 m. Sits 0.2 m up so raised pavements don't hide it.
+      const poolG = new THREE.PlaneGeometry(18, 22).rotateX(-Math.PI / 2).translate(0, 0.2, 1.8);
+      const poolM = new THREE.ShaderMaterial({
+        uniforms: { uNight: cityU.uNight },
+        vertexShader: `
+          uniform float uNight;
+          varying vec2 vUv;
+          varying float vFade;
+          void main() {
+            vec3 cPos = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 1.8, 1.0)).xyz;
+            float dist = length(cameraPosition - cPos);
+            if (uNight < 0.005 || dist > 620.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vUv = vec2(0.0); vFade = 0.0; return; }
+            vUv = uv * 2.0 - 1.0;
+            vFade = uNight * (1.0 - smoothstep(460.0, 600.0, dist));
+            gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          varying vec2 vUv;
+          varying float vFade;
+          void main() {
+            vec2 p = vUv; p.y += 0.08;
+            float r2 = dot(p, p);
+            if (r2 >= 1.0) discard;
+            float phys = pow(1.0 + r2 * 2.2, -1.5);
+            float edge = 1.0 - smoothstep(0.45, 1.0, r2);
+            vec3 col = mix(vec3(1.0, 0.76, 0.46), vec3(1.0, 0.58, 0.24), smoothstep(0.0, 0.7, r2));
+            gl_FragColor = vec4(col * phys * edge * edge * vFade * 0.26, 1.0);
+          }`,
+        transparent: true, depthTest: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      });
       const poles = new THREE.InstancedMesh(poleG, poleM, Math.max(1, lamps.length));
       const heads = new THREE.InstancedMesh(headG, headM, Math.max(1, lamps.length));
+      const pools = new THREE.InstancedMesh(poolG, poolM, Math.max(1, lamps.length));
+      pools.frustumCulled = false; pools.renderOrder = 2;
       const m4 = new THREE.Matrix4();
       lamps.forEach(([u, v], k) => {
         const [x, z] = toXZ(u, v);
         m4.makeRotationY(Math.atan2(-x, -z)).setPosition(x, H(u, v), z);
         poles.setMatrixAt(k, m4);
         heads.setMatrixAt(k, m4);
+        pools.setMatrixAt(k, m4);
       });
       add(poles, 0);
       add(heads, 0);
+      add(pools, 0);
+      C.lampPools = pools;
       C.lampM = headM;
       C.lampPts = lamps;
     }

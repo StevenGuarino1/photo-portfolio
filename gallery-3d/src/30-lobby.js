@@ -1518,7 +1518,9 @@ void main() {
       R.add(clearer);
     }
 
-    // Dragon circling the distant peaks (lives in groundWorld)
+    // Dragon (12-07, Steven: "make the dragon circle around the dome, delete the dragon on the
+    // ground"): it now loops round the Sky City dome in the main scene; the peak search stays
+    // only for PEAK_SPOT / the earth shader's peak.
     const dragon = (() => {
       const LK = { x: -19, z: 31 };
       let best = [];
@@ -1532,9 +1534,8 @@ void main() {
       const body = new THREE.MeshLambertMaterial({ color: 0x3a1c17, flatShading: true });
       const wingM = new THREE.MeshLambertMaterial({ color: 0x5c2118, flatShading: true, side: THREE.DoubleSide });
       const eyeM = new THREE.MeshBasicMaterial({ color: 0xffa040, fog: false });
-      for (const [m, k] of [[body, "dragonBody"], [wingM, "dragonWing"], [eyeM, "dragonEye"]]) farLayer(m, k);
       const root = new THREE.Group();
-      const part = (geo, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.frustumCulled = false; o.renderOrder = -8.5; parent.add(o); return o; };
+      const part = (geo, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.frustumCulled = false; o.castShadow = true; parent.add(o); return o; };
       part(new THREE.SphereGeometry(1, 7, 5), body, root).scale.set(2.1, 1.8, 6.5);
       const neck = new THREE.Group(); neck.position.set(0, 0.6, 5.5); root.add(neck);
       part(new THREE.CylinderGeometry(0.7, 1.2, 5, 6).rotateX(Math.PI / 2).translate(0, 0, 2.2), body, neck);
@@ -1571,24 +1572,31 @@ void main() {
         bone([0, 0, 0], Wr, outer); bone(Wr, T1, outer); bone(Wr, T2, outer);
         wings.push({ s, inner, outer });
       }
-      root.scale.setScalar(14); root.userData.keep = true; groundDetail.add(root);
-      const RAD = 1000, SPEED = 190;
-      let cur = 0, lapT = 0, head2 = 0, bank = 0;
-      const pos = new THREE.Vector3(A.x + RAD, A.y + 300, A.z), tgt = new THREE.Vector3();
+      root.scale.setScalar(10); root.userData.keep = true; R.add(root);
+      const SPEED = 150;
+      let head2 = 0, bank = 0, ctr = null, RAD = 2000, placed = false;
+      const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
       earthU.uPeakXZ.value.set(A.x, A.z);
       return {
         root, peakA: A,
+        // c = { x, y, z, R } of the city dome (set once the Sky City is built)
+        circle(c) { ctr = c; RAD = c.R + 480; },
         update(t, dt, nightK) {
-          dt = Math.min(dt, 0.1); lapT += dt; if (lapT > 80) { lapT = 0; cur = 1 - cur; }
-          const P2 = peaks[cur], a = Math.atan2(pos.z - P2.z, pos.x - P2.x) + 0.55;
-          tgt.set(P2.x + Math.cos(a) * RAD, P2.y + 420 + Math.sin(t * 0.13) * 80, P2.z + Math.sin(a) * RAD);
+          if (!ctr) { root.visible = false; return; }
+          root.visible = true;
+          dt = Math.min(dt, 0.1);
+          if (!placed) { placed = true; pos.set(ctr.x + RAD, ctr.y + 700, ctr.z); head2 = 0; }
+          const P2 = ctr, a = Math.atan2(pos.z - P2.z, pos.x - P2.x) + 0.35;
+          // weave in and out and swoop up over the crown now and then
+          const r = RAD + Math.sin(t * 0.05) * 260;
+          tgt.set(P2.x + Math.cos(a) * r, P2.y + 650 + Math.sin(t * 0.07) * 350 + Math.max(0, Math.sin(t * 0.031)) * 500, P2.z + Math.sin(a) * r);
           const want = Math.atan2(tgt.x - pos.x, tgt.z - pos.z), dh = Math.atan2(Math.sin(want - head2), Math.cos(want - head2));
           const turn = clamp(dh, -0.45 * dt, 0.45 * dt); head2 += turn;
           bank = lerp(bank, clamp((-turn / Math.max(dt, 1e-3)) * 1.6, -0.7, 0.7), Math.min(1, dt * 2));
           pos.x += Math.sin(head2) * SPEED * dt; pos.z += Math.cos(head2) * SPEED * dt;
           const climb = clamp((tgt.y - pos.y) * 0.3, -40, 40); pos.y += climb * dt;
           root.position.copy(pos); root.rotation.set(-climb / SPEED * 0.6, head2, bank, "YXZ");
-          const farD = Math.hypot(pos.x - P2.x, pos.z - P2.z) > RAD * 1.6;
+          const farD = Math.abs(Math.hypot(pos.x - P2.x, pos.z - P2.z) - RAD) > 600;
           const amp = farD || climb > 15 ? 0.65 : 0.12 + 0.5 * Math.pow(Math.max(0, Math.sin(t * 0.21)), 6), ph = t * 3.4;
           for (const w of wings) { w.inner.rotation.z = w.s * (Math.sin(ph) * amp + 0.08); w.outer.rotation.z = w.s * (Math.sin(ph - 0.9) * amp * 0.8); }
           tail.forEach((seg, i) => { seg.rotation.y = Math.sin(t * 1.3 - i * 0.55) * 0.12 + bank * 0.08; seg.rotation.x = Math.sin(t * 0.9 - i * 0.4) * 0.05; });
@@ -1596,6 +1604,73 @@ void main() {
         },
       };
     })();
+
+    // ---------- Light cloud haze inside the Sky City dome (12-07) ----------
+    // Steven: "a little bit of [Takram] clouds over the city, just some haze and interest".
+    // Takram's layers wrap the whole planet (a layer at 18 km would fill the sky outside the
+    // dome too), so this is a cheap stand-in: ~16 slow, soft, sun-lit puffs drifting between the
+    // tower tops, one instanced draw. ?haze=0 turns it off.
+    let cityHaze = null;
+    const buildCityHaze = (C) => {
+      if (/[?&]haze=0/.test(location.search)) return null;
+      const N = 16, rnd = rng(4242);
+      const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
+      const a = new Float32Array(N * 4);
+      for (let i = 0; i < N; i++) {
+        const r = Math.sqrt(rnd()) * (C.R - 380), th = rnd() * Math.PI * 2;
+        a.set([Math.cos(th) * r, 300 + rnd() * 380, Math.sin(th) * r, 150 + rnd() * 170], i * 4);
+      }
+      geo.setAttribute("aPuff", new THREE.InstancedBufferAttribute(a, 4));
+      geo.instanceCount = N;
+      const U = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) },
+        uSunCol: { value: new THREE.Color(1, 1, 1) }, uSky: { value: new THREE.Color(0.6, 0.7, 0.9) }, uNight: { value: 0 } };
+      const m = new THREE.ShaderMaterial({
+        uniforms: U, transparent: true, depthWrite: false,
+        vertexShader: `
+          attribute vec4 aPuff; uniform float uTime;
+          varying vec2 vUv; varying float vSeed; varying vec3 vW;
+          void main() {
+            vUv = uv; vSeed = aPuff.x * 0.013 + aPuff.z * 0.007;
+            vec3 c = aPuff.xyz + vec3(sin(uTime * 0.011 + vSeed) * 90.0, 0.0, cos(uTime * 0.009 + vSeed) * 90.0);
+            // keep drifting puffs inside the dome
+            float rr = length(c.xz); c.xz *= min(1.0, ${(C.R - 300).toFixed(1)} / max(rr, 1.0));
+            vec4 mv = modelViewMatrix * vec4(c, 1.0);
+            mv.xy += (uv - 0.5) * vec2(aPuff.w * 1.6, aPuff.w * 0.7);
+            vW = (modelMatrix * vec4(c, 1.0)).xyz;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: `
+          uniform float uTime, uNight; uniform vec3 uSun, uSunCol, uSky;
+          varying vec2 vUv; varying float vSeed; varying vec3 vW;
+          float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.0), f.x), f.y); }
+          float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * n2(p); p *= 2.03; a *= 0.5; } return v; }
+          void main() {
+            vec2 q = vUv - 0.5; q.y *= 1.5;
+            float d = length(q) * 2.0;
+            float f = fbm(vUv * 3.2 + vSeed + uTime * 0.004);
+            float dens = smoothstep(1.0, 0.25, d + (f - 0.5) * 0.9);
+            if (dens < 0.01) discard;
+            // lit top, shaded belly; warmer sun side
+            float top = clamp(0.55 + q.y * 1.4 + (f - 0.5) * 0.6, 0.0, 1.0);
+            float day = clamp(uSun.y * 4.0 + 0.2, 0.0, 1.0);
+            vec3 col = mix(mix(uSky, vec3(1.0), 0.45) * 0.9, uSunCol, top * day);
+            col = mix(col, vec3(0.05, 0.06, 0.09), uNight * 0.85);
+            gl_FragColor = vec4(col, dens * dens * mix(0.13, 0.07, uNight));
+            #include <colorspace_fragment>
+          }`,
+      });
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.userData.keep = true;
+      mesh.position.set(C.x, C.y, C.z);
+      R.add(mesh);
+      return {
+        update(t, sd, sunCol, sky, night) {
+          U.uTime.value = t; U.uSun.value.copy(sd); U.uSunCol.value.copy(sunCol); U.uSky.value.copy(sky); U.uNight.value = night;
+        },
+      };
+    };
 
     // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
     // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
@@ -1612,6 +1687,8 @@ void main() {
       }
       C.y = CITY_ALT - ALT_OFF;
       skyCity.root.position.set(C.x, C.y, C.z);
+      dragon.circle(C);
+      cityHaze = buildCityHaze(C);
       // Round 3 glitch fix #1: tuck the 92 m upper exterior hull ring lip below street level
       // (-28 m) so it never sticks up at +21 m as a dark bar slicing across the clouds!
       for (const ch of skyCity.root.children) {
@@ -3563,6 +3640,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       fire.update(t, lampK, clamp(rainHere, 0, 1));
       dock.update(t, lampK, N.wind);
       dragon.update(t, dt, lampK);
+      cityHaze?.update(t, sd, L.sun, look.hor, lampK);
       islandFx?.update(t);
       lander.pose(t, dt);
       car.update(t, dt, here === R.reg);

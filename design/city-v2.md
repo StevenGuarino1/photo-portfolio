@@ -24,15 +24,15 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
 - Forest valleys.
 - Sightlines: from anywhere you should see something cool in the distance.
 
-## Scale - OPEN (first decision)
-- Today: radius 1,500 m (3 km across, ~7 km2), 7,234 buildings, dome at 18 km altitude.
-- Steven wants 2-3x, open to 5-6x.
-- Claude's pick: radius x2.5 (7.5 km across, ~6x the area), 30-40% forest valleys / lake / parks so buildings
-  stay ~25-35k. Taller dome = taller towers. Haze softens the far wall.
-- Needs the freeze fix + far-distance LOD first.
+## Scale - DECIDED 2026-12-07: radius x2.5
+- Was: radius 1,500 m (3 km across, ~7 km2), 7,234 buildings, dome at 18 km altitude.
+- Now: radius 3,750 m (7.5 km across, ~44 km2, ~6x the area).
+- 30-40% of it forest valleys / lake / parks, so buildings stay ~25-35k (roomy, not crammed).
+- Dome taller in proportion = room for much taller core towers. Haze softens the far wall.
+- Must come first: freeze fix + far-distance LOD (cheap stand-ins for far buildings). Scale-up waits on both.
 
 ## Still to talk
-1. Scale (above).
+1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.
 3. District list (what replaces the filler).
 4. Greenery / forest that reads from far.

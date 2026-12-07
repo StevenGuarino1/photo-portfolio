@@ -122,6 +122,26 @@ research/university campus, light industry by the rim with freight lifts.
   (fits a round city), elevated through the farm fields, underground in the core; quiet trams on the top
   instead of buses; separate automated freight tunnels; big lifts between levels at stations.
 
+## Future-tech pass (2026-12-07)
+- RULE (Steven): every system asks 'it's the future, in a dome in the sky, always perfect weather: what would
+  they actually have built?'
+- SURFACE TRANSPORT (Steven's idea, decided): no normal cars. Little battery 4-wheel recumbent pedal carts
+  (velomobiles, e.g. Podbike) with thin bike wheels, pedal or motor, small trailers; small electric shuttles
+  for elderly and kids; cargo versions for goods; a few service/emergency vehicles. Roads become narrow
+  scenic lanes, which frees land for green and helps the 'too dense' problem. Player drives these.
+- RIM (Steven, leaning): packed but well built and cared for, not destitute.
+- Claude's future-tech list per system (proposed):
+  - Food: sunlit glass farm towers + robot-tended fields; underground robot farm halls; protein from air +
+    electricity via microbes (real: Solar Foods 'Solein').
+  - Air: algae tubes on facades (green glow; algae make O2 far faster than trees); forest = buffer + Earth memory.
+  - Water: ~98% recycled (the ISS does this today); cold dome glass condenses humidity at night -> gutters at
+    the rim -> streams down to the lake. Scheduled night mist 'rain' for crops and forest.
+  - Waste: pneumatic tubes suck rubbish to the plant (real: Roosevelt Island, Songdo). No garbage trucks.
+  - Goods: underground freight pods pop up at local lockers; cargo carts do the last stretch.
+  - Power: fusion under the centre + thin solar film on the dome.
+  - Health: many small clinics + one big medical centre; drones carry medicine.
+  - Dome upkeep: robot crawlers on the ribs.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

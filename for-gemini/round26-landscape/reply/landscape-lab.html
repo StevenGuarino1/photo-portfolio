@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sky City v2 — Landscape Lab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #071329; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #e6eef8; }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+    #banner {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(7, 16, 34, 0.72);
+      border: 1px solid rgba(130, 185, 255, 0.28);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      text-align: center;
+      white-space: nowrap;
+    }
+    #banner strong { color: #7cc4ff; font-weight: 600; }
+
+    #hud {
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(7, 15, 30, 0.78);
+      border: 1px solid rgba(130, 185, 255, 0.22);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 11px;
+      line-height: 1.45;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+      min-width: 265px;
+      max-width: 310px;
+    }
+    .hud-row { display: flex; justify-content: space-between; gap: 10px; }
+    .hud-sep { height: 1px; background: rgba(130, 185, 255, 0.16); margin: 5px 0; }
+    .hud-zones { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; margin-top: 3px; }
+    .z-item { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+    .z-lbl { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+    .ok { color: #7ef2a6; }
+    .warn { color: #ffcf70; }
+    .bad { color: #ff7b7b; }
+    .muted { color: #95abc7; }
+
+    #help {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      background: rgba(7, 15, 30, 0.72);
+      border: 1px solid rgba(130, 185, 255, 0.2);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 11px;
+      line-height: 1.48;
+      color: #b8cbe2;
+      pointer-events: none;
+      backdrop-filter: blur(6px);
+    }
+    #help kbd {
+      background: rgba(124, 196, 255, 0.16);
+      border: 1px solid rgba(124, 196, 255, 0.3);
+      border-radius: 3px;
+      padding: 0 4px;
+      color: #eef6ff;
+      font-family: inherit;
+      font-size: 10px;
+    }
+
+    #crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 10px;
+      height: 10px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    #crosshair::before, #crosshair::after {
+      content: "";
+      position: absolute;
+      background: rgba(255, 255, 255, 0.65);
+    }
+    #crosshair::before { left: 4px; top: 0; width: 2px; height: 10px; }
+    #crosshair::after { left: 0; top: 4px; width: 10px; height: 2px; }
+    body.locked #crosshair { opacity: 1; }
+  </style>
+
+  <script src="sky-terrain.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="banner">Click to fly &middot; <strong id="vp-name">Far Rim Panorama</strong></div>
+  <div id="crosshair"></div>
+  <div id="hud">Loading Sky City v2&hellip;</div>
+  <div id="help">
+    <div><kbd>Click</kbd> lock mouse &middot; <kbd>Esc</kbd> unlock</div>
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly &middot; <kbd>Q</kbd>/<kbd>E</kbd> down/up &middot; <kbd>Shift</kbd> fast</div>
+    <div><kbd>1</kbd>&ndash;<kbd>6</kbd> viewpoints &middot; <kbd>Z</kbd> zones: <span id="st-z">OFF</span></div>
+    <div><kbd>B</kbd> buildings: <span id="st-b">ON</span> &middot; <kbd>O</kbd> 1.5km ring: <span id="st-o">ON</span></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+
+    // ---------- Initialize Terrain Data ----------
+    const R = 3750;
+    const terrain = window.SkyTerrain.make({ R, seed: 1 });
+    const tStats = terrain.stats();
+
+    // ---------- Deterministic Fast PRNG for Placement ----------
+    function makeRng(seed) {
+      let s = (seed | 0) ^ 0x9e3779b9;
+      return () => {
+        s = (s + 0x6d2b79f5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // ---------- Zone Colour Palette ----------
+    const ZONE_HEX = {
+      core:   0x3a86ff,
+      city:   0xf4a261,
+      forest: 0x1b7a3d,
+      lake:   0x00b4d8,
+      park:   0x80ed99,
+      flat:   0xe9d86b,
+      well:   0x9b5de5,
+      rim:    0xc8cdd4,
+      outside: 0x222222,
+    };
+    const ZONE_RGB = {};
+    for (const k in ZONE_HEX) {
+      const c = new THREE.Color(ZONE_HEX[k]);
+      ZONE_RGB[k] = [c.r, c.g, c.b];
+    }
+
+    // ---------- Renderer, Scene, Camera ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x6d93ba, 0.000085);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 2, 26000);
+    camera.rotation.order = "YXZ";
+
+    // ---------- Lighting (High Altitude Noon Sun) ----------
+    const sunDir = new THREE.Vector3(0.42, 0.84, 0.34).normalize();
+    const sunLight = new THREE.DirectionalLight(0xfff8eb, 2.35);
+    sunLight.position.copy(sunDir).multiplyScalar(9000);
+    scene.add(sunLight);
+
+    const hemiLight = new THREE.HemisphereLight(0x6ea4e0, 0x3a473a, 0.92);
+    scene.add(hemiLight);
+
+    // ---------- High-Altitude Sky Dome (~18 km darkish blue sky) ----------
+    {
+      const skyGeo = new THREE.SphereGeometry(R * 5.2, 32, 20);
+      const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uSunDir: { value: sunDir },
+        },
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uSunDir;
+          varying vec3 vDir;
+          void main() {
+            float y = clamp(vDir.y, -0.25, 1.0);
+            vec3 zenith  = vec3(0.025, 0.068, 0.175);
+            vec3 midSky  = vec3(0.085, 0.215, 0.430);
+            vec3 horizon = vec3(0.365, 0.545, 0.725);
+            vec3 below   = vec3(0.075, 0.115, 0.185);
+
+            vec3 col;
+            if (y >= 0.0) {
+              float t1 = smoothstep(0.0, 0.28, y);
+              float t2 = smoothstep(0.18, 0.92, y);
+              col = mix(horizon, midSky, t1);
+              col = mix(col, zenith, t2);
+            } else {
+              col = mix(horizon, below, smoothstep(0.0, -0.22, y));
+            }
+            float sd = max(dot(normalize(vDir), uSunDir), 0.0);
+            col += vec3(1.0, 0.94, 0.80) * (pow(sd, 320.0) * 1.4 + pow(sd, 18.0) * 0.16);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      scene.add(new THREE.Mesh(skyGeo, skyMat));
+    }
+
+    // ---------- Natural Terrain Color Helper ----------
+    function naturalColor(u, v, h, z, slopeDeg, out) {
+      // Deterministic micro tint variation
+      const m = Math.sin(u * 0.011 + v * 0.008) * 0.5 + Math.cos(u * 0.005 - v * 0.013) * 0.5;
+      let r = 0.45, g = 0.56, b = 0.34;
+
+      if (z === "lake") {
+        const depth = Math.max(0, terrain.waterLevel - h);
+        const t = Math.min(1, depth / 22);
+        r = 0.64 * (1 - t) + 0.08 * t;
+        g = 0.61 * (1 - t) + 0.23 * t;
+        b = 0.48 * (1 - t) + 0.34 * t;
+      } else if (z === "well") {
+        // Terraced pale limestone & cliff faces darkening into deep abyss
+        const depth = Math.max(0, 65 - h);
+        const abyssFade = Math.min(1, depth / 410);
+        const isCliff = Math.min(1, Math.max(0, (slopeDeg - 26) / 28));
+        // Sunlit cream terrace ledges vs striated warm-grey limestone cliff walls
+        const ledgeR = 0.76, ledgeG = 0.73, ledgeB = 0.67;
+        const cliffR = 0.54, cliffG = 0.50, cliffB = 0.46;
+        const band = 0.94 + 0.06 * Math.sin(h * 0.22);
+        r = (ledgeR * (1 - isCliff) + cliffR * isCliff) * band;
+        g = (ledgeG * (1 - isCliff) + cliffG * isCliff) * band;
+        b = (ledgeB * (1 - isCliff) + cliffB * isCliff) * band;
+        const shade = 1.0 - 0.76 * abyssFade * abyssFade;
+        r *= shade; g *= shade; b *= shade;
+      } else if (z === "core") {
+        r = 0.52 + m * 0.02;
+        g = 0.55 + m * 0.02;
+        b = 0.59 + m * 0.02;
+      } else if (z === "park") {
+        const distC = Math.hypot(u, v);
+        if (distC < terrain.plazaRadius * 0.88) {
+          // Open stone central plaza
+          r = 0.76 + m * 0.02;
+          g = 0.74 + m * 0.02;
+          b = 0.69 + m * 0.02;
+        } else {
+          // Bright emerald park meadow / shoreline grass
+          r = 0.35 + m * 0.03;
+          g = 0.56 + m * 0.04;
+          b = 0.28 + m * 0.02;
+        }
+      } else if (z === "flat") {
+        r = 0.55 + m * 0.03;
+        g = 0.63 + m * 0.03;
+        b = 0.40 + m * 0.02;
+      } else if (z === "forest") {
+        // Dark, lush forest floor that reads clearly from 1-3 km away
+        r = 0.16 + m * 0.025;
+        g = 0.31 + m * 0.035;
+        b = 0.15 + m * 0.02;
+      } else if (z === "rim") {
+        r = 0.67 + m * 0.02;
+        g = 0.66 + m * 0.02;
+        b = 0.63 + m * 0.02;
+      } else {
+        // "city" ridges & upper slopes: sunlit upland grass + pale stone on high crests
+        const altT = Math.min(1, Math.max(0, (h - 70) / 160));
+        r = 0.49 + altT * 0.14 + m * 0.03;
+        g = 0.57 + altT * 0.07 + m * 0.03;
+        b = 0.38 + altT * 0.16 + m * 0.02;
+      }
+
+      // Blend exposed rock on steep slopes outside well & lake
+      if (z !== "well" && z !== "lake" && z !== "core") {
+        const rockT = Math.min(1, Math.max(0, (slopeDeg - 19) / 14));
+        if (rockT > 0) {
+          const rockR = 0.55 + m * 0.03;
+          const rockG = 0.53 + m * 0.03;
+          const rockB = 0.49 + m * 0.03;
+          r = r * (1 - rockT) + rockR * rockT;
+          g = g * (1 - rockT) + rockG * rockT;
+          b = b * (1 - rockT) + rockB * rockT;
+        }
+      }
+
+      out[0] = r; out[1] = g; out[2] = b;
+    }
+
+    // ---------- 1. Main Terrain Disc Mesh (1 draw call) ----------
+    let mainTerrainGeo, wellTerrainGeo;
+    let mainNatAttr, mainZoneAttr, wellNatAttr, wellZoneAttr;
+
+    {
+      const N = 340;
+      const vertsPerRow = N + 1;
+      const totalV = vertsPerRow * vertsPerRow;
+      const pos = new Float32Array(totalV * 3);
+      const natCol = new Float32Array(totalV * 3);
+      const zoneCol = new Float32Array(totalV * 3);
+      const inDisc = new Uint8Array(totalV);
+      const wellM = new Float32Array(totalV);
+
+      const step = (R * 2) / N;
+      const eps = 10;
+      const tmp = [0, 0, 0];
+
+      for (let iz = 0; iz <= N; iz++) {
+        const rawV = -R + iz * step;
+        for (let ix = 0; ix <= N; ix++) {
+          const rawU = -R + ix * step;
+          const idx = iz * vertsPerRow + ix;
+          const rad = Math.hypot(rawU, rawV);
+
+          let u = rawU, v = rawV;
+          if (rad <= R) {
+            inDisc[idx] = 1;
+          } else if (rad < R + step * 1.6) {
+            // Snap outer boundary vertices onto exact circle R for a clean dome seam
+            const k = R / rad;
+            u = rawU * k;
+            v = rawV * k;
+            inDisc[idx] = 2;
+          }
+
+          const wm = terrain.wellMargin(u, v);
+          wellM[idx] = wm;
+          let h = terrain.height(u, v);
+          const z = terrain.zone(u, v);
+
+          const dhdu = (terrain.height(u + eps, v) - terrain.height(u - eps, v)) / (2 * eps);
+          const dhdv = (terrain.height(u, v + eps) - terrain.height(u, v - eps)) / (2 * eps);
+          const slopeDeg = Math.atan(Math.hypot(dhdu, dhdv)) * (180 / Math.PI);
+
+          // Tuck straddling vertices inside the Sky Well cutout beneath the crisp polar well mesh
+          if (wm < 12) h -= 32;
+
+          pos[idx * 3] = u;
+          pos[idx * 3 + 1] = h;
+          pos[idx * 3 + 2] = v;
+
+          naturalColor(u, v, h, z, slopeDeg, tmp);
+          natCol[idx * 3] = tmp[0];
+          natCol[idx * 3 + 1] = tmp[1];
+          natCol[idx * 3 + 2] = tmp[2];
+
+          const zr = ZONE_RGB[z] || ZONE_RGB.city;
+          zoneCol[idx * 3] = zr[0];
+          zoneCol[idx * 3 + 1] = zr[1];
+          zoneCol[idx * 3 + 2] = zr[2];
+        }
+      }
+
+      const indices = [];
+      for (let iz = 0; iz < N; iz++) {
+        for (let ix = 0; ix < N; ix++) {
+          const a = iz * vertsPerRow + ix;
+          const b = a + 1;
+          const c = a + vertsPerRow;
+          const d = c + 1;
+
+          // Triangle 1: a, c, b
+          if (
+            (inDisc[a] === 1 || inDisc[b] === 1 || inDisc[c] === 1) &&
+            inDisc[a] > 0 && inDisc[b] > 0 && inDisc[c] > 0 &&
+            !(wellM[a] < 10 && wellM[b] < 10 && wellM[c] < 10)
+          ) {
+            indices.push(a, c, b);
+          }
+          // Triangle 2: b, c, d
+          if (
+            (inDisc[b] === 1 || inDisc[c] === 1 || inDisc[d] === 1) &&
+            inDisc[b] > 0 && inDisc[c] > 0 && inDisc[d] > 0 &&
+            !(wellM[b] < 10 && wellM[c] < 10 && wellM[d] < 10)
+          ) {
+            indices.push(b, c, d);
+          }
+        }
+      }
+
+      mainTerrainGeo = new THREE.BufferGeometry();
+      mainTerrainGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      mainNatAttr = new THREE.BufferAttribute(natCol, 3);
+      mainZoneAttr = new THREE.BufferAttribute(zoneCol, 3);
+      mainTerrainGeo.setAttribute("color", mainNatAttr);
+      mainTerrainGeo.setIndex(indices);
+      mainTerrainGeo.computeVertexNormals();
+
+      const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      const terrainMesh = new THREE.Mesh(mainTerrainGeo, terrainMat);
+      scene.add(terrainMesh);
+    }
+
+    // ---------- 2. High-Resolution Polar Sky Well Terrace Mesh (1 draw call) ----------
+    // Aligns rings along exact organic wellMargin contours so all 8 cliff terraces are razor-sharp
+    {
+      const ANG = 180;
+      // Custom radial margin samples: apron -> crisp 8 terrace lips & cliffs -> abyss center
+      const margins = [36, 26, 18, 12, 6, 0];
+      const terraceCount = 8;
+      const span = 200;
+      const stepW = span / terraceCount;
+      for (let k = 0; k < terraceCount; k++) {
+        const m0 = -k * stepW;
+        // Dense samples along each cliff drop and terrace ledge
+        margins.push(m0 - stepW * 0.08);
+        margins.push(m0 - stepW * 0.22);
+        margins.push(m0 - stepW * 0.36);
+        margins.push(m0 - stepW * 0.58);
+        margins.push(m0 - stepW * 0.85);
+        margins.push(m0 - stepW * 1.0);
+      }
+      margins.push(-220, -245, -275, -310);
+
+      const RINGS = margins.length;
+      const vCount = RINGS * (ANG + 1) + 1;
+      const pos = new Float32Array(vCount * 3);
+      const natCol = new Float32Array(vCount * 3);
+      const zoneCol = new Float32Array(vCount * 3);
+      const tmp = [0, 0, 0];
+      const wc = terrain.wellCenter;
+
+      for (let ir = 0; ir < RINGS; ir++) {
+        const m = margins[ir];
+        // Smooth skirt tuck on outer apron (m = 18..36) so it joins main disc seamlessly
+        const skirtOff = m > 18 ? -1.4 * ((m - 18) / 18) : m > 12 ? 0.12 : 0;
+        for (let ia = 0; ia <= ANG; ia++) {
+          const a = (ia / ANG) * Math.PI * 2;
+          const rr = Math.max(8, terrain.wellR(a) + m);
+          const u = wc[0] + Math.cos(a) * rr;
+          const v = wc[1] + Math.sin(a) * rr;
+          const h = terrain.height(u, v) + skirtOff;
+          const z = terrain.zone(u, v);
+
+          // Radial slope estimate across terrace walls
+          const eps = 2.0;
+          const u1 = wc[0] + Math.cos(a) * (rr + eps);
+          const v1 = wc[1] + Math.sin(a) * (rr + eps);
+          const u2 = wc[0] + Math.cos(a) * Math.max(1, rr - eps);
+          const v2 = wc[1] + Math.sin(a) * Math.max(1, rr - eps);
+          const grad = Math.abs(terrain.height(u1, v1) - terrain.height(u2, v2)) / (2 * eps);
+          const slopeDeg = Math.atan(grad) * (180 / Math.PI);
+
+          const idx = ir * (ANG + 1) + ia;
+          pos[idx * 3] = u;
+          pos[idx * 3 + 1] = h;
+          pos[idx * 3 + 2] = v;
+
+          naturalColor(u, v, h, z, slopeDeg, tmp);
+          natCol[idx * 3] = tmp[0];
+          natCol[idx * 3 + 1] = tmp[1];
+          natCol[idx * 3 + 2] = tmp[2];
+
+          const zr = ZONE_RGB[z] || ZONE_RGB.well;
+          zoneCol[idx * 3] = zr[0];
+          zoneCol[idx * 3 + 1] = zr[1];
+          zoneCol[idx * 3 + 2] = zr[2];
+        }
+      }
+
+      // Center abyss vertex
+      const centerIdx = RINGS * (ANG + 1);
+      const centerH = terrain.height(wc[0], wc[1]);
+      pos[centerIdx * 3] = wc[0];
+      pos[centerIdx * 3 + 1] = centerH;
+      pos[centerIdx * 3 + 2] = wc[1];
+      natCol[centerIdx * 3] = 0.04;
+      natCol[centerIdx * 3 + 1] = 0.05;
+      natCol[centerIdx * 3 + 2] = 0.07;
+      zoneCol[centerIdx * 3] = ZONE_RGB.well[0];
+      zoneCol[centerIdx * 3 + 1] = ZONE_RGB.well[1];
+      zoneCol[centerIdx * 3 + 2] = ZONE_RGB.well[2];
+
+      const indices = [];
+      for (let ir = 0; ir < RINGS - 1; ir++) {
+        for (let ia = 0; ia < ANG; ia++) {
+          const a = ir * (ANG + 1) + ia;
+          const b = a + 1;
+          const c = a + (ANG + 1);
+          const d = c + 1;
+          indices.push(a, b, c, b, d, c);
+        }
+      }
+      // Cap abyss center
+      const lastRing = (RINGS - 1) * (ANG + 1);
+      for (let ia = 0; ia < ANG; ia++) {
+        indices.push(lastRing + ia, lastRing + ia + 1, centerIdx);
+      }
+
+      wellTerrainGeo = new THREE.BufferGeometry();
+      wellTerrainGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      wellNatAttr = new THREE.BufferAttribute(natCol, 3);
+      wellZoneAttr = new THREE.BufferAttribute(zoneCol, 3);
+      wellTerrainGeo.setAttribute("color", wellNatAttr);
+      wellTerrainGeo.setIndex(indices);
+      wellTerrainGeo.computeVertexNormals();
+
+      const wellMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      scene.add(new THREE.Mesh(wellTerrainGeo, wellMat));
+    }
+
+    // ---------- 3. Clear Emerald Lake Water Surface (1 draw call) ----------
+    {
+      const minU = -400, maxU = 2300;
+      const minV = 1100, maxV = 3300;
+      const nx = 90, nz = 90;
+      const pos = [];
+      const col = [];
+      const idxMap = new Int32Array((nx + 1) * (nz + 1)).fill(-1);
+      const wl = terrain.waterLevel;
+
+      let vCount = 0;
+      for (let iz = 0; iz <= nz; iz++) {
+        const v = minV + (iz / nz) * (maxV - minV);
+        for (let ix = 0; ix <= nx; ix++) {
+          const u = minU + (ix / nx) * (maxU - minU);
+          const gh = terrain.height(u, v);
+          if (gh < wl + 4.5 && terrain.wellMargin(u, v) > 100 && Math.hypot(u, v) < R - 100) {
+            idxMap[iz * (nx + 1) + ix] = vCount++;
+            pos.push(u, wl, v);
+            const depth = Math.max(0, wl - gh);
+            const t = Math.min(1, depth / 18);
+            // Clear turquoise shallows transitioning to deep alpine teal-blue
+            col.push(
+              0.24 * (1 - t) + 0.04 * t,
+              0.68 * (1 - t) + 0.30 * t,
+              0.72 * (1 - t) + 0.52 * t
+            );
+          }
+        }
+      }
+      const indices = [];
+      for (let iz = 0; iz < nz; iz++) {
+        for (let ix = 0; ix < nx; ix++) {
+          const a = idxMap[iz * (nx + 1) + ix];
+          const b = idxMap[iz * (nx + 1) + ix + 1];
+          const c = idxMap[(iz + 1) * (nx + 1) + ix];
+          const d = idxMap[(iz + 1) * (nx + 1) + ix + 1];
+          if (a >= 0 && b >= 0 && c >= 0) indices.push(a, c, b);
+          if (b >= 0 && c >= 0 && d >= 0) indices.push(b, c, d);
+        }
+      }
+
+      const waterGeo = new THREE.BufferGeometry();
+      waterGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      waterGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      waterGeo.setIndex(indices);
+      waterGeo.computeVertexNormals();
+
+      const waterMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.14,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      });
+      scene.add(new THREE.Mesh(waterGeo, waterMat));
+    }
+
+    // ---------- 4. Forest Trees (1 InstancedMesh, GPU distance thinning) ----------
+    {
+      // Stylized 2-tier 5-sided conifer (10 triangles per tree, dark shaded base, bright sunlit crown)
+      function makeTreeGeometry() {
+        const sides = 5;
+        const pos = [];
+        const norm = [];
+        const col = [];
+
+        function addCone(y0, y1, rad, cBot, cTop) {
+          for (let i = 0; i < sides; i++) {
+            const a0 = (i / sides) * Math.PI * 2;
+            const a1 = ((i + 1) / sides) * Math.PI * 2;
+            const x0 = Math.cos(a0) * rad, z0 = Math.sin(a0) * rad;
+            const x1 = Math.cos(a1) * rad, z1 = Math.sin(a1) * rad;
+            const am = (a0 + a1) * 0.5;
+            const nx = Math.cos(am) * 0.88, ny = 0.48, nz = Math.sin(am) * 0.88;
+
+            pos.push(x0, y0, z0, x1, y0, z1, 0, y1, 0);
+            norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+            col.push(cBot, cBot, cBot, cBot, cBot, cBot, cTop, cTop, cTop);
+          }
+        }
+        addCone(0.0, 0.72, 0.52, 0.50, 0.92);
+        addCone(0.42, 1.05, 0.36, 0.68, 1.15);
+
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
+        g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+        return g;
+      }
+
+      const rng = makeRng(101);
+      const step = 18.5;
+      const nHalf = Math.floor(R / step);
+      const R2 = (R - 90) * (R - 90);
+
+      const treeData = [];
+      for (let iz = -nHalf; iz <= nHalf; iz++) {
+        const vz = iz * step;
+        for (let ix = -nHalf; ix <= nHalf; ix++) {
+          const ux = ix * step;
+          if (ux * ux + vz * vz > R2) continue;
+
+          const u = ux + (rng() - 0.5) * step * 0.86;
+          const v = vz + (rng() - 0.5) * step * 0.86;
+          const d = terrain.forestDensity(u, v);
+          if (d <= 0.05 || rng() > d * 1.15) continue;
+
+          const h = terrain.height(u, v);
+          if (h <= terrain.waterLevel + 1.0) continue;
+
+          const scaleH = (13 + rng() * 14) * (0.78 + 0.32 * d);
+          const scaleW = scaleH * (0.62 + rng() * 0.30);
+          treeData.push(u, h - 1.5, v, scaleW, scaleH, rng() * Math.PI * 2, rng());
+        }
+      }
+
+      const count = treeData.length / 7;
+      const treeGeo = makeTreeGeometry();
+      const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+      // GPU-side distance thinning: keep 100% under 2.2 km, thin to 45% beyond 2.2 km while slightly
+      // broadening remaining canopies so distant forests look dense with less overdraw.
+      treeMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+          #include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec3 instPos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+            float camDist = length(cameraPosition - instPos);
+            float hId = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);
+            if (camDist > 2200.0) {
+              float keep = mix(1.0, 0.42, smoothstep(2200.0, 4200.0, camDist));
+              if (hId > keep) {
+                transformed = vec3(0.0);
+              } else {
+                float boost = mix(1.0, 1.32, smoothstep(2200.0, 4200.0, camDist));
+                transformed.xz *= boost;
+                transformed.y *= mix(1.0, 1.12, smoothstep(2200.0, 4200.0, camDist));
+              }
+            }
+          #endif
+          `
+        );
+      };
+
+      const treeMesh = new THREE.InstancedMesh(treeGeo, treeMat, count);
+      const dummy = new THREE.Object3D();
+      const c = new THREE.Color();
+      const palette = [0x265930, 0x2f6838, 0x3a733b, 0x224d2c, 0x457a3f, 0x2a5f3c];
+
+      for (let i = 0; i < count; i++) {
+        const o = i * 7;
+        dummy.position.set(treeData[o], treeData[o + 1], treeData[o + 2]);
+        dummy.rotation.set(0, treeData[o + 5], 0);
+        dummy.scale.set(treeData[o + 3], treeData[o + 4], treeData[o + 3]);
+        dummy.updateMatrix();
+        treeMesh.setMatrixAt(i, dummy.matrix);
+
+        const tint = treeData[o + 6];
+        c.setHex(palette[Math.floor(tint * palette.length) % palette.length]);
+        c.offsetHSL((tint - 0.5) * 0.03, 0, (tint - 0.5) * 0.06);
+        treeMesh.setColorAt(i, c);
+      }
+      treeMesh.instanceMatrix.needsUpdate = true;
+      treeMesh.instanceColor.needsUpdate = true;
+      treeMesh.frustumCulled = false;
+      scene.add(treeMesh);
+    }
+
+    // ---------- 5. Placeholder Buildings (2 InstancedMeshes: City + Core) ----------
+    const buildingsGroup = new THREE.Group();
+    scene.add(buildingsGroup);
+
+    // 5-face box geometry (no bottom face = 10 triangles per box, pivot at base y = 0)
+    function makeBuildingBox() {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      g.translate(0, 0.5, 0);
+      // Drop the bottom face (-Y, indices 18..23 in Three's BoxGeometry)
+      const idx = g.getIndex().array;
+      const kept = [];
+      for (let i = 0; i < idx.length; i += 3) {
+        // Face 3 in BoxGeometry is -Y (vertices 12..15)
+        if (idx[i] >= 12 && idx[i] <= 15) continue;
+        kept.push(idx[i], idx[i + 1], idx[i + 2]);
+      }
+      g.setIndex(kept);
+      return g;
+    }
+    const boxGeo = makeBuildingBox();
+
+    // 5a. City zone placeholder boxes (~25,000-35,000 boxes, 2-8 floors)
+    let cityCount = 0;
+    {
+      const rng = makeRng(202);
+      const step = 20.0;
+      const nHalf = Math.floor(R / step);
+      const R2 = (R - 140) * (R - 140);
+      const MAX_CITY = 33500;
+      const list = [];
+
+      for (let iz = -nHalf; iz <= nHalf; iz++) {
+        const vz = iz * step;
+        for (let ix = -nHalf; ix <= nHalf; ix++) {
+          const ux = ix * step;
+          if (ux * ux + vz * vz > R2) continue;
+
+          const u = ux + (rng() - 0.5) * step * 0.65;
+          const v = vz + (rng() - 0.5) * step * 0.65;
+          if (terrain.zone(u, v) !== "city") continue;
+          if (rng() > 0.89) continue;
+
+          const h = terrain.height(u, v);
+          const floors = 2 + Math.floor(rng() * 7); // 2..8 floors
+          const bh = floors * 3.4 + 6.5; // +6.5 m foundation skirt for sloped ridges
+          const bw = 9.5 + rng() * 11.5;
+          const bd = 9.5 + rng() * 11.5;
+          const rot = Math.atan2(v, u) + (rng() - 0.5) * 0.35;
+          list.push(u, h - 6.5, v, bw, bh, bd, rot, rng());
+          if (list.length / 8 >= MAX_CITY) break;
+        }
+        if (list.length / 8 >= MAX_CITY) break;
+      }
+
+      cityCount = list.length / 8;
+      const cityMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      const cityMesh = new THREE.InstancedMesh(boxGeo, cityMat, cityCount);
+      const dummy = new THREE.Object3D();
+      const c = new THREE.Color();
+      const cityPalette = [0xe4ded2, 0xd8cdb9, 0xedeae2, 0xc8cfd4, 0xd4b69c, 0xddd6c8];
+
+      for (let i = 0; i < cityCount; i++) {
+        const o = i * 8;
+        dummy.position.set(list[o], list[o + 1], list[o + 2]);
+        dummy.rotation.set(0, list[o + 6], 0);
+        dummy.scale.set(list[o + 3], list[o + 4], list[o + 5]);
+        dummy.updateMatrix();
+        cityMesh.setMatrixAt(i, dummy.matrix);
+
+        const t = list[o + 7];
+        c.setHex(cityPalette[Math.floor(t * cityPalette.length) % cityPalette.length]);
+        c.offsetHSL(0, 0, (t - 0.5) * 0.08);
+        cityMesh.setColorAt(i, c);
+      }
+      cityMesh.instanceMatrix.needsUpdate = true;
+      cityMesh.instanceColor.needsUpdate = true;
+      cityMesh.frustumCulled = false;
+      buildingsGroup.add(cityMesh);
+    }
+
+    // 5b. Core blue-glass skyscrapers (150-900 m tall, tallest near the centre, empty central plaza)
+    let coreCount = 0;
+    {
+      // Lightweight procedural curtain-wall window texture for blue glass towers
+      const texCanvas = document.createElement("canvas");
+      texCanvas.width = 64;
+      texCanvas.height = 128;
+      const ctx = texCanvas.getContext("2d");
+      ctx.fillStyle = "#5ba4dc";
+      ctx.fillRect(0, 0, 64, 128);
+      for (let y = 0; y < 128; y += 4) {
+        ctx.fillStyle = y % 16 === 0 ? "rgba(18, 42, 72, 0.55)" : "rgba(210, 238, 255, 0.22)";
+        ctx.fillRect(0, y, 64, 2);
+      }
+      for (let x = 0; x < 64; x += 8) {
+        ctx.fillStyle = "rgba(15, 36, 62, 0.25)";
+        ctx.fillRect(x, 0, 1, 128);
+      }
+      const glassTex = new THREE.CanvasTexture(texCanvas);
+      glassTex.wrapS = THREE.RepeatWrapping;
+      glassTex.wrapT = THREE.RepeatWrapping;
+      glassTex.repeat.set(2, 6);
+
+      const rng = makeRng(303);
+      const step = 80;
+      const nHalf = Math.floor(1700 / step);
+      const list = [];
+
+      for (let iz = -nHalf; iz <= nHalf; iz++) {
+        const vz = iz * step;
+        for (let ix = -nHalf; ix <= nHalf; ix++) {
+          const ux = ix * step;
+          // Leave wide cross-avenues for an airy real-city feel
+          if (Math.abs(ux) < 38 || Math.abs(vz) < 38) continue;
+
+          const u = ux + (rng() - 0.5) * 26;
+          const v = vz + (rng() - 0.5) * 26;
+          const r = Math.hypot(u, v);
+          if (r < terrain.plazaRadius + 30) continue;
+          if (terrain.zone(u, v) !== "core") continue;
+          if (rng() > 0.78) continue;
+
+          const h = terrain.height(u, v);
+          const rn = Math.min(1, Math.max(0, (r - (terrain.plazaRadius + 30)) / 1280));
+          // Tallest supertalls crown the inner core (up to 900 m), stepping down to 150-320 m at edge
+          const peakFactor = Math.pow(1 - rn, 1.45);
+          const spireBoost = rn < 0.35 && rng() > 0.72 ? 120 + rng() * 140 : 0;
+          const bh = Math.min(900, Math.max(150, 150 + peakFactor * 590 + rng() * 150 + spireBoost));
+          const bw = 32 + rng() * 30;
+          const bd = 32 + rng() * 30;
+          const rot = rng() > 0.5 ? 0 : Math.atan2(v, u);
+          list.push(u, h - 6, v, bw, bh, bd, rot, rng());
+        }
+      }
+
+      coreCount = list.length / 8;
+      const coreMat = new THREE.MeshStandardMaterial({
+        map: glassTex,
+        color: 0xffffff,
+        roughness: 0.18,
+        metalness: 0.58,
+      });
+      const coreMesh = new THREE.InstancedMesh(boxGeo, coreMat, coreCount);
+      const dummy = new THREE.Object3D();
+      const c = new THREE.Color();
+      const glassPalette = [0x4c9de0, 0x3b84c7, 0x67b5eb, 0x2d6eaa, 0x7bc6f2, 0x5296cf];
+
+      for (let i = 0; i < coreCount; i++) {
+        const o = i * 8;
+        dummy.position.set(list[o], list[o + 1], list[o + 2]);
+        dummy.rotation.set(0, list[o + 6], 0);
+        dummy.scale.set(list[o + 3], list[o + 4], list[o + 5]);
+        dummy.updateMatrix();
+        coreMesh.setMatrixAt(i, dummy.matrix);
+
+        const t = list[o + 7];
+        c.setHex(glassPalette[Math.floor(t * glassPalette.length) % glassPalette.length]);
+        c.offsetHSL((t - 0.5) * 0.02, 0, (t - 0.5) * 0.1);
+        coreMesh.setColorAt(i, c);
+      }
+      coreMesh.instanceMatrix.needsUpdate = true;
+      coreMesh.instanceColor.needsUpdate = true;
+      coreMesh.frustumCulled = false;
+      buildingsGroup.add(coreMesh);
+    }
+
+    // ---------- 6. Today's City Size Comparison Ring (r = 1,500 m, 1 draw call) ----------
+    let oldRingMesh;
+    {
+      const segs = 256;
+      const ringR = 1500;
+      const halfW = 14;
+      const pos = [];
+      const indices = [];
+
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const u0 = ca * (ringR - halfW), v0 = sa * (ringR - halfW);
+        const u1 = ca * (ringR + halfW), v1 = sa * (ringR + halfW);
+        const y0 = terrain.height(u0, v0) + 5.5;
+        const y1 = terrain.height(u1, v1) + 5.5;
+        pos.push(u0, y0, v0, u1, y1, v1);
+      }
+      for (let i = 0; i < segs; i++) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+
+      const ringGeo = new THREE.BufferGeometry();
+      ringGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      ringGeo.setIndex(indices);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xff2b2b,
+        side: THREE.DoubleSide,
+        fog: false,
+      });
+      oldRingMesh = new THREE.Mesh(ringGeo, ringMat);
+      scene.add(oldRingMesh);
+    }
+
+    // ---------- 7. Glass Hemisphere Dome + Merged Meridian Ribs & Crown Ring (2 draw calls) ----------
+    {
+      const domeGeo = new THREE.SphereGeometry(R, 64, 28, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      const domeMat = new THREE.MeshPhysicalMaterial({
+        color: 0x9cd2ff,
+        transparent: true,
+        opacity: 0.085,
+        roughness: 0.12,
+        metalness: 0.1,
+        side: THREE.BackSide,
+        depthWrite: false,
+      });
+      scene.add(new THREE.Mesh(domeGeo, domeMat));
+
+      // Merge 12 thin meridian ribs + 2 latitude rings + 1 crown ring into ONE BufferGeometry
+      const ribPositions = [];
+      const ribIndices = [];
+      let vOff = 0;
+
+      function addTubeLoop(pts, radius, closed) {
+        const sides = 5;
+        const n = pts.length;
+        for (let i = 0; i < n; i++) {
+          const p = pts[i];
+          const prev = pts[i > 0 ? i - 1 : closed ? n - 1 : 0];
+          const next = pts[i < n - 1 ? i + 1 : closed ? 0 : n - 1];
+          const tang = new THREE.Vector3().subVectors(next, prev).normalize();
+          const up = Math.abs(tang.y) < 0.92 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+          const sideA = new THREE.Vector3().crossVectors(tang, up).normalize();
+          const sideB = new THREE.Vector3().crossVectors(tang, sideA).normalize();
+          for (let s = 0; s < sides; s++) {
+            const ang = (s / sides) * Math.PI * 2;
+            const ca = Math.cos(ang) * radius;
+            const sa = Math.sin(ang) * radius;
+            ribPositions.push(
+              p.x + sideA.x * ca + sideB.x * sa,
+              p.y + sideA.y * ca + sideB.y * sa,
+              p.z + sideA.z * ca + sideB.z * sa
+            );
+          }
+        }
+        const segCount = closed ? n : n - 1;
+        for (let i = 0; i < segCount; i++) {
+          const iNext = (i + 1) % n;
+          for (let s = 0; s < sides; s++) {
+            const sNext = (s + 1) % sides;
+            const a = vOff + i * sides + s;
+            const b = vOff + i * sides + sNext;
+            const c = vOff + iNext * sides + s;
+            const d = vOff + iNext * sides + sNext;
+            ribIndices.push(a, c, b, b, c, d);
+          }
+        }
+        vOff += n * sides;
+      }
+
+      const domeR = R - 8;
+      // 12 meridian arcs from base up to the crown ring (82 deg elevation)
+      const numRibs = 12;
+      for (let m = 0; m < numRibs; m++) {
+        const az = (m / numRibs) * Math.PI * 2;
+        const pts = [];
+        for (let j = 0; j <= 28; j++) {
+          const el = (j / 28) * (Math.PI * 0.455);
+          const ce = Math.cos(el);
+          pts.push(new THREE.Vector3(Math.cos(az) * ce * domeR, Math.sin(el) * domeR, Math.sin(az) * ce * domeR));
+        }
+        addTubeLoop(pts, 11, false);
+      }
+
+      // Crown ring (82 deg) + two subtle mid-dome horizontal rings (28 deg, 56 deg)
+      const rings = [
+        { el: Math.PI * 0.455, rad: 18, segs: 64 },
+        { el: Math.PI * 0.31, rad: 9, segs: 84 },
+        { el: Math.PI * 0.15, rad: 9, segs: 96 },
+      ];
+      for (const rg of rings) {
+        const pts = [];
+        const rr = Math.cos(rg.el) * domeR;
+        const yy = Math.sin(rg.el) * domeR;
+        for (let j = 0; j < rg.segs; j++) {
+          const a = (j / rg.segs) * Math.PI * 2;
+          pts.push(new THREE.Vector3(Math.cos(a) * rr, yy, Math.sin(a) * rr));
+        }
+        addTubeLoop(pts, rg.rad, true);
+      }
+
+      const ribGeo = new THREE.BufferGeometry();
+      ribGeo.setAttribute("position", new THREE.Float32BufferAttribute(ribPositions, 3));
+      ribGeo.setIndex(ribIndices);
+      ribGeo.computeVertexNormals();
+
+      const ribMat = new THREE.MeshBasicMaterial({
+        color: 0xd0e6ff,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      scene.add(new THREE.Mesh(ribGeo, ribMat));
+    }
+
+    // ---------- Fly Camera & Viewpoints ----------
+    const bannerNameEl = document.getElementById("vp-name");
+    const stZ = document.getElementById("st-z");
+    const stB = document.getElementById("st-b");
+    const stO = document.getElementById("st-o");
+    const hudEl = document.getElementById("hud");
+
+    let yaw = 0;
+    let pitch = 0;
+    const keys = Object.create(null);
+    let zoneMode = false;
+
+    function jumpToViewpoint(index) {
+      const vp = terrain.viewpoints[index];
+      if (!vp) return;
+      camera.position.set(vp.pos[0], vp.pos[1], vp.pos[2]);
+      const dx = vp.look[0] - vp.pos[0];
+      const dy = vp.look[1] - vp.pos[1];
+      const dz = vp.look[2] - vp.pos[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      yaw = Math.atan2(-dx / len, -dz / len);
+      pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dy / len)));
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
+      bannerNameEl.textContent = `${index + 1}. ${vp.name}`;
+    }
+
+    // Start on Viewpoint 6 (Far Rim Panorama) for a dramatic establishing shot
+    jumpToViewpoint(5);
+
+    renderer.domElement.addEventListener("click", () => {
+      if (document.pointerLockElement !== renderer.domElement) {
+        renderer.domElement.requestPointerLock();
+      }
+    });
+
+    document.addEventListener("pointerlockchange", () => {
+      const locked = document.pointerLockElement === renderer.domElement;
+      document.body.classList.toggle("locked", locked);
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement !== renderer.domElement) return;
+      const sens = 0.0021;
+      yaw -= e.movementX * sens;
+      pitch = Math.max(-1.52, Math.min(1.52, pitch - e.movementY * sens));
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
+    });
+
+    window.addEventListener("keydown", (e) => {
+      const code = e.code;
+      keys[code] = true;
+
+      if (code >= "Digit1" && code <= "Digit6") {
+        jumpToViewpoint(Number(code.slice(5)) - 1);
+      } else if (code === "KeyZ") {
+        zoneMode = !zoneMode;
+        mainTerrainGeo.setAttribute("color", zoneMode ? mainZoneAttr : mainNatAttr);
+        wellTerrainGeo.setAttribute("color", zoneMode ? wellZoneAttr : wellNatAttr);
+        stZ.textContent = zoneMode ? "ON" : "OFF";
+      } else if (code === "KeyB") {
+        buildingsGroup.visible = !buildingsGroup.visible;
+        stB.textContent = buildingsGroup.visible ? "ON" : "OFF";
+      } else if (code === "KeyO") {
+        oldRingMesh.visible = !oldRingMesh.visible;
+        stO.textContent = oldRingMesh.visible ? "ON" : "OFF";
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.code] = false;
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ---------- Prebuild Static Stats HTML for HUD ----------
+    const zOrder = ["core", "city", "forest", "lake", "park", "flat", "well", "rim"];
+    const zonesHtml = zOrder
+      .map((k) => {
+        const hex = "#" + ZONE_HEX[k].toString(16).padStart(6, "0");
+        return `<div class="z-item"><span class="z-lbl"><span class="sw" style="background:${hex}"></span>${k}</span><span>${tStats.zones[k].toFixed(1)}%</span></div>`;
+      })
+      .join("");
+    const greenCls = tStats.greenPct >= 30 && tStats.greenPct <= 40 ? "ok" : "warn";
+    const slopeCls = tStats.maxSlopeDeg <= 35 ? "ok" : "bad";
+    const flatCls = tStats.flatMaxSlopePct < 2 ? "ok" : "bad";
+    const statsFooterHtml = `
+      <div class="hud-sep"></div>
+      <div class="hud-row"><span class="muted">F+L+P:</span><span class="${greenCls}">${tStats.greenPct.toFixed(1)}%</span><span class="muted">flat:</span><span class="${flatCls}">${tStats.flatMaxSlopePct.toFixed(2)}%</span></div>
+      <div class="hud-row"><span class="muted">max slope:</span><span class="${slopeCls}">${tStats.maxSlopeDeg.toFixed(1)}&deg;</span><span class="muted">h:</span><span>${tStats.minHeight}..${tStats.maxHeight}m</span></div>
+      <div class="hud-zones">${zonesHtml}</div>
+    `;
+
+    // ---------- Performance Tracking (zero per-frame GC) ----------
+    const RING_CAP = 600;
+    const frameTimes = new Float32Array(RING_CAP);
+    const frameStamps = new Float64Array(RING_CAP);
+    let ringHead = 0;
+    let ringLen = 0;
+    let slowFrames = 0;
+    let fpsSmooth = 60;
+    let lastTime = 0;
+    let lastHudUpdate = 0;
+
+    // Reusable vectors for fly controls
+    const vFwd = new THREE.Vector3();
+    const vRight = new THREE.Vector3();
+    const vMove = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+
+      if (lastTime === 0) {
+        lastTime = now;
+        lastHudUpdate = now;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const rawDtMs = now - lastTime;
+      lastTime = now;
+      const dt = Math.min(rawDtMs * 0.001, 0.1);
+
+      if (rawDtMs > 50) slowFrames++;
+      if (rawDtMs > 0.1) {
+        fpsSmooth = fpsSmooth * 0.9 + (1000 / rawDtMs) * 0.1;
+      }
+      frameTimes[ringHead] = rawDtMs;
+      frameStamps[ringHead] = now;
+      ringHead = (ringHead + 1) % RING_CAP;
+      if (ringLen < RING_CAP) ringLen++;
+
+      // Fly movement: normal 95 m/s, Shift 280 m/s (crosses 7.5 km in ~27 s)
+      const speed = keys["ShiftLeft"] || keys["ShiftRight"] ? 280 : 95;
+      vMove.set(0, 0, 0);
+
+      vFwd.set(0, 0, -1).applyEuler(camera.rotation);
+      vRight.set(1, 0, 0).applyEuler(camera.rotation);
+
+      if (keys["KeyW"]) vMove.add(vFwd);
+      if (keys["KeyS"]) vMove.sub(vFwd);
+      if (keys["KeyD"]) vMove.add(vRight);
+      if (keys["KeyA"]) vMove.sub(vRight);
+      if (keys["KeyE"]) vMove.y += 1;
+      if (keys["KeyQ"]) vMove.y -= 1;
+
+      if (vMove.lengthSq() > 0) {
+        vMove.normalize().multiplyScalar(speed * dt);
+        camera.position.add(vMove);
+      }
+
+      renderer.render(scene, camera);
+
+      // Update HUD at ~6 Hz so DOM reflow never causes frame spikes
+      if (now - lastHudUpdate >= 165) {
+        lastHudUpdate = now;
+
+        let worst5s = 0;
+        const cutoff = now - 5000;
+        for (let i = 0; i < ringLen; i++) {
+          if (frameStamps[i] >= cutoff && frameTimes[i] > worst5s) {
+            worst5s = frameTimes[i];
+          }
+        }
+
+        const u = camera.position.x;
+        const v = camera.position.z;
+        const gZone = terrain.zone(u, v);
+        const gH = terrain.height(u, v);
+        const tris = renderer.info.render.triangles;
+        const calls = renderer.info.render.calls;
+
+        const fpsCls = fpsSmooth >= 55 ? "ok" : fpsSmooth >= 35 ? "warn" : "bad";
+        const worstCls = worst5s <= 25 ? "ok" : worst5s <= 50 ? "warn" : "bad";
+        const slowCls = slowFrames === 0 ? "ok" : "warn";
+
+        hudEl.innerHTML = `
+          <div class="hud-row">
+            <span>FPS: <strong class="${fpsCls}">${fpsSmooth.toFixed(0)}</strong></span>
+            <span>5s worst: <strong class="${worstCls}">${worst5s.toFixed(1)}ms</strong></span>
+            <span>&gt;50ms: <strong class="${slowCls}">${slowFrames}</strong></span>
+          </div>
+          <div class="hud-row">
+            <span class="muted">tris:</span><span>${(tris / 1000).toFixed(0)}k</span>
+            <span class="muted">calls:</span><span class="${calls < 40 ? "ok" : "bad"}">${calls}</span>
+            <span class="muted">bldg:</span><span>${((cityCount + coreCount) / 1000).toFixed(1)}k</span>
+          </div>
+          <div class="hud-sep"></div>
+          <div class="hud-row">
+            <span class="muted">zone:</span><strong>${gZone}</strong>
+            <span class="muted">ground:</span><span>${gH.toFixed(1)}m</span>
+            <span class="muted">camY:</span><span>${camera.position.y.toFixed(0)}m</span>
+          </div>
+          ${statsFooterHtml}
+        `;
+      }
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

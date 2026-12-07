@@ -35,6 +35,11 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
 - Round 26 (landscape lab) SENT 2026-12-07: for-gemini/round26-landscape/ (PROMPT.md, excerpt, FULL-PASTE.txt).
   New sky-terrain.js (pure height/zone functions, R = 3,750) + landscape-lab.html (fly cam, keys 1-6 viewpoints,
   Z zones, B placeholder buildings, O old-size ring, perf HUD). Acceptance checks are in the prompt.
+- Round 26 BACK 2026-12-07: playable at localhost:8000/landscape-lab/ (reply in round26-landscape/reply/).
+  Checks: no console errors; green 35% (forest 28, lake 3, park 4); flat 0.22% slope; heights -378..228 m;
+  pure/deterministic; core towers visible from all 6 viewpoints. FAIL: 0.3% of land >35 deg (crease on the
+  western 'Cloudspine' ridge, max 47 deg). Frame-time gate not yet checked in a visible window.
+  Zones: core 16%, city 31%, forest 28%, lake 3%, park 4%, flat 7%, well 1%, rim 9%.
 
 ## Still to talk
 1. ~~Scale~~ (decided).

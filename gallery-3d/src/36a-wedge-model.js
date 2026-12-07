@@ -1,6 +1,6 @@
   // The Wedge model (round 16 + Claude fixes), copied from asset-lab/wedge-lab.html. Edit it THERE first,
   // then re-copy: lines from 'function buildWedge' to its closing brace. buildWedge(variant, opts) -> THREE.Group.
-    function buildWedge(variant = 'A', opts = {}) {
+    function buildWedge(variant = 'B', opts = {}) {
       // --- 1. One shared procedural texture + material set (cached on function) ---
       if (!buildWedge._shared) {
         const mkCanvas = (w, h, draw) => {
@@ -551,12 +551,23 @@
             bumpMap: tileBump,
             bumpScale: 0.020,
             roughness: 0.85,
-            metalness: 0.10
+            metalness: 0.10,
+            vertexColors: true
           }),
           darkMetal: new THREE.MeshStandardMaterial({
             color: 0x353330,
             roughness: 0.54,
             metalness: 0.62
+          }),
+          canopyPale: new THREE.MeshStandardMaterial({
+            color: 0xd8d3c8,
+            roughness: 0.42,
+            metalness: 0.48
+          }),
+          rubberSeal: new THREE.MeshStandardMaterial({
+            color: 0x161616,
+            roughness: 0.92,
+            metalness: 0.04
           }),
           bareMetal: new THREE.MeshStandardMaterial({
             color: 0x918d84,
@@ -762,7 +773,7 @@
           chinDrop: -0.17
         }
       };
-      const V = CANOPY_VARIANTS[variant] || CANOPY_VARIANTS.A;
+      const V = CANOPY_VARIANTS[variant] || CANOPY_VARIANTS.B;
       const engineBellTipZ = BODY.rearZ - 0.66; // -3.14
       const totalLength = V.noseZ - engineBellTipZ;
       const hullWidth = wingSpanMeters;
@@ -1618,38 +1629,48 @@
         const keelFront = [0, -0.13, 2.48];
         const keelMid = [0, -0.12, 1.38];
 
-        // Struts
+        // Sparse, slender curved tubular frame (Variant A style, pale brushed steel)
+        const bCanopyB = [];
+        const addCurvedStrut = (bucket, a, b, bowOut = 0.016, rad = 0.017) => {
+          const va = new THREE.Vector3(...a);
+          const vb = new THREE.Vector3(...b);
+          const mid = va.clone().add(vb).multiplyScalar(0.5);
+          // Bow slightly outward from cockpit center (0, 0.68, 1.45)
+          const out = mid.clone().sub(new THREE.Vector3(0, 0.68, 1.45)).normalize();
+          const ctrl = mid.addScaledVector(out, bowOut);
+          const curve = new THREE.QuadraticBezierCurve3(va, ctrl, vb);
+          const pts = curve.getPoints(3);
+          for (let i = 0; i < pts.length - 1; i++) {
+            addStrut(bucket, [pts[i].x, pts[i].y, pts[i].z], [pts[i + 1].x, pts[i + 1].y, pts[i + 1].z], rad, 8);
+          }
+        };
+
+        // Keep only the primary facet-seam struts (~half of the original mullions)
         const struts = [
-          // Top roof & eyebrow frame
-          [rearTopC, browC], [rearTopL, browL], [rearTopR, browR],
+          // Center spine & keel bow
+          [rearTopC, browC], [browC, noseTopC], [noseTopC, noseBotC], [noseBotC, keelFront], [keelFront, keelMid],
+          // Brow & windscreen base horizontals
           [browL, browC], [browC, browR],
-          // Windscreen mullions (center + A-pillars)
-          [browC, noseTopC], [browL, noseTopL], [browR, noseTopR],
           [noseTopL, noseTopC], [noseTopC, noseTopR],
-          // Side greenhouse frames
-          [rearMidL, midSillL], [rearMidR, midSillR],
-          [midSillL, noseTopL], [midSillR, noseTopR],
-          [browL, midSillL], [browR, midSillR],
-          [rearTopL, rearMidL], [rearTopR, rearMidR],
-          [midSillL, midChinL], [midSillR, midChinR],
-          // Lower nose & chin window frame
-          [noseTopC, noseBotC], [noseTopL, noseBotL], [noseTopR, noseBotR],
-          [noseBotL, noseBotC], [noseBotC, noseBotR],
-          [midChinL, noseBotL], [midChinR, noseBotR],
-          [midChinL, keelMid], [midChinR, keelMid],
-          [noseBotL, keelFront], [noseBotR, keelFront],
-          [keelMid, keelFront], [keelFront, noseBotC],
-          [midSillL, noseBotL], [midSillR, noseBotR]
+          // Main A-pillars
+          [browL, noseTopL], [browR, noseTopR],
+          // Side waist beltlines
+          [rearMidL, midSillL], [midSillL, noseTopL],
+          [rearMidR, midSillR], [midSillR, noseTopR],
+          // Lower chin side rails
+          [midChinL, noseBotL], [midChinR, noseBotR]
         ];
-        for (const [a, b] of struts) addStrut(bDark, a, b, r, 6);
+        for (const [a, b] of struts) addCurvedStrut(bCanopyB, a, b, 0.015, 0.017);
 
-        // Bolted corner gusset plates at main greenhouse junctions
-        for (const pt of [browC, browL, browR, noseTopC, noseTopL, noseTopR]) {
-          bMetal.push(placed(new THREE.BoxGeometry(0.085, 0.085, 0.085), pt));
+        // Small round bolted joint nodes where struts meet
+        const jointNodes = [browC, browL, browR, noseTopC, noseTopL, noseTopR, midSillL, midSillR, noseBotC, noseBotL, noseBotR];
+        for (const pt of jointNodes) {
+          bCanopyB.push(placed(new THREE.SphereGeometry(0.027, 8, 6), pt));
         }
+        bodyGroup.add(mergeBucket(bCanopyB, M.canopyPale));
 
-        // Solid riveted center roof strip (leaving eyebrow skylight glass on both sides!)
-        bHull.push(placed(new THREE.BoxGeometry(0.42, 0.06, 1.24), [0, 1.54, 1.18], [0.03, 0, 0]));
+        // Slim center roof strip (leaving eyebrow skylight glass on both sides)
+        bHull.push(placed(new THREE.BoxGeometry(0.32, 0.045, 1.24), [0, 1.54, 1.18], [0.03, 0, 0]));
 
         // Flat Glass Panes
         // Main windscreens (L & R)
@@ -1773,8 +1794,98 @@
         addTri(bGlass, keelFront, chinFrontR, chinFrontC);
       }
 
-      // --- 9. HINGED RE-ENTRY HEAT-SHIELD SHUTTERS (close over chin windows & lower nose glass!) ---
+      // --- 9. HINGED RE-ENTRY HEAT-SHIELD SHUTTERS (armoured ceramic tile plates, heavy hinges & rams) ---
       const shutterAssemblies = [];
+
+      // Helper: tint tile geometry darker/charred toward leading edge (scorchFrac in 0..1)
+      const tintTileGeo = (geo, scorchFrac) => {
+        const n = geo.attributes.position.count;
+        const cols = new Float32Array(n * 3);
+        const s = Math.max(0, Math.min(1, scorchFrac));
+        const r = 1.0 - s * 0.46;
+        const g = 0.98 - s * 0.50;
+        const b = 0.94 - s * 0.52;
+        for (let i = 0; i < n; i++) {
+          cols[i * 3] = r;
+          cols[i * 3 + 1] = g;
+          cols[i * 3 + 2] = b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        return geo;
+      };
+
+      // Helper: build an armoured shutter plate (rows of ceramic tiles + steel backing + raised rim + rivets)
+      const buildArmouredPlate = (tileBucket, frameBucket, rivetBucket, w, l, pos, rot, cols, rows, scorchAxis = 'z') => {
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(...pos),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot, 'XYZ')),
+          new THREE.Vector3(1, 1, 1)
+        );
+        const addLocal = (bucket, geo, p) => {
+          geo.translate(p[0], p[1], p[2]);
+          geo.applyMatrix4(m);
+          bucket.push(geo);
+        };
+        // Riveted steel backing plate (~2.8 cm)
+        addLocal(frameBucket, new THREE.BoxGeometry(w, 0.028, l), [0, 0.020, 0]);
+        // Raised protective rim around all 4 edges (wraps tiles, ~7.2 cm total thickness)
+        const rimH = 0.072, rimT = 0.026;
+        addLocal(frameBucket, new THREE.BoxGeometry(w + 0.01, rimH, rimT), [0, -0.002, l * 0.5 - rimT * 0.5]);
+        addLocal(frameBucket, new THREE.BoxGeometry(w + 0.01, rimH, rimT), [0, -0.002, -l * 0.5 + rimT * 0.5]);
+        addLocal(frameBucket, new THREE.BoxGeometry(rimT, rimH, l - rimT * 2), [w * 0.5 - rimT * 0.5, -0.002, 0]);
+        addLocal(frameBucket, new THREE.BoxGeometry(rimT, rimH, l - rimT * 2), [-w * 0.5 + rimT * 0.5, -0.002, 0]);
+        // Interior stiffening ribs
+        for (const rz of [-l * 0.28, 0, l * 0.28]) {
+          addLocal(frameBucket, new THREE.BoxGeometry(w - rimT * 2, 0.024, 0.042), [0, 0.036, rz]);
+        }
+        // Corner/edge rivets on backing face
+        for (const sx of [-1, 1]) {
+          for (const sz of [-0.42, 0, 0.42]) {
+            addLocal(rivetBucket, new THREE.CylinderGeometry(0.011, 0.011, 0.016, 6), [sx * (w * 0.44), 0.038, sz * l]);
+          }
+        }
+        // Rows of dark ceramic heat-shield tiles (~4.4 cm thick) with leading-edge scorch gradient
+        const innerW = w - rimT * 2 - 0.008;
+        const innerL = l - rimT * 2 - 0.008;
+        const tw = innerW / cols - 0.009;
+        const tl = innerL / rows - 0.009;
+        for (let ci = 0; ci < cols; ci++) {
+          for (let ri = 0; ri < rows; ri++) {
+            const tx = -innerW * 0.5 + (ci + 0.5) * (innerW / cols);
+            const tz = -innerL * 0.5 + (ri + 0.5) * (innerL / rows);
+            const frac = scorchAxis === 'z' ? (ri + 0.5) / rows : (ci + 0.5) / cols;
+            const jitter = ((ci * 7 + ri * 13) % 5) * 0.04;
+            const tGeo = tintTileGeo(new THREE.BoxGeometry(tw, 0.044, tl), frac * 0.85 + jitter);
+            addLocal(tileBucket, tGeo, [tx, -0.014, tz]);
+          }
+        }
+      };
+
+      // Helper: hydraulic ram that dynamically extends/retracts with a shutter pivot
+      const addShutterRam = (hullAnchor, shutterPivot, localAttach) => {
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.24, 8), M.darkMetal);
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 8), M.patchSteel);
+        cyl.castShadow = true;
+        rod.castShadow = true;
+        bodyGroup.add(cyl, rod);
+        const pA = new THREE.Vector3(...hullAnchor);
+        const pBLocal = new THREE.Vector3(...localAttach);
+        const pB = new THREE.Vector3();
+        const dir = new THREE.Vector3();
+        const up = new THREE.Vector3(0, 1, 0);
+        const quat = new THREE.Quaternion();
+        cyl.onBeforeRender = () => {
+          pB.copy(pBLocal).applyEuler(shutterPivot.rotation).add(shutterPivot.position);
+          dir.subVectors(pB, pA);
+          const dist = Math.max(0.08, dir.length());
+          dir.divideScalar(dist);
+          quat.setFromUnitVectors(up, dir);
+          cyl.position.copy(pA).addScaledVector(dir, 0.12);
+          cyl.quaternion.copy(quat);
+          rod.position.copy(pB).addScaledVector(dir, -0.13);
+          rod.quaternion.copy(quat);
+        };
+      };
 
       // 9a. Left & Right Bi-Fold Hinged Ceramic Chin Shutters
       for (const side of [-1, 1]) {
@@ -1782,69 +1893,156 @@
         outerPivot.position.set(side * 0.89, 0.02, 1.98);
         bodyGroup.add(outerPivot);
 
-        // Visible hinge knuckles along outer side sill
-        for (const hz of [-0.46, 0.0, 0.46]) {
-          bMetal.push(placed(new THREE.CylinderGeometry(0.024, 0.024, 0.12, 8), [side * 0.90, 0.02, 1.98 + hz], [Math.PI * 0.5, 0, 0]));
+        // Two heavy hinge knuckles with visible hinge pins along outer side sill
+        for (const hz of [-0.40, 0.40]) {
+          bDark.push(placed(new THREE.BoxGeometry(0.07, 0.065, 0.13), [side * 0.90, 0.025, 1.98 + hz]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 8), [side * 0.90, 0.02, 1.98 + hz], [Math.PI * 0.5, 0, 0]));
         }
 
-        // Leaf 1 (outer chin panel, spans inward 0.39 m)
-        const l1Tile = [], l1Ribs = [];
-        l1Tile.push(placed(new THREE.BoxGeometry(0.41, 0.036, 1.24), [-side * 0.20, -0.05, 0], [0, 0, side * 0.24]));
-        // Interior metal stiffening ribs visible from Pilot View when closed!
-        for (const rz of [-0.42, 0, 0.42]) {
-          l1Ribs.push(placed(new THREE.BoxGeometry(0.38, 0.026, 0.045), [-side * 0.20, -0.024, rz], [0, 0, side * 0.24]));
-        }
-        outerPivot.add(mergeBucket(l1Tile, M.shutterTile), mergeBucket(l1Ribs, M.darkMetal));
+        // Leaf 1 (outer chin panel, armoured ~7.2 cm thick, overlaps sill & Leaf 2)
+        const l1Tile = [], l1Frame = [], l1Rivets = [];
+        buildArmouredPlate(l1Tile, l1Frame, l1Rivets, 0.45, 1.34, [-side * 0.21, -0.055, 0], [0, 0, side * 0.24], 3, 5, 'z');
+        outerPivot.add(
+          mergeBucket(l1Tile, M.shutterTile, true, true, true),
+          mergeBucket(l1Frame, M.darkMetal),
+          mergeBucket(l1Rivets, M.patchSteel)
+        );
 
-        // Leaf 2 (inner chin panel, hinged to tip of Leaf 1)
+        // Leaf 2 (inner chin panel, hinged to tip of Leaf 1, overlaps at keel with no gap)
         const innerPivot = new THREE.Group();
-        innerPivot.position.set(-side * 0.39, -0.10, 0);
+        innerPivot.position.set(-side * 0.40, -0.10, 0);
         outerPivot.add(innerPivot);
 
-        const l2Tile = [], l2Ribs = [];
-        l2Tile.push(placed(new THREE.BoxGeometry(0.40, 0.034, 1.24), [-side * 0.19, -0.03, 0], [0, 0, side * 0.14]));
-        for (const rz of [-0.42, 0, 0.42]) {
-          l2Ribs.push(placed(new THREE.BoxGeometry(0.36, 0.024, 0.045), [-side * 0.19, -0.006, rz], [0, 0, side * 0.14]));
+        const l2Tile = [], l2Frame = [], l2Rivets = [];
+        buildArmouredPlate(l2Tile, l2Frame, l2Rivets, 0.48, 1.34, [-side * 0.22, -0.032, 0], [0, 0, side * 0.14], 3, 5, 'z');
+        // Two heavy hinge knuckles + pins between Leaf 1 & Leaf 2
+        for (const hz of [-0.40, 0.40]) {
+          l2Frame.push(placed(new THREE.BoxGeometry(0.065, 0.055, 0.11), [0, 0, hz]));
+          l2Rivets.push(placed(new THREE.CylinderGeometry(0.020, 0.020, 0.16, 8), [0, 0, hz], [Math.PI * 0.5, 0, 0]));
         }
-        // Hinge pins between Leaf 1 & Leaf 2
-        for (const hz of [-0.42, 0.42]) {
-          l2Ribs.push(placed(new THREE.CylinderGeometry(0.018, 0.018, 0.10, 6), [0, 0, hz], [Math.PI * 0.5, 0, 0]));
-        }
-        innerPivot.add(mergeBucket(l2Tile, M.shutterTile), mergeBucket(l2Ribs, M.darkMetal));
+        innerPivot.add(
+          mergeBucket(l2Tile, M.shutterTile, true, true, true),
+          mergeBucket(l2Frame, M.darkMetal),
+          mergeBucket(l2Rivets, M.patchSteel)
+        );
+
+        // Small hydraulic ram driving outer chin shutter leaf
+        addShutterRam([side * 0.84, 0.16, 1.98], outerPivot, [-side * 0.24, -0.02, 0]);
 
         shutterAssemblies.push({ type: 'bifold', side, outerPivot, innerPivot });
       }
 
-      // 9b. Forward Lower-Nose Hinged Ceramic Visor Shutter (shields lower nose glass on re-entry!)
+      // 9b. Forward Lower-Nose Hinged Ceramic Visor Shutter (overlaps chin shutters & lower nose glass)
       {
         const visorPivot = new THREE.Group();
         visorPivot.position.set(0, -0.08, 2.66);
         bodyGroup.add(visorPivot);
 
-        // Hinge brackets under forward chin bar
-        for (const hx of [-0.34, 0.34]) {
-          bMetal.push(placed(new THREE.CylinderGeometry(0.022, 0.022, 0.10, 8), [hx, -0.08, 2.66], [0, 0, Math.PI * 0.5]));
+        // Two heavy hinge knuckles + visible pins under forward chin bar
+        for (const hx of [-0.32, 0.32]) {
+          bDark.push(placed(new THREE.BoxGeometry(0.11, 0.065, 0.075), [hx, -0.08, 2.65]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 8), [hx, -0.08, 2.66], [0, 0, Math.PI * 0.5]));
         }
 
-        const vTile = [], vRibs = [];
-        // Three-segment faceted ceramic prow covering lower nose glass
-        vTile.push(placed(new THREE.BoxGeometry(0.76, 0.50, 0.042), [0, 0.25, 0.24], [0.46, 0, 0]));
+        const vTile = [], vFrame = [], vRivets = [];
+        // Center armoured prow plate + angled side cheek plates (rotated so tile face points forward/down)
+        buildArmouredPlate(vTile, vFrame, vRivets, 0.84, 0.56, [0, 0.26, 0.25], [Math.PI * 0.5 + 0.46, 0, 0], 4, 3, 'z');
         for (const side of [-1, 1]) {
-          vTile.push(placed(new THREE.BoxGeometry(0.46, 0.46, 0.040), [side * 0.54, 0.24, 0.09], [0.42, -side * 0.56, -side * 0.18]));
-          vRibs.push(placed(new THREE.BoxGeometry(0.045, 0.46, 0.036), [side * 0.34, 0.24, 0.20], [0.46, 0, 0]));
+          buildArmouredPlate(vTile, vFrame, vRivets, 0.52, 0.52, [side * 0.56, 0.25, 0.10], [Math.PI * 0.5 + 0.42, -side * 0.54, -side * 0.16], 3, 3, 'z');
         }
-        // Center locking latch bar on interior face
-        vRibs.push(placed(new THREE.BoxGeometry(0.72, 0.045, 0.036), [0, 0.26, 0.20], [0.46, 0, 0]));
-        visorPivot.add(mergeBucket(vTile, M.shutterTile), mergeBucket(vRibs, M.darkMetal));
+        visorPivot.add(
+          mergeBucket(vTile, M.shutterTile, true, true, true),
+          mergeBucket(vFrame, M.darkMetal),
+          mergeBucket(vRivets, M.patchSteel)
+        );
+
+        // Center hydraulic ram driving visor shutter
+        addShutterRam([0, 0.08, 2.52], visorPivot, [0, 0.24, 0.16]);
 
         shutterAssemblies.push({ type: 'visor', pivot: visorPivot });
       }
 
-      // --- 10. Exposed Cylindrical Dorsal Fuel Tank strapped behind cabin ---
+      // --- 9c. DORSAL DOCKING PORT (on dorsal spine behind canopy, ahead of twin fuel tanks) ---
+      const dockZ = 0.02;
+      const dockR = 0.475; // ~0.95 m outer diameter
+      const dockBaseY = deckYAt(0, dockZ);
+      const collarH = 0.25;
+      const dockTopY = dockBaseY + collarH;
+      {
+        // Squat cylindrical collar rising ~0.25 m from hull (embedded slightly into curved deck)
+        bHull.push(placed(new THREE.CylinderGeometry(dockR, dockR + 0.04, collarH + 0.08, 24), [0, dockBaseY + collarH * 0.5 - 0.04, dockZ]));
+        // Hazard stripes around collar base (alternating ochre & dark segments)
+        const stripeCount = 16;
+        for (let i = 0; i < stripeCount; i++) {
+          const ang = (i / stripeCount) * Math.PI * 2;
+          const sx = Math.cos(ang) * (dockR + 0.032);
+          const sz = dockZ + Math.sin(ang) * (dockR + 0.032);
+          const bucket = i % 2 === 0 ? bPatchOchre : bDark;
+          bucket.push(placed(new THREE.BoxGeometry(0.14, 0.048, 0.032), [sx, dockBaseY + 0.035, sz], [0, -ang + Math.PI * 0.5, 0]));
+        }
+        // Machined androgynous docking ring on top + flange bolts
+        bMetal.push(placed(new THREE.TorusGeometry(dockR - 0.025, 0.028, 8, 24), [0, dockTopY, dockZ], [Math.PI * 0.5, 0, 0]));
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          bMetal.push(placed(new THREE.CylinderGeometry(0.012, 0.012, 0.022, 6), [Math.cos(ang) * (dockR - 0.02), dockTopY + 0.022, dockZ + Math.sin(ang) * (dockR - 0.02)]));
+        }
+        // Three alignment guide petals (120 deg apart) + latch hooks between them
+        for (let i = 0; i < 3; i++) {
+          const pAng = (i / 3) * Math.PI * 2 + Math.PI / 6;
+          const px = Math.cos(pAng) * (dockR - 0.03);
+          const pz = dockZ + Math.sin(pAng) * (dockR - 0.03);
+          const petal = new THREE.BoxGeometry(0.18, 0.11, 0.024);
+          petal.translate(0, 0.055, 0);
+          petal.rotateX(-0.52);
+          petal.rotateY(-pAng + Math.PI * 0.5);
+          petal.translate(px, dockTopY + 0.01, pz);
+          bMetal.push(petal);
+
+          // Latch hook midway between petals
+          const hAng = pAng + Math.PI / 3;
+          const hx = Math.cos(hAng) * (dockR - 0.035);
+          const hz = dockZ + Math.sin(hAng) * (dockR - 0.035);
+          bDark.push(placed(new THREE.BoxGeometry(0.06, 0.045, 0.055), [hx, dockTopY + 0.022, hz], [0, -hAng, 0]));
+          bMetal.push(placed(new THREE.BoxGeometry(0.024, 0.030, 0.070), [hx, dockTopY + 0.048, hz], [0, -hAng, 0]));
+        }
+        // Rubber-black seal ring
+        const sealMesh = new THREE.Mesh(
+          placed(new THREE.TorusGeometry(0.415, 0.018, 8, 24), [0, dockTopY + 0.014, dockZ], [Math.PI * 0.5, 0, 0]),
+          M.rubberSeal
+        );
+        bodyGroup.add(sealMesh);
+        // Recessed round domed hatch lid (~0.80 m clear hatch) + wheel handle
+        bDark.push(placed(new THREE.CylinderGeometry(0.40, 0.40, 0.04, 24), [0, dockTopY - 0.055, dockZ]));
+        bHull.push(placed(new THREE.SphereGeometry(0.39, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.32), [0, dockTopY - 0.34, dockZ]));
+        bMetal.push(placed(new THREE.TorusGeometry(0.105, 0.014, 8, 16), [0, dockTopY + 0.055, dockZ], [Math.PI * 0.5, 0, 0]));
+        bRed.push(placed(new THREE.CylinderGeometry(0.024, 0.024, 0.045, 8), [0, dockTopY + 0.042, dockZ]));
+        for (let i = 0; i < 3; i++) {
+          const sa = (i / 3) * Math.PI * 2;
+          bMetal.push(placed(new THREE.BoxGeometry(0.016, 0.014, 0.19), [0, dockTopY + 0.055, dockZ], [0, sa, 0]));
+        }
+        // Two red docking lights on port/starboard sides of collar
+        for (const side of [-1, 1]) {
+          bDark.push(placed(new THREE.CylinderGeometry(0.014, 0.018, 0.05, 6), [side * (dockR + 0.04), dockTopY - 0.04, dockZ]));
+          const dLight = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), M.navRed);
+          dLight.position.set(side * (dockR + 0.04), dockTopY - 0.01, dockZ);
+          bodyGroup.add(dLight);
+        }
+        // Docking target (cross-hair plate) beside collar on starboard deck
+        const tgtX = -0.62, tgtZ = dockZ + 0.04, tgtY = deckYAt(tgtX, tgtZ) + 0.025;
+        bMetal.push(placed(new THREE.BoxGeometry(0.18, 0.016, 0.18), [tgtX, tgtY, tgtZ]));
+        bDark.push(placed(new THREE.BoxGeometry(0.14, 0.020, 0.014), [tgtX, tgtY + 0.004, tgtZ]));
+        bDark.push(placed(new THREE.BoxGeometry(0.014, 0.020, 0.14), [tgtX, tgtY + 0.004, tgtZ]));
+      }
+      const dockPort = {
+        position: new THREE.Vector3(0, dockTopY - BODY.groundYLocal, dockZ),
+        normal: new THREE.Vector3(0, 1, 0)
+      };
+
+      // --- 10. Exposed Cylindrical Dorsal Fuel Tank strapped behind cabin (shifted aft for docking port) ---
       // (Claude 12-07, Steven: two smaller tanks side by side instead of one big one)
       const tankR = 0.23;
-      const tankLen = 1.62;
-      const tankZ = -0.96;
+      const tankLen = 1.46;
+      const tankZ = -1.50;
       const tankGap = 0.27;   // each tank's centre offset from the middle
       const tankY = deckYAt(0, tankZ) + tankR * 0.80;
       const tankGeo = new THREE.CylinderGeometry(tankR, tankR, tankLen, 18);
@@ -1883,8 +2081,8 @@
       }
       // braided copper feed lines from each tank into the aft hull
       for (const side of [-1, 1]) {
-        const pZ0 = tankZ - tankLen * 0.5 - 0.10;
-        const pZ1 = BODY.rearZ + 0.20;
+        const pZ0 = tankZ - tankLen * 0.5 - 0.08;
+        const pZ1 = BODY.rearZ + 0.12;
         addStrut(bCopper, [side * tankGap, tankY - 0.03, pZ0], [side * 0.30, tankY - 0.16, pZ1], 0.024, 8);
         addStrut(bCopper, [side * 0.30, tankY - 0.16, pZ1], [side * 0.30, deckYAt(side * 0.30, pZ1) - 0.10, pZ1], 0.024, 8);
       }
@@ -2325,6 +2523,7 @@
         wingSpanMeters,
         wingAreaM2,
         eyePos,
+        dockPort,
         setBoosters(attached) { state.boostersAttached = !!attached; },
         setLegsDown(down) { state.legsDown = !!down; },
         setShutters(open) { state.shuttersOpen = !!open; },

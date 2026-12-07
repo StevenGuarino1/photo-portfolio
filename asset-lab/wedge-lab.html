@@ -1917,46 +1917,52 @@
       }
 
       // --- 10. Exposed Cylindrical Dorsal Fuel Tank strapped behind cabin ---
-      const tankR = 0.34;
-      const tankLen = 1.82;
+      // (Claude 12-07, Steven: two smaller tanks side by side instead of one big one)
+      const tankR = 0.23;
+      const tankLen = 1.62;
       const tankZ = -0.96;
-      const tankY = deckYAt(0, tankZ) + tankR * 0.68;
+      const tankGap = 0.27;   // each tank's centre offset from the middle
+      const tankY = deckYAt(0, tankZ) + tankR * 0.80;
+      const tankGeo = new THREE.CylinderGeometry(tankR, tankR, tankLen, 18);
 
-      const tankMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(tankR, tankR, tankLen, 20),
-        M.fuelTank
-      );
-      tankMesh.rotation.x = Math.PI * 0.5;
-      tankMesh.position.set(0, tankY, tankZ);
-      tankMesh.castShadow = true;
-      tankMesh.receiveShadow = true;
-      bodyGroup.add(tankMesh);
-
-      for (const end of [-1, 1]) {
-        bMetal.push(placed(
-          new THREE.SphereGeometry(tankR * 0.99, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
-          [0, tankY, tankZ + end * (tankLen * 0.5)],
-          [end > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, 0, 0]
-        ));
+      for (const tx of [-tankGap, tankGap]) {
+        const tankMesh = new THREE.Mesh(tankGeo, M.fuelTank);
+        tankMesh.rotation.x = Math.PI * 0.5;
+        tankMesh.position.set(tx, tankY, tankZ);
+        tankMesh.castShadow = true;
+        tankMesh.receiveShadow = true;
+        bodyGroup.add(tankMesh);
+        for (const end of [-1, 1]) {
+          bMetal.push(placed(
+            new THREE.SphereGeometry(tankR * 0.99, 12, 7, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            [tx, tankY, tankZ + end * (tankLen * 0.5)],
+            [end > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, 0, 0]
+          ));
+        }
+        for (const frac of [-0.34, 0.34]) {   // strap bands
+          bDark.push(placed(new THREE.TorusGeometry(tankR + 0.022, 0.022, 8, 18), [tx, tankY, tankZ + frac * tankLen]));
+        }
+        // pressure valve on top of each tank
+        bCopper.push(placed(new THREE.CylinderGeometry(0.035, 0.045, 0.11, 10), [tx, tankY + tankR + 0.04, tankZ + 0.24]));
+        bPatchOchre.push(placed(new THREE.TorusGeometry(0.040, 0.011, 6, 12), [tx, tankY + tankR + 0.10, tankZ + 0.24], [Math.PI * 0.5, 0, 0]));
       }
-      for (const frac of [-0.36, 0, 0.36]) {
+      for (const frac of [-0.34, 0.34]) {
         const sz = tankZ + frac * tankLen;
-        bDark.push(placed(new THREE.TorusGeometry(tankR + 0.026, 0.025, 8, 20), [0, tankY, sz]));
+        // centre saddle between the two tanks + outer cradle blocks and bolts
+        bDark.push(placed(new THREE.BoxGeometry(0.16, 0.20, 0.12), [0, deckYAt(0, sz) + 0.10, sz]));
         for (const side of [-1, 1]) {
-          const ax = side * (tankR + 0.11);
+          const ax = side * (tankGap + tankR + 0.08);
           const ay = deckYAt(ax, sz) + 0.04;
-          bDark.push(placed(new THREE.BoxGeometry(0.14, 0.12, 0.14), [ax, ay, sz], [0, 0, -side * 0.35]));
-          bMetal.push(placed(new THREE.CylinderGeometry(0.020, 0.020, 0.18, 6), [side * (tankR + 0.06), ay + 0.11, sz], [0, 0, side * 0.28]));
+          bDark.push(placed(new THREE.BoxGeometry(0.12, 0.11, 0.12), [ax, ay, sz], [0, 0, -side * 0.35]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 6), [side * (tankGap + tankR + 0.04), ay + 0.10, sz], [0, 0, side * 0.28]));
         }
       }
-      // Pressure valve & braided copper feed lines into aft hull
-      bCopper.push(placed(new THREE.CylinderGeometry(0.045, 0.058, 0.14, 10), [0.06, tankY + tankR + 0.05, tankZ + 0.24]));
-      bPatchOchre.push(placed(new THREE.TorusGeometry(0.050, 0.013, 6, 12), [0.06, tankY + tankR + 0.12, tankZ + 0.24], [Math.PI * 0.5, 0, 0]));
+      // braided copper feed lines from each tank into the aft hull
       for (const side of [-1, 1]) {
         const pZ0 = tankZ - tankLen * 0.5 - 0.10;
         const pZ1 = BODY.rearZ + 0.20;
-        addStrut(bCopper, [side * 0.12, tankY - 0.03, pZ0], [side * 0.26, tankY - 0.18, pZ1], 0.028, 8);
-        addStrut(bCopper, [side * 0.26, tankY - 0.18, pZ1], [side * 0.26, deckYAt(side * 0.26, pZ1) - 0.10, pZ1], 0.028, 8);
+        addStrut(bCopper, [side * tankGap, tankY - 0.03, pZ0], [side * 0.30, tankY - 0.16, pZ1], 0.024, 8);
+        addStrut(bCopper, [side * 0.30, tankY - 0.16, pZ1], [side * 0.30, deckYAt(side * 0.30, pZ1) - 0.10, pZ1], 0.024, 8);
       }
 
       // --- 11. Small Tail Fin (reaches ~2.84 m total height on legs) ---

@@ -296,91 +296,113 @@
 
         // Riveted cream/off-white hull texture + bump
         const hullRand = mulberry(4217);
-        const hullColorCanvas = mkCanvas(1024, 1024, (ctx, w, h) => {
-          ctx.fillStyle = '#e5dcc7';
+        // (Claude 12-07, Steven: keep the colour, lose the graph-paper grid.) Aircraft-style skin:
+        // long strips of uneven height, staggered seams like brickwork, ONE rivet line per seam,
+        // a few screwed access hatches, soft streaks. Tiles seamlessly (panels wrap across the edges).
+        const HULL_TEX = 1024;
+        const hullLayout = (() => {
+          const W = HULL_TEX, H = HULL_TEX;
+          const rowsH = [];
+          let y = 0;
+          while (y < H) {
+            let rh = 150 + Math.floor(hullRand() * 130);
+            if (H - (y + rh) < 140) rh = H - y;           // last row closes the tile exactly
+            rowsH.push([y, rh]);
+            y += rh;
+          }
+          const panels = [];
+          for (const [ry, rh] of rowsH) {
+            const cuts = [];
+            let x = hullRand() * W;
+            const start = x;
+            while (x < start + W - 180) { cuts.push(x % W); x += 230 + hullRand() * 260; }
+            cuts.sort((a, b) => a - b);
+            for (let i = 0; i < cuts.length; i++) {
+              const x0 = cuts[i];
+              const x1 = i + 1 < cuts.length ? cuts[i + 1] : cuts[0] + W;   // last panel wraps
+              panels.push({ x: x0, y: ry, w: x1 - x0, h: rh, tone: (hullRand() - 0.5) * 12 });
+            }
+          }
+          const hatches = [];
+          for (let i = 0; i < 4; i++) {
+            const p = panels[Math.floor(hullRand() * panels.length)];
+            const hw = 60 + hullRand() * 50, hh = 40 + hullRand() * 40;
+            if (p.w < hw + 60 || p.h < hh + 50) continue;
+            hatches.push({ x: p.x + 30 + hullRand() * (p.w - hw - 60), y: p.y + 25 + hullRand() * (p.h - hh - 50), w: hw, h: hh });
+          }
+          return { panels, rowsH, hatches };
+        })();
+        // draw something that may cross the right edge twice, so the tile wraps cleanly
+        const wrapDraw = (x, wPx, fn) => { fn(x); if (x + wPx > HULL_TEX) fn(x - HULL_TEX); };
+        const drawSkin = (ctx, w, h, bump) => {
+          const { panels, rowsH, hatches } = hullLayout;
+          ctx.fillStyle = bump ? '#808080' : '#e5dcc7';
           ctx.fillRect(0, 0, w, h);
-          const cols = 6, rows = 8;
-          const pw = w / cols, ph = h / rows;
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              const x = c * pw, y = r * ph;
-              const d = (hullRand() - 0.5) * 16;
-              ctx.fillStyle = `rgb(${Math.round(229 + d)},${Math.round(220 + d * 0.95)},${Math.round(199 + d * 0.85)})`;
-              ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
-              const grd = ctx.createLinearGradient(x, y, x, y + ph);
-              grd.addColorStop(0, `rgba(74, 58, 42, ${0.03 + hullRand() * 0.06})`);
-              grd.addColorStop(0.5, 'rgba(74, 58, 42, 0.0)');
-              grd.addColorStop(1, `rgba(60, 48, 36, ${0.04 + hullRand() * 0.05})`);
-              ctx.fillStyle = grd;
-              ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
-              ctx.strokeStyle = 'rgba(255, 250, 238, 0.35)';
+          for (const p of panels) {
+            if (!bump) {
+              const d = p.tone;
+              wrapDraw(p.x, p.w, (x) => {
+                ctx.fillStyle = `rgb(${Math.round(229 + d)},${Math.round(220 + d * 0.95)},${Math.round(199 + d * 0.85)})`;
+                ctx.fillRect(x, p.y, p.w, p.h);
+                const g = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);   // soft oil-can shading
+                g.addColorStop(0, 'rgba(255,250,238,0.10)');
+                g.addColorStop(1, 'rgba(70,56,42,0.07)');
+                ctx.fillStyle = g;
+                ctx.fillRect(x, p.y, p.w, p.h);
+              });
+            }
+            // vertical seam at the panel's left edge + one rivet column beside it
+            wrapDraw(p.x, 12, (x) => {
+              ctx.fillStyle = bump ? '#3a3a3a' : 'rgba(58,48,38,0.45)';
+              ctx.fillRect(x - 1, p.y, 2, p.h);
+              ctx.fillStyle = bump ? '#cfcfcf' : 'rgba(92,78,62,0.42)';
+              for (let ry = p.y + 12; ry < p.y + p.h - 6; ry += 16) {
+                ctx.beginPath(); ctx.arc(x + 7, ry, 1.7, 0, Math.PI * 2); ctx.fill();
+              }
+            });
+          }
+          // horizontal seams between strips: one seam line + one rivet row
+          for (const [ry] of rowsH) {
+            ctx.fillStyle = bump ? '#3a3a3a' : 'rgba(58,48,38,0.5)';
+            ctx.fillRect(0, ry - 1, w, 2);
+            if (!bump) { ctx.fillStyle = 'rgba(255,250,238,0.25)'; ctx.fillRect(0, ry + 1, w, 1); }
+            ctx.fillStyle = bump ? '#cfcfcf' : 'rgba(92,78,62,0.42)';
+            for (let rx = 6; rx < w; rx += 16) {
+              ctx.beginPath(); ctx.arc(rx, ry + 7, 1.7, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+          // a few access hatches with corner screws
+          for (const k of hatches) {
+            wrapDraw(k.x, k.w, (x) => {
+              ctx.strokeStyle = bump ? '#404040' : 'rgba(58,48,38,0.5)';
               ctx.lineWidth = 2;
-              ctx.strokeRect(x + 3.5, y + 3.5, pw - 7, ph - 7);
-              ctx.strokeStyle = 'rgba(56, 48, 40, 0.55)';
-              ctx.lineWidth = 2.2;
-              ctx.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
-              const step = 18;
-              ctx.fillStyle = 'rgba(84, 72, 60, 0.58)';
-              for (let rx = x + 10; rx <= x + pw - 10; rx += step) {
-                for (const ry of [y + 9, y + ph - 9]) {
-                  ctx.beginPath();
-                  ctx.arc(rx, ry, 2.0, 0, Math.PI * 2);
-                  ctx.fill();
-                }
+              ctx.beginPath();
+              ctx.roundRect(x, k.y, k.w, k.h, 8);
+              ctx.stroke();
+              ctx.fillStyle = bump ? '#d8d8d8' : 'rgba(80,68,54,0.6)';
+              for (const [sx, sy] of [[6, 6], [k.w - 6, 6], [6, k.h - 6], [k.w - 6, k.h - 6]]) {
+                ctx.beginPath(); ctx.arc(x + sx, k.y + sy, 2.4, 0, Math.PI * 2); ctx.fill();
               }
-              for (let ry = y + 24; ry <= y + ph - 24; ry += step) {
-                for (const rx of [x + 9, x + pw - 9]) {
-                  ctx.beginPath();
-                  ctx.arc(rx, ry, 2.0, 0, Math.PI * 2);
-                  ctx.fill();
-                }
-              }
+            });
+          }
+          if (!bump) {
+            // light weathering: a few long soft streaks + fine speckle, no scratches grid
+            for (let i = 0; i < 40; i++) {
+              const x = hullRand() * w, y = hullRand() * h, len = 60 + hullRand() * 160;
+              const g = ctx.createLinearGradient(0, y, 0, y + len);
+              g.addColorStop(0, `rgba(84,68,50,${0.05 + hullRand() * 0.05})`);
+              g.addColorStop(1, 'rgba(84,68,50,0)');
+              ctx.fillStyle = g;
+              wrapDraw(x, 8, (xx) => ctx.fillRect(xx, y, 3 + hullRand() * 5, len));
+            }
+            for (let i = 0; i < 2500; i++) {
+              ctx.fillStyle = hullRand() > 0.5 ? 'rgba(80,66,50,0.06)' : 'rgba(255,250,240,0.06)';
+              ctx.fillRect(hullRand() * w, hullRand() * h, 2, 2);
             }
           }
-          for (let i = 0; i < 600; i++) {
-            const x = hullRand() * w, y = hullRand() * h;
-            const len = 8 + hullRand() * 30;
-            ctx.strokeStyle = hullRand() > 0.35
-              ? `rgba(76, 62, 48, ${0.03 + hullRand() * 0.07})`
-              : `rgba(252, 246, 234, ${0.05 + hullRand() * 0.08})`;
-            ctx.lineWidth = 0.8 + hullRand() * 1.5;
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x + (hullRand() - 0.5) * 6, y + len);
-            ctx.stroke();
-          }
-        });
-
-        const hullBumpCanvas = mkCanvas(1024, 1024, (ctx, w, h) => {
-          ctx.fillStyle = '#808080';
-          ctx.fillRect(0, 0, w, h);
-          const cols = 6, rows = 8;
-          const pw = w / cols, ph = h / rows;
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              const x = c * pw, y = r * ph;
-              ctx.strokeStyle = '#303030';
-              ctx.lineWidth = 3;
-              ctx.strokeRect(x + 1, y + 1, pw - 2, ph - 2);
-              const step = 18;
-              ctx.fillStyle = '#d4d4d4';
-              for (let rx = x + 10; rx <= x + pw - 10; rx += step) {
-                for (const ry of [y + 9, y + ph - 9]) {
-                  ctx.beginPath();
-                  ctx.arc(rx, ry, 2.1, 0, Math.PI * 2);
-                  ctx.fill();
-                }
-              }
-              for (let ry = y + 24; ry <= y + ph - 24; ry += step) {
-                for (const rx of [x + 9, x + pw - 9]) {
-                  ctx.beginPath();
-                  ctx.arc(rx, ry, 2.1, 0, Math.PI * 2);
-                  ctx.fill();
-                }
-              }
-            }
-          }
-        });
+        };
+        const hullColorCanvas = mkCanvas(HULL_TEX, HULL_TEX, (ctx, w, h) => drawSkin(ctx, w, h, false));
+        const hullBumpCanvas = mkCanvas(HULL_TEX, HULL_TEX, (ctx, w, h) => drawSkin(ctx, w, h, true));
 
         // Dark ceramic heat-shield tile texture + bump
         const tileRand = mulberry(9183);
@@ -741,8 +763,8 @@
           ctx.beginPath(); ctx.moveTo(w * 0.5, 6); ctx.lineTo(w * 0.5, h - 6); ctx.stroke();
         });
 
-        const hullMap = toTex(hullColorCanvas, true, 1.8, 1.8);
-        const hullBump = toTex(hullBumpCanvas, false, 1.8, 1.8);
+        const hullMap = toTex(hullColorCanvas, true, 0.9, 0.9);
+        const hullBump = toTex(hullBumpCanvas, false, 0.9, 0.9);
         const tileMap = toTex(tileColorCanvas, true, 2.6, 2.6);
         const tileBump = toTex(tileBumpCanvas, false, 2.6, 2.6);
         const boosterMap = toTex(boosterCanvas, true, 1, 1);
@@ -1160,18 +1182,29 @@
           const ring = rings[ringIdx];
           const prof = rearProfile(ringIdx === 0 ? 0 : 1);
           const cy = isBelly ? (prof.botY + 0.12) : (prof.topY * 0.38);
+          // (Claude 12-07) The cap gets its OWN vertices with flat UVs. It used to reuse the side ring's
+          // vertices, so the panel texture smeared to one line and the normals pointed sideways (dark back).
           const centerIdx = positions.length / 3;
+          const UV_M = 0.9; // metres per texture repeat, roughly matching the side panels
           positions.push(0, cy, ring[0].z);
-          uvs.push(0.5, 0.5);
+          uvs.push(0.5, 0.5 + cy / UV_M);
           colors.push(0.84, 0.82, 0.80);
+          const base = positions.length / 3;
+          for (let j = 0; j <= uSegs; j++) {
+            const src = ringIdx * stride + j;
+            const px = positions[src * 3], py = positions[src * 3 + 1], pz = positions[src * 3 + 2];
+            positions.push(px, py, pz);
+            uvs.push(0.5 + px / UV_M, 0.5 + py / UV_M);
+            colors.push(colors[src * 3], colors[src * 3 + 1], colors[src * 3 + 2]);
+          }
           for (let j = 0; j < uSegs; j++) {
-            const a = ringIdx * stride + j;
-            const b = ringIdx * stride + j + 1;
+            const a = base + j;
+            const b = base + j + 1;
             if (flip) indices.push(centerIdx, b, a);
             else indices.push(centerIdx, a, b);
           }
         };
-        addCap(0, false);
+        addCap(0, true);    // (Claude 12-07) was facing inward, so the back of the hull was see-through
         addCap(zSegs, true);
 
         const geo = new THREE.BufferGeometry();

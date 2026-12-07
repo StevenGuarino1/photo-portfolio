@@ -32,6 +32,8 @@ export function createPilot({ dom, params }) {
   let stickX = 0;
   let stickY = 0;
   let pendingToggleMode = false;
+  let absMode = false, freeLook = false, headYaw = 0, headPitch = 0;
+  const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   let onCameraToggle = null;
   let onReset = null;
 
@@ -191,7 +193,23 @@ export function createPilot({ dom, params }) {
     }
   }
 
+  // Absolute stick (Claude 12-07): when the mouse isn't captured, the cursor position IS the stick
+  // (centre of the screen = centred). nx, ny in -1..1 from the screen centre.
+  function onMouseAbs(nx, ny) {
+    if (freeLook) { headYaw = nx * 1.6; headPitch = -ny * 1.1; return; }
+    const k = 1.35; // a little gain so you don't need the screen edge for full deflection
+    stickX = Math.max(-1, Math.min(1, nx * k));
+    stickY = Math.max(-1, Math.min(1, (p.invertPitch ? -ny : ny) * k));
+    absMode = true;
+  }
+
   function onMouseMove(dx, dy) {
+    absMode = false;
+    if (freeLook) {   // hold right mouse (or Alt): look around the cockpit instead of flying
+      headYaw = Math.max(-2.2, Math.min(2.2, headYaw + dx * 0.004));
+      headPitch = Math.max(-1.3, Math.min(1.1, headPitch - dy * 0.004));
+      return;
+    }
     const sens = p.stickSens;
     stickX += dx * sens;
     // Default (invertPitch = false): mouse forward (dy < 0) -> nose DOWN (-pitch), so dy > 0 -> +pitch
@@ -208,6 +226,7 @@ export function createPilot({ dom, params }) {
     const wasDown = !!keys[code];
     keys[code] = down;
 
+    if (code === 'AltLeft' || code === 'AltRight') freeLook = down;
     if (down && !wasDown) {
       if (code === 'KeyH') pendingToggleMode = true;
       if (code === 'KeyZ') controls.assist = controls.assist ? 0 : 1;
@@ -220,12 +239,18 @@ export function createPilot({ dom, params }) {
   function update(dt, flightState) {
     const safeDt = Math.min(dt || 0, 0.1);
 
-    // Virtual stick spring-back toward centre
-    const decay = Math.exp(-safeDt / Math.max(0.04, p.stickReturn));
-    stickX *= decay;
-    stickY *= decay;
+    // Virtual stick: HOLDS where you put it (Claude 12-07: a fast spring-back made the mouse feel dead).
+    // Stick Return slider > 0 adds a slow drift back to centre; Space snaps it to centre.
+    if (keys['Space']) { stickX = 0; stickY = 0; }
+    if (!absMode && p.stickReturn > 0) {
+      const decay = Math.exp(-safeDt / Math.max(0.2, p.stickReturn));
+      stickX *= decay;
+      stickY *= decay;
+    }
     if (Math.abs(stickX) < 0.002) stickX = 0;
     if (Math.abs(stickY) < 0.002) stickY = 0;
+    // free look eases back to straight ahead when released
+    if (!freeLook) { headYaw *= Math.exp(-safeDt / 0.25); headPitch *= Math.exp(-safeDt / 0.25); }
 
     // Throttle lever: W/S moves ~0.6/s, stays where left
     if (keys['KeyW']) controls.throttle = Math.min(1, controls.throttle + 0.6 * safeDt);
@@ -277,7 +302,12 @@ export function createPilot({ dom, params }) {
       smoothYawRate += (flightState.angVel.y - smoothYawRate) * 0.12;
       _euler.set(0, THREE.MathUtils.clamp(smoothYawRate * 0.18, -0.25, 0.25), 0, 'YXZ');
       _qHead.setFromEuler(_euler);
-      out.quat.copy(quat).multiply(_qHead);
+      // (Claude 12-07) three.js cameras look down -Z but the Wedge's nose is +Z: turn the view 180 deg,
+      // or the cockpit camera stares at the seats. Then the stick-free head look on top.
+      out.quat.copy(quat).multiply(_qFlip).multiply(_qHead);
+      _euler.set(headPitch, -headYaw, 0, 'YXZ');
+      _qHead.setFromEuler(_euler);
+      out.quat.multiply(_qHead);
       camInit = false;
       return;
     }
@@ -545,6 +575,8 @@ export function createPilot({ dom, params }) {
     controls,
     update,
     onMouseMove,
+    onMouseAbs,
+    setFreeLook: (on) => { freeLook = !!on; },
     onKey,
     camera,
     hud,

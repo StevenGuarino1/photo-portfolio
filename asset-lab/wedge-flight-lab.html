@@ -53,7 +53,7 @@
 <div id="stage"></div>
 <div id="fade"></div>
 <div id="help">
-  Click viewport to lock mouse (Esc releases) · Mouse: stick · W/S: throttle · X: cut · Shift: boost · A/D: rudder · Q/E: roll · H: VTOL/PLANE · Z: assist · V: camera · R: reset
+  Click to capture the mouse (Esc releases; without capture the cursor position is the stick) · Mouse: stick (holds) · Space: centre stick · Right-drag or Alt: look around · W/S: throttle · X: cut · Shift: boost · A/D: rudder · Q/E: roll · H: VTOL/PLANE · Z: assist · V: camera · R: reset
 </div>
 <aside id="panel">
   <div id="panel-head"><span>TUNING LAB</span><span id="panel-toggle">[−]</span></div>
@@ -400,11 +400,19 @@ renderer.domElement.addEventListener('click', () => {
     renderer.domElement.requestPointerLock();
   }
 });
+// Mouse (Claude 12-07): captured -> relative virtual stick that holds its position; not captured (some
+// browsers/frames refuse pointer lock) -> the cursor position over the view IS the stick.
+// Hold the right button (or Alt) to look around the cockpit instead of flying.
 window.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement === renderer.domElement) {
     pilot.onMouseMove(e.movementX, e.movementY);
+  } else if (e.target === renderer.domElement) {
+    pilot.onMouseAbs((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
   }
 });
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+renderer.domElement.addEventListener('mousedown', (e) => { if (e.button === 2) pilot.setFreeLook(true); });
+window.addEventListener('mouseup', (e) => { if (e.button === 2) pilot.setFreeLook(false); });
 window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
   pilot.onKey(e.code, true);
@@ -532,8 +540,8 @@ function animate(now) {
   wedge.quaternion.copy(flight.state.quat);
   if (wedge.userData) {
     wedge.userData.setLegsDown?.(flight.state.legsDown);
-    wedge.userData.setBoosters?.(pilot.controls.boost && flight.state.throttle > 0.05);
-    wedge.userData.setShutters?.(camMode !== 'cockpit');
+    wedge.userData.setBoosters?.(false);   // boosters only exist for the Earth dive (later)
+    wedge.userData.setShutters?.(true);    // chin windows open; shutters are for re-entry
     wedge.userData.update?.(dt);
   }
 

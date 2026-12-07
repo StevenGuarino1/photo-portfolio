@@ -54,7 +54,7 @@ export const PARAMS = {
 
   // Pilot / Camera (shared in PARAMS so lab sliders tune them too)
   stickSens:      { value: 0.0042,min: 0.001,max: 0.012,step: 0.0002,group: 'Pilot',    label: 'Stick Sensitivity' },
-  stickReturn:    { value: 0.30,  min: 0.08, max: 1.0,  step: 0.02,  group: 'Pilot',    label: 'Stick Return (s)' },
+  stickReturn:    { value: 0,     min: 0,    max: 3.0,  step: 0.1,   group: 'Pilot',    label: 'Stick Drift Back (s, 0 = holds)' },
   fovBase:        { value: 64,    min: 48,   max: 85,   step: 1,     group: 'Pilot',    label: 'Base FOV (deg)' },
   fovSpeedGain:   { value: 0.16,  min: 0.0,  max: 0.4,  step: 0.01,  group: 'Pilot',    label: 'FOV Speed Gain' },
 };

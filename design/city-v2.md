@@ -84,6 +84,20 @@ surface, several levels. Rough shares; nothing decided.
 Above-ground PRODUCTIVE districts: grow-tower farm district, terraced farms, Gate port + cargo, finance core,
 research/university campus, light industry by the rim with freight lifts.
 
+## Review: towers, population, size (Claude 2026-12-07)
+- Grow towers are NOT crazy: ~45 m2 growing area/person x 1M = ~45 km2; stacked 30 floors = ~1.5 km2 of
+  footprint. Real catch = power: all-LED calories ~10 GW (10 big reactors) + that much heat. Story fix: the
+  city floats above the weather in strong sun, so towers are glass + mirrors, sunlit by day, LED only at night
+  (the pink glow). Underground halls are LED-only (leafy greens, fish, cultured meat).
+- Population 1M is plausible (top 250k on ~25 km2 = ~10k/km2, a calm European city; rim = Kowloon-dense).
+  It's a story number only: no game simulates 1M people. Plan: simulate a few hundred to a few thousand
+  people near the player, spawn/despawn around you; far away = window lights + traffic lights.
+- Size limit is NOT physics (car/glider physics only touch nearby things; float precision fine to ~10 km).
+  Real limits: on-screen detail (LOD/impostors), city build time at load, and filling it with interesting stuff.
+- Radius 5 km = 10 km across = ~78 km2 = about the size of GTA V's whole map. Plus the underground.
+  Driving across at 100 km/h = ~6 min. Bigger than this mostly adds empty land.
+- Performance floor: 60 fps at 1080p on the second PC (GTX 1080 Ti, on the LAN) = add it to the gate.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

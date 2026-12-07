@@ -53,6 +53,7 @@ export function createPilot({ dom, params }) {
   const SIMPLE_HUD = true;         // Steven 12-07: only G + altitude on the right; old readouts off
   const LETHAL_G_POS = 7;          // blinking red blackout/death warning above this (guess, tune)
   const LETHAL_G_NEG = -3;         // ...or below this (negative G)
+  const HUD_BOTTOM = 48;           // px kept free at the bottom (the lab's help bar sits there)
 
   // Scratchpad for camera math
   const _fwd = new THREE.Vector3();
@@ -544,60 +545,45 @@ export function createPilot({ dom, params }) {
 
     }
 
-    // --- SIMPLE READOUT: G (right) and ALT (right, below G). Text only, no boxes. ---
+    // --- SIMPLE READOUT (Steven 12-07): one small row low on the screen: SPD  ALT  G ---
+    // Text only, no boxes. G turns red when high and blinks red (with a red screen pulse) when lethal.
     if (SIMPLE_HUD) {
-      const rxS = cx + (chaseView ? 330 : 220);
-      const gAbs = g;
       const lethal = g >= LETHAL_G_POS || g <= LETHAL_G_NEG;
       const blinkOn = Math.floor(performance.now() / 180) % 2 === 0;
       const gWarn = g > 3.5 || g < -1.5;
-      // G value colour: cream normally, solid red when high, blinking red when lethal
       let gColour = cream;
       if (lethal) gColour = blinkOn ? warn : 'rgba(0,0,0,0)';
       else if (gWarn) gColour = warn;
 
+      const cells = [
+        ['SPD', Math.round(flightState.airspeed).toString(), cream],
+        ['ALT', Math.round(flightState.pos.y).toString(), cream],
+        ['G', g.toFixed(1), gColour],
+      ];
+      const cellW = 96;
+      const rowW = cells.length * cellW;
+      const legendRight = 18 + 268 + 24;               // keep clear of the controls box (bottom left)
+      const x0 = Math.max(cx - rowW / 2, legendRight);
+      const yBase = hudH - HUD_BOTTOM - 4;   // sit just above the page's help bar
       ctx.textAlign = 'left';
-      ctx.fillStyle = dim;
-      ctx.font = 'bold 16px monospace';
-      ctx.fillText('G', rxS, cy + (chaseView ? 130 : 20));
-      ctx.fillStyle = gColour;
-      ctx.font = 'bold 44px monospace';
-      ctx.fillText(gAbs.toFixed(1), rxS, cy + (chaseView ? 178 : 68));
+      cells.forEach(([label, value, colour], i) => {
+        const x = x0 + i * cellW;
+        ctx.fillStyle = dim;
+        ctx.font = '11px monospace';
+        ctx.fillText(label, x, yBase - 20);
+        ctx.fillStyle = colour;
+        ctx.font = 'bold 18px monospace';
+        ctx.fillText(value, x, yBase);
+      });
 
-      ctx.fillStyle = dim;
-      ctx.font = 'bold 16px monospace';
-      ctx.fillText('ALT', rxS, cy + (chaseView ? 230 : 110));
-      ctx.fillStyle = cream;
-      ctx.font = 'bold 34px monospace';
-      ctx.fillText(Math.round(flightState.pos.y).toString(), rxS, cy + (chaseView ? 270 : 150));
-
-      // Death effect: when lethal, the whole screen edge pulses red
+      // Death effect: lethal G pulses the whole screen red
       if (lethal && blinkOn) {
         ctx.fillStyle = 'rgba(200, 20, 20, 0.28)';
         ctx.fillRect(0, 0, hudW, hudH);
       }
     }
 
-    // --- BOTTOM CENTRE: VIRTUAL STICK RING ---
-    const sx = cx;
-    const sy = hudH - 58;
-    const sr = 30;
-    ctx.fillStyle = panel;
-    ctx.beginPath();
-    ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = dim;
-    ctx.stroke();
-    // Crosshair
-    ctx.beginPath();
-    ctx.moveTo(sx - 6, sy); ctx.lineTo(sx + 6, sy);
-    ctx.moveTo(sx, sy - 6); ctx.lineTo(sx, sy + 6);
-    ctx.stroke();
-    // Stick dot
-    ctx.fillStyle = cream;
-    ctx.beginPath();
-    ctx.arc(sx + stickX * (sr - 4), sy + stickY * (sr - 4), 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    // (Stick circle below the aircraft removed, Steven 12-07)
 
     // --- ON-SCREEN CONTROLS (bottom left) ---
     const kbOn = p.kbMode;
@@ -618,7 +604,7 @@ export function createPilot({ dom, params }) {
     ];
     const lineH = 22;
     const boxW = 268, boxH = lines.length * lineH + 18;
-    const bx = 18, by = hudH - boxH - 18;
+    const bx = 18, by = hudH - boxH - HUD_BOTTOM;
     ctx.fillStyle = panel;
     ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle = dim;

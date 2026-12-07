@@ -10,7 +10,10 @@ import * as THREE from 'three';
 
 export function createPilot({ dom, params }) {
   const p = Object.assign({
-    stickSens: 0.0042,
+    stickSens: 0.0030,      // lowered from 0.0042 (12-07): mouse felt twitchy
+    kbMode: true,           // keyboard-only flying (K toggles). W/S pitch, A/D roll, Q/E rudder, T/G throttle
+    kbRamp: 2.5,            // stick deflection per second while a key is held (ramp-in)
+    kbCentre: 4.0,          // how fast the kb stick re-centres when released
     stickReturn: 0.30,
     fovBase: 64,
     fovSpeedGain: 0.16,
@@ -43,6 +46,8 @@ export function createPilot({ dom, params }) {
   let camInit = false;
   let smoothYawRate = 0;
   let smoothRoll = 0;
+  // Keyboard stick state (kb mode): ramps toward the held direction, re-centres on release
+  let kbPitch = 0, kbRoll = 0;
 
   // Scratchpad for camera math
   const _fwd = new THREE.Vector3();
@@ -229,11 +234,20 @@ export function createPilot({ dom, params }) {
     if (code === 'AltLeft' || code === 'AltRight') freeLook = down;
     if (down && !wasDown) {
       if (code === 'KeyH') pendingToggleMode = true;
+      if (code === 'KeyK') p.kbMode = !p.kbMode;
       if (code === 'KeyZ') controls.assist = controls.assist ? 0 : 1;
       if (code === 'KeyX') controls.throttle = 0;
       if (code === 'KeyV' && onCameraToggle) onCameraToggle();
       if (code === 'KeyR' && onReset) onReset();
     }
+  }
+
+  // Move cur toward target at most rate*dt per step (ramp in when held, centre when released)
+  function approachStick(cur, target, rate, dt) {
+    const d = target - cur;
+    const step = rate * dt;
+    if (Math.abs(d) <= step) return target;
+    return cur + Math.sign(d) * step;
   }
 
   function update(dt, flightState) {
@@ -252,22 +266,35 @@ export function createPilot({ dom, params }) {
     // free look eases back to straight ahead when released
     if (!freeLook) { headYaw *= Math.exp(-safeDt / 0.25); headPitch *= Math.exp(-safeDt / 0.25); }
 
-    // Throttle lever: W/S moves ~0.6/s, stays where left
-    if (keys['KeyW']) controls.throttle = Math.min(1, controls.throttle + 0.6 * safeDt);
-    if (keys['KeyS']) controls.throttle = Math.max(0, controls.throttle - 0.6 * safeDt);
-
-    // Rudder: A = left (-1), D = right (+1)
     let yaw = 0;
-    if (keys['KeyA']) yaw -= 1;
-    if (keys['KeyD']) yaw += 1;
-
-    // Keyboard roll alternative: Q = left (-1), E = right (+1)
-    let kbRoll = 0;
-    if (keys['KeyQ']) kbRoll -= 1;
-    if (keys['KeyE']) kbRoll += 1;
-
-    controls.roll = Math.max(-1, Math.min(1, stickX + kbRoll));
-    controls.pitch = Math.max(-1, Math.min(1, stickY));
+    if (p.kbMode) {
+      // Keyboard-only flying. Stick ramps in while held, springs back to centre on release.
+      const axis = (pos, neg) => (keys[pos] ? 1 : 0) - (keys[neg] ? 1 : 0);
+      const tgtPitch = axis('KeyS', 'KeyW');   // W = nose down, S = nose up (same sign as mouse forward)
+      const tgtRoll = axis('KeyD', 'KeyA');
+      kbPitch = approachStick(kbPitch, tgtPitch, tgtPitch !== 0 ? p.kbRamp : p.kbCentre, safeDt);
+      kbRoll = approachStick(kbRoll, tgtRoll, tgtRoll !== 0 ? p.kbRamp : p.kbCentre, safeDt);
+      // Throttle: T up, G down (W/S are pitch in kb mode)
+      if (keys['KeyT']) controls.throttle = Math.min(1, controls.throttle + 0.6 * safeDt);
+      if (keys['KeyG']) controls.throttle = Math.max(0, controls.throttle - 0.6 * safeDt);
+      // Rudder: Q = left, E = right
+      yaw = axis('KeyE', 'KeyQ');
+      controls.roll = Math.max(-1, Math.min(1, kbRoll + stickX));
+      controls.pitch = Math.max(-1, Math.min(1, kbPitch + stickY));
+    } else {
+      // Throttle lever: W/S moves ~0.6/s, stays where left
+      if (keys['KeyW']) controls.throttle = Math.min(1, controls.throttle + 0.6 * safeDt);
+      if (keys['KeyS']) controls.throttle = Math.max(0, controls.throttle - 0.6 * safeDt);
+      // Rudder: A = left (-1), D = right (+1)
+      if (keys['KeyA']) yaw -= 1;
+      if (keys['KeyD']) yaw += 1;
+      // Keyboard roll alternative: Q = left (-1), E = right (+1)
+      let kbRollMouse = 0;
+      if (keys['KeyQ']) kbRollMouse -= 1;
+      if (keys['KeyE']) kbRollMouse += 1;
+      controls.roll = Math.max(-1, Math.min(1, stickX + kbRollMouse));
+      controls.pitch = Math.max(-1, Math.min(1, stickY));
+    }
     controls.yaw = yaw;
     controls.boost = !!(keys['ShiftLeft'] || keys['ShiftRight']);
 

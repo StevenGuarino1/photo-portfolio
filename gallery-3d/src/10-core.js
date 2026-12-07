@@ -982,7 +982,7 @@
     if (KEYS[e.code]) { held.add(KEYS[e.code]); e.preventDefault(); }
     if (e.key === "Shift") held.add("run");
     if (e.code === "KeyF" || e.code === "Enter") { if (focusPhoto) openViewer(focusPhoto.photo); }
-    if (e.code === "KeyH") goTo("lobby");
+    // (12-06, Steven) H no longer jumps to the gallery building
     if (e.code === "KeyG" && !e.repeat) {
       me.flying = !me.flying;
       me.landing = !me.flying;

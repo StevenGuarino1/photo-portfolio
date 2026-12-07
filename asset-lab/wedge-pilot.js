@@ -50,6 +50,9 @@ export function createPilot({ dom, params }) {
   let kbPitch = 0, kbRoll = 0;
   let chaseView = false;       // set by camera(): true = third person, boxes move out and down
   const SHOW_PITCH_LADDER = false; // hidden for now (Steven 12-07)
+  const SIMPLE_HUD = true;         // Steven 12-07: only G + altitude on the right; old readouts off
+  const LETHAL_G_POS = 7;          // blinking red blackout/death warning above this (guess, tune)
+  const LETHAL_G_NEG = -3;         // ...or below this (negative G)
 
   // Scratchpad for camera math
   const _fwd = new THREE.Vector3();
@@ -445,6 +448,7 @@ export function createPilot({ dom, params }) {
     ctx.lineTo(cx + 14, cy);
     ctx.stroke();
 
+    if (!SIMPLE_HUD) {
     // --- LEFT READOUT: AIRSPEED & THROTTLE ---
     // Chase view: boxes sit further out and lower, clear of the aircraft
     const lx = cx - (chaseView ? 300 : 185);
@@ -476,7 +480,9 @@ export function createPilot({ dom, params }) {
     ctx.font = '11px monospace';
     ctx.fillText(`${Math.round(flightState.throttle * 100)}%`, lx + 8, boxY + 112);
 
-    // --- RIGHT READOUT: ALT, VSI, G, AoA ---
+    }
+    // --- RIGHT READOUT: ALT, VSI, G, AoA --- (old, gated by SIMPLE_HUD)
+    if (!SIMPLE_HUD) {
     const rx = cx + (chaseView ? 300 : 185);
     ctx.fillStyle = panel;
     ctx.fillRect(rx - 14, boxY, 82, 124);
@@ -510,7 +516,9 @@ export function createPilot({ dom, params }) {
     ctx.fillStyle = flightState.stallWarn > 0.6 ? warn : cream;
     ctx.fillRect(aX + aoaNorm * (aW - 4), aY + 1, 4, aH - 2);
 
-    // --- TOP STATUS: MODE, TRANSITION, ASSIST, STALL ---
+    }
+    // --- TOP STATUS: MODE, TRANSITION, ASSIST, STALL --- (old, gated by SIMPLE_HUD)
+    if (!SIMPLE_HUD) {
     ctx.textAlign = 'center';
     const modeLabel = flightState.mode === 'vtol' ? 'VTOL' : 'PLANE';
     const trans = flightState.modeBlend > 0.02 && flightState.modeBlend < 0.98;
@@ -531,6 +539,42 @@ export function createPilot({ dom, params }) {
         ctx.fillStyle = warn;
         ctx.font = 'bold 18px monospace';
         ctx.fillText(flightState.spinning ? 'SPIN — OPP RUDDER + STICK FWD' : 'STALL', cx, cy - 122);
+      }
+    }
+
+    }
+
+    // --- SIMPLE READOUT: G (right) and ALT (right, below G). Text only, no boxes. ---
+    if (SIMPLE_HUD) {
+      const rxS = cx + (chaseView ? 330 : 220);
+      const gAbs = g;
+      const lethal = g >= LETHAL_G_POS || g <= LETHAL_G_NEG;
+      const blinkOn = Math.floor(performance.now() / 180) % 2 === 0;
+      const gWarn = g > 3.5 || g < -1.5;
+      // G value colour: cream normally, solid red when high, blinking red when lethal
+      let gColour = cream;
+      if (lethal) gColour = blinkOn ? warn : 'rgba(0,0,0,0)';
+      else if (gWarn) gColour = warn;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = dim;
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText('G', rxS, cy + (chaseView ? 130 : 20));
+      ctx.fillStyle = gColour;
+      ctx.font = 'bold 44px monospace';
+      ctx.fillText(gAbs.toFixed(1), rxS, cy + (chaseView ? 178 : 68));
+
+      ctx.fillStyle = dim;
+      ctx.font = 'bold 16px monospace';
+      ctx.fillText('ALT', rxS, cy + (chaseView ? 230 : 110));
+      ctx.fillStyle = cream;
+      ctx.font = 'bold 34px monospace';
+      ctx.fillText(Math.round(flightState.pos.y).toString(), rxS, cy + (chaseView ? 270 : 150));
+
+      // Death effect: when lethal, the whole screen edge pulses red
+      if (lethal && blinkOn) {
+        ctx.fillStyle = 'rgba(200, 20, 20, 0.28)';
+        ctx.fillRect(0, 0, hudW, hudH);
       }
     }
 
@@ -558,37 +602,32 @@ export function createPilot({ dom, params }) {
     // --- ON-SCREEN CONTROLS (bottom left) ---
     const kbOn = p.kbMode;
     const lines = kbOn ? [
-      'KEYBOARD (K = mouse)',
-      'W / S   pitch nose down / up',
-      'A / D   roll left / right',
-      'Q / E   rudder left / right',
-      'T / G   throttle up / down',
-      'Shift   boost   Space  centre',
-      'Z assist   X cut   H mode',
-      'V camera   R reset',
+      'KEYBOARD   (K = mouse)',
+      'W / S   pitch',
+      'A / D   roll',
+      'Q / E   rudder',
+      'T / G   throttle',
+      'Shift   boost',
     ] : [
-      'MOUSE (K = keyboard)',
-      'Mouse   stick (pitch + roll)',
-      'W / S   throttle up / down',
-      'A / D   rudder left / right',
-      'Q / E   roll left / right',
-      'Shift   boost   Space  centre',
-      'Z assist   X cut   H mode',
-      'V camera   R reset',
+      'MOUSE   (K = keyboard)',
+      'Mouse   pitch + roll',
+      'W / S   throttle',
+      'A / D   rudder',
+      'Q / E   roll',
+      'Shift   boost',
     ];
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'left';
-    const lineH = 15;
-    const boxW = 214, boxH = lines.length * lineH + 14;
-    const bx = 14, by = hudH - boxH - 14;
+    const lineH = 22;
+    const boxW = 268, boxH = lines.length * lineH + 18;
+    const bx = 18, by = hudH - boxH - 18;
     ctx.fillStyle = panel;
     ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle = dim;
     ctx.strokeRect(bx, by, boxW, boxH);
+    ctx.textAlign = 'left';
     lines.forEach((t, i) => {
       ctx.fillStyle = i === 0 ? cream : dim;
-      ctx.font = i === 0 ? 'bold 11px monospace' : '11px monospace';
-      ctx.fillText(t, bx + 8, by + 18 + i * lineH);
+      ctx.font = i === 0 ? 'bold 15px monospace' : '15px monospace';
+      ctx.fillText(t, bx + 12, by + 24 + i * lineH);
     });
 
     ctx.restore();

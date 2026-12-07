@@ -48,6 +48,11 @@ def stream(r):
                     {k: v for k, v in chunk.items() if k != "candidates"} | {"candidate0": {
                         k: v for k, v in ((chunk.get("candidates") or [{}])[0]).items() if k != "content"}}),
                     encoding="utf-8")
+            if "error" in chunk:  # Google sends "503 high demand" INSIDE the stream (rounds 15-19 empties)
+                print(f"  stream error from Google: {chunk['error'].get('code')} {chunk['error'].get('status')}")
+                fin = "ERROR"
+                time.sleep(30)    # give it a moment before the next try / continue
+                break
             usage = chunk.get("usageMetadata", usage)
             cand = (chunk.get("candidates") or [{}])[0]
             fin = cand.get("finishReason", fin)

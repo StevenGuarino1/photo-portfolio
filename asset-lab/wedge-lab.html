@@ -965,24 +965,39 @@
         navGreen: S.navGreen.clone()
       };
 
-      // --- 2. Shared body specs (~6.2 m long, ~2.9 m wide, ~2.8 m tall on legs) + Canopy Variants ---
+      // --- 2. Shared body specs (~6.2 m long, ~2.16 m fuselage, ~8.5 m wingspan) + Canopy Variants ---
       const BODY = {
         rearZ: -2.48,       // aft transom
         bulkZ: 0.44,        // cockpit rear bulkhead
         collarZ: 0.54,      // front edge of cream rear hull collar
-        halfW: 1.44,        // hull width = 2.88 m
+        halfW: 1.08,        // slimmer rear hull width = 2.16 m (tapers to 1.94 m at cockpit collar)
         deckH: 1.28,        // rear deck height above cockpit floor
         bellyDrop: 0.26,    // belly depth below cockpit floor
         groundYLocal: -0.82,// pads touch y = -0.82 in bodyGroup -> bodyGroup.y = 0.82 puts pads at y = 0
-        boosterX: 2.01,     // booster centerline
-        boosterR: 0.44,     // booster radius (combined width = 4.90 m <= 5.0 m)
-        boosterLen: 4.95,
+        boosterX: 1.70,     // under-wing pylon centerline (~40% half-span)
+        boosterR: 0.42,     // booster radius
+        boosterLen: 4.80,
         pilotX: 0.36,       // +X is port (pilot left when facing +Z)
         passX: -0.36,       // -X is starboard (passenger right)
         seatPanY: 0.45,
         eyeY: 1.20,
         eyeZ: 0.98
       };
+
+      const WING = {
+        halfSpan: 4.25,     // 8.50 m total span tip-to-tip
+        rootX: 0.82,        // embedded inside hull chine so wing grows cleanly from body
+        rootY: 0.34,        // mid-low chine height at root
+        leZ0: 0.72,         // projected leading edge Z at centerline
+        rootChord: 2.65,    // centerline root chord
+        tipChord: 1.10,     // wingtip chord
+        sweepRad: 25 * Math.PI / 180,
+        dihedralRad: 4 * Math.PI / 180,
+        rootThick: 0.34,
+        tipThick: 0.12
+      };
+      const wingSpanMeters = WING.halfSpan * 2;
+      const wingAreaM2 = 0.5 * (WING.rootChord + WING.tipChord) * wingSpanMeters;
 
       const CANOPY_VARIANTS = {
         A: {
@@ -1016,8 +1031,8 @@
       const V = CANOPY_VARIANTS[variant] || CANOPY_VARIANTS.A;
       const engineBellTipZ = BODY.rearZ - 0.66; // -3.14
       const totalLength = V.noseZ - engineBellTipZ;
-      const hullWidth = BODY.halfW * 2;
-      const totalWidthWithBoosters = (BODY.boosterX + BODY.boosterR) * 2;
+      const hullWidth = wingSpanMeters;
+      const totalWidthWithBoosters = wingSpanMeters;
 
       // --- 3. Geometry helpers ---
       const normalizeForMerge = (g, hasVC = false) => {
@@ -1101,7 +1116,7 @@
       const rearProfile = (t) => {
         // t = 0 at aft transom (-2.48), t = 1 at cockpit collar (+0.54)
         const z = BODY.rearZ + t * rearLen;
-        // Widest in mid-rear body (~1.44 m), tapers forward into the 0.96 m cockpit cabin collar
+        // Slimmer mid-rear body (~1.08 m halfW), tapers gently into the 0.97 m cockpit cabin collar
         let w;
         if (t < 0.16) {
           w = BODY.halfW * (0.86 + 0.14 * (t / 0.16));
@@ -1270,10 +1285,10 @@
           }
         }
       };
-      addPatchPanel(bPatchSage, -0.78, -0.58, 0.56, 0.78);
-      addPatchPanel(bPatchOchre, 0.76, -1.24, 0.52, 0.68);
-      addPatchPanel(bPatchSteel, 0.66, -0.18, 0.42, 0.52);
-      addPatchPanel(bPatchSage, -0.68, -1.82, 0.46, 0.54);
+      addPatchPanel(bPatchSage, -0.58, -0.58, 0.44, 0.72);
+      addPatchPanel(bPatchOchre, 0.56, -1.24, 0.42, 0.64);
+      addPatchPanel(bPatchSteel, 0.52, -0.18, 0.36, 0.48);
+      addPatchPanel(bPatchSage, -0.52, -1.82, 0.38, 0.50);
 
       // Chine bumper rub-rails along rear hull sides
       for (const side of [-1, 1]) {
@@ -1287,6 +1302,148 @@
           const segLen = Math.hypot(p1.w - p0.w, p1.z - p0.z);
           const yaw = Math.atan2(side * (p1.w - p0.w), p1.z - p0.z);
           bDark.push(placed(new THREE.BoxGeometry(0.06, 0.07, segLen * 0.94), [cx, cy, cz], [0, yaw, 0]));
+        }
+      }
+
+      // --- 6b. Swept Lifting-Body Wings (8.5 m span, 25 deg sweep, 4 deg dihedral, winglets & flaps) ---
+      const wingPlanAt = (absX) => {
+        const s = THREE.MathUtils.clamp(absX / WING.halfSpan, 0, 1);
+        const leZ = WING.leZ0 - absX * Math.tan(WING.sweepRad);
+        const chord = THREE.MathUtils.lerp(WING.rootChord, WING.tipChord, s);
+        const teZ = leZ - chord;
+        const thick = THREE.MathUtils.lerp(WING.rootThick, WING.tipThick, Math.pow(s, 0.85));
+        const yMid = WING.rootY + Math.max(0, absX - WING.rootX) * Math.tan(WING.dihedralRad);
+        return { s, leZ, teZ, chord, thick, yMid };
+      };
+
+      const wingSurfaceY = (absX, uChord, isUpper) => {
+        const p = wingPlanAt(absX);
+        // NACA-like cambered airfoil: blunt LE, max thickness near 30% chord, tapered TE
+        const u = THREE.MathUtils.clamp(uChord, 0, 1);
+        const halfT = p.thick * 0.5 * (
+          2.969 * Math.sqrt(Math.max(0, u)) - 1.260 * u - 3.516 * u * u + 2.843 * u * u * u - 1.015 * u * u * u * u
+        ) * 0.92;
+        const camber = p.thick * 0.14 * Math.sin(u * Math.PI);
+        return p.yMid + camber + (isUpper ? halfT : -halfT * 0.72);
+      };
+
+      const buildWingSkin = (side, isUpper) => {
+        const spanSegs = 12;
+        const chordSegs = 10;
+        const positions = [], uvs = [], colors = [], indices = [];
+        for (let i = 0; i <= spanSegs; i++) {
+          const sf = i / spanSegs;
+          const absX = THREE.MathUtils.lerp(WING.rootX, WING.halfSpan, sf);
+          const p = wingPlanAt(absX);
+          for (let j = 0; j <= chordSegs; j++) {
+            const uf = j / chordSegs;
+            const z = THREE.MathUtils.lerp(p.leZ, p.teZ, uf);
+            const y = wingSurfaceY(absX, uf, isUpper);
+            positions.push(side * absX, y, z);
+            uvs.push(sf * 2.2, uf * 1.4);
+            const leWear = uf < 0.14 ? 0.86 + uf : 1.0;
+            const rootShade = sf < 0.12 ? 0.90 + sf * 0.8 : 1.0;
+            const v = leWear * rootShade;
+            colors.push(v, v * 0.99, v * 0.97);
+          }
+        }
+        const stride = chordSegs + 1;
+        for (let i = 0; i < spanSegs; i++) {
+          for (let j = 0; j < chordSegs; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1);
+            const d = i * stride + (j + 1);
+            const flip = (side > 0) === isUpper;   // (Claude 12-07) was inverted: top skin faced down
+            if (flip) indices.push(a, b, d, b, c, d);
+            else indices.push(a, d, b, b, d, c);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      };
+
+      for (const side of [-1, 1]) {
+        bHull.push(buildWingSkin(side, true));
+        bHeat.push(buildWingSkin(side, false));
+
+        // Wingtip closure + orange-painted tip cap + canted winglet
+        const tipP = wingPlanAt(WING.halfSpan);
+        const tipX = side * WING.halfSpan;
+        const wlH = 0.56;
+        const wlCant = side * 0.28; // canted outward ~26 deg
+        const wlShape = new THREE.Shape();
+        wlShape.moveTo(0, 0);
+        wlShape.lineTo(tipP.chord * 0.92, 0);
+        wlShape.lineTo(tipP.chord * 0.44, wlH);
+        wlShape.lineTo(0.06, wlH * 0.94);
+        wlShape.closePath();
+        const wlGeo = new THREE.ExtrudeGeometry(wlShape, {
+          depth: 0.055,
+          bevelEnabled: true,
+          bevelThickness: 0.012,
+          bevelSize: 0.010,
+          bevelSegments: 2
+        });
+        wlGeo.translate(0, 0, -0.0275);
+        wlGeo.rotateY(-Math.PI * 0.5);
+        wlGeo.rotateZ(-wlCant);
+        wlGeo.translate(tipX, tipP.yMid - 0.02, tipP.teZ + tipP.chord * 0.04);
+        bPatchOchre.push(wlGeo);
+
+        // Orange wingtip stripe fairing on upper wing near tip
+        const stripeX = side * (WING.halfSpan - 0.24);
+        const sp = wingPlanAt(WING.halfSpan - 0.24);
+        const sTopY = wingSurfaceY(WING.halfSpan - 0.24, 0.45, true);
+        bPatchOchre.push(placed(
+          new THREE.BoxGeometry(0.46, 0.024, sp.chord * 0.72),
+          [stripeX, sTopY + 0.008, (sp.leZ + sp.teZ) * 0.5],
+          [0, side * WING.sweepRad * 0.5, side * WING.dihedralRad]
+        ));
+
+        // Mismatched Outer-Wilds patch panels on upper wing surface
+        const wPatches = side > 0
+          ? [[bPatchSage, 1.95, 0.36, 0.62, 0.58], [bPatchSteel, 3.10, 0.44, 0.46, 0.44]]
+          : [[bPatchOchre, 2.15, 0.38, 0.58, 0.54], [bPatchSage, 3.25, 0.42, 0.44, 0.42]];
+        for (const [bucket, pxAbs, uC, pw, pl] of wPatches) {
+          const pp = wingPlanAt(pxAbs);
+          const pz = THREE.MathUtils.lerp(pp.leZ, pp.teZ, uC);
+          const py = wingSurfaceY(pxAbs, uC, true) + 0.012;
+          bucket.push(placed(
+            new THREE.BoxGeometry(pw, 0.020, pl),
+            [side * pxAbs, py, pz],
+            [0.04, side * WING.sweepRad * 0.4, side * WING.dihedralRad]
+          ));
+        }
+
+        // Flap & aileron panel lines + visible underside hinge brackets along trailing edge
+        for (const [x0, x1] of [[1.20, 2.35], [2.48, 3.82]]) {
+          const xm = (x0 + x1) * 0.5;
+          const pm = wingPlanAt(xm);
+          const zSeam = THREE.MathUtils.lerp(pm.leZ, pm.teZ, 0.76);
+          const yTop = wingSurfaceY(xm, 0.76, true);
+          const yBot = wingSurfaceY(xm, 0.76, false);
+          const segW = x1 - x0;
+          const teYaw = Math.atan2(wingPlanAt(x1).teZ - wingPlanAt(x0).teZ, x1 - x0);
+          bDark.push(placed(
+            new THREE.BoxGeometry(segW, 0.014, 0.024),
+            [side * xm, yTop + 0.006, zSeam],
+            [0, -side * teYaw, side * WING.dihedralRad]
+          ));
+          // Two hinge fairing brackets per control surface
+          for (const hf of [0.24, 0.76]) {
+            const hx = THREE.MathUtils.lerp(x0, x1, hf);
+            const hp = wingPlanAt(hx);
+            const hz = THREE.MathUtils.lerp(hp.leZ, hp.teZ, 0.78);
+            const hy = wingSurfaceY(hx, 0.78, false);
+            bDark.push(placed(new THREE.BoxGeometry(0.055, 0.075, 0.24), [side * hx, hy - 0.032, hz]));
+            bMetal.push(placed(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 6), [side * hx, hy - 0.055, hz - 0.06], [0, 0, Math.PI * 0.5]));
+          }
         }
       }
 
@@ -2032,7 +2189,7 @@
       }
 
       // --- 12. Whip Antenna with spring base & glowing orange tip light ---
-      const antX = -0.68;
+      const antX = -0.54;
       const antZ = -0.58;
       const antY = deckYAt(antX, antZ) + 0.01;
       const antLen = 1.48;
@@ -2064,21 +2221,17 @@
       for (const side of [-1, 1]) {
         addRCSCluster(side * 0.94, 0.24, 1.56, side, 1);
       }
-      // Tail corners
-      const tailP = rearProfile(0.10);
-      const tailY = tailP.botY + (tailP.topY - tailP.botY) * 0.48;
-      for (const side of [-1, 1]) {
-        addRCSCluster(side * (tailP.w - 0.03), tailY, tailP.z, side, -1);
-      }
-
-      // Nav lights: port (left, +X) = red, starboard (right, -X) = green
-      const navP = rearProfile(0.68);
-      const navY = navP.botY + (navP.topY - navP.botY) * 0.34;
+      // Wingtip RCS clusters & Wingtip Nav Lights (port +X = red, starboard -X = green)
+      const tipInfo = wingPlanAt(WING.halfSpan);
       for (const [side, mat] of [[1, M.navRed], [-1, M.navGreen]]) {
-        const nx = side * (navP.w + 0.04);
-        bDark.push(placed(new THREE.BoxGeometry(0.10, 0.08, 0.16), [nx - side * 0.03, navY, navP.z]));
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat);
-        bulb.position.set(nx + side * 0.01, navY, navP.z + 0.03);
+        // RCS pod tucked cleanly at wingtip aft corner
+        addRCSCluster(side * (WING.halfSpan + 0.02), tipInfo.yMid + 0.02, tipInfo.teZ + 0.24, side, -1);
+        // Nav light housing at wingtip leading edge
+        const nx = side * (WING.halfSpan + 0.05);
+        const nz = tipInfo.leZ - 0.14;
+        bDark.push(placed(new THREE.BoxGeometry(0.11, 0.08, 0.18), [nx - side * 0.04, tipInfo.yMid + 0.01, nz]));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), mat);
+        bulb.position.set(nx + side * 0.01, tipInfo.yMid + 0.01, nz + 0.05);
         bodyGroup.add(bulb);
       }
 
@@ -2169,74 +2322,51 @@
         foldAxis: 'x',
         foldAngle: -1.48
       });
-      // Port & Starboard main aft legs
+      // Port & Starboard main aft legs (mounted at wing roots for a wide, stable stance)
       for (const side of [1, -1]) {
-        const lx = side * 1.12;
-        const lz = -1.34;
+        const lx = side * 1.18;
+        const lz = -0.92;
+        const lp = wingPlanAt(Math.abs(lx));
+        const uLeg = THREE.MathUtils.clamp((lp.leZ - lz) / lp.chord, 0.15, 0.85);
         buildLandingLeg({
           x: lx,
           z: lz,
-          mountY: bellyYAt(lx, lz) + 0.06,
+          mountY: wingSurfaceY(Math.abs(lx), uLeg, false) + 0.02,
           isNose: false,
-          depRotX: -0.10,
-          depRotZ: side * 0.30,
+          depRotX: -0.08,
+          depRotZ: side * 0.22,
           foldAxis: 'z',
-          foldAngle: -side * 1.42
+          foldAngle: -side * 1.44
         });
       }
 
-      // --- 16. Two ~5.0 m Orange Side Boosters + Heavy Hinged Clamp Arms (total width <= 5.0 m) ---
-      const clampArms = [];
+      // --- 16. Under-Wing Pylons, Clean Hardpoints & Wing-Mounted Orange Boosters ---
       const boosterGroups = [];
+      const pylonP = wingPlanAt(BODY.boosterX);
+      const pylonZ = (pylonP.leZ + pylonP.teZ) * 0.5 + 0.14;
+      const pylonTopY = wingSurfaceY(BODY.boosterX, 0.42, false) + 0.04;
+      const hardpointY = 0.13; // clean flat hardpoint plate below wing
+      const boosterBaseY = hardpointY - BODY.boosterR - 0.03; // -0.32 -> bottom at -0.74 (clears y=-0.82 ground)
+      const boosterBaseZ = pylonZ + 0.24; // slightly forward of wing
 
       for (const side of [-1, 1]) {
-        const attachZ_F = 0.06;
-        const attachZ_A = -1.86;
-        const pF = rearProfile((attachZ_F - BODY.rearZ) / rearLen);
-        const pA = rearProfile((attachZ_A - BODY.rearZ) / rearLen);
-        const mountY = 0.30;
+        const px = side * BODY.boosterX;
+        const pylonH = Math.max(0.10, pylonTopY - hardpointY);
 
-        for (const [zPos, p] of [[attachZ_F, pF], [attachZ_A, pA]]) {
-          const hx = side * (p.w - 0.10);
-          bDark.push(placed(new THREE.BoxGeometry(0.22, 0.34, 0.34), [hx, mountY, zPos]));
-          bMetal.push(placed(new THREE.CylinderGeometry(0.048, 0.048, 0.40, 8), [hx + side * 0.06, mountY, zPos], [Math.PI * 0.5, 0, 0]));
-
-          const armSpan = Math.max(0.08, Math.abs(BODY.boosterX - Math.abs(hx)) - BODY.boosterR * 0.86);
-          for (const jawSign of [1, -1]) {
-            const jawPivot = new THREE.Group();
-            jawPivot.position.set(hx + side * 0.06, mountY + jawSign * 0.13, zPos);
-            bodyGroup.add(jawPivot);
-
-            const jDark = [], jMetal = [];
-            const midX = side * (armSpan * 0.52);
-            const tipX = side * (armSpan + BODY.boosterR * 0.86);
-            const curveY = jawSign * (BODY.boosterR * 0.76);
-            addStrut(jDark, [0, 0, 0], [midX, jawSign * 0.19, 0], 0.052, 8);
-            addStrut(jDark, [midX, jawSign * 0.19, 0], [tipX, curveY, 0], 0.048, 8);
-            const shoeX = side * (armSpan + BODY.boosterR * 0.90);
-            jMetal.push(placed(
-              new THREE.TorusGeometry(BODY.boosterR + 0.045, 0.042, 8, 12, Math.PI * 0.62),
-              [shoeX, -jawSign * 0.13, 0],
-              [0, 0, jawSign > 0 ? (side > 0 ? 0.35 : Math.PI - 0.35 - Math.PI * 0.62) : (side > 0 ? -Math.PI * 0.62 - 0.35 : Math.PI + 0.35)]
-            ));
-            jMetal.push(placed(new THREE.CylinderGeometry(0.024, 0.024, armSpan * 0.65, 8), [midX * 0.65, -jawSign * 0.03, 0.07], [0, 0, Math.PI * 0.5]));
-            jawPivot.add(mergeBucket(jDark, M.darkMetal), mergeBucket(jMetal, M.bareMetal));
-
-            clampArms.push({
-              pivot: jawPivot,
-              side,
-              jawSign,
-              closedRotZ: 0,
-              openRotZ: side * jawSign * 0.52
-            });
-          }
+        // Clean under-wing pylon fairing + flat hardpoint socket plate + two lugs + status light
+        bDark.push(placed(new THREE.BoxGeometry(0.14, pylonH, 1.18), [px, hardpointY + pylonH * 0.5, pylonZ]));
+        bMetal.push(placed(new THREE.BoxGeometry(0.24, 0.032, 0.96), [px, hardpointY, pylonZ]));
+        for (const lz of [-0.30, 0.30]) {
+          bDark.push(placed(new THREE.BoxGeometry(0.10, 0.055, 0.14), [px, hardpointY - 0.035, pylonZ + lz]));
+          bMetal.push(placed(new THREE.CylinderGeometry(0.016, 0.016, 0.14, 6), [px, hardpointY - 0.042, pylonZ + lz], [0, 0, Math.PI * 0.5]));
         }
+        const hpLight = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), side > 0 ? M.navGreen : M.antennaLight);
+        hpLight.position.set(px + side * 0.12, hardpointY + 0.02, pylonZ + 0.38);
+        bodyGroup.add(hpLight);
 
-        // The ~4.95 m cylindrical orange booster
+        // The ~4.80 m cylindrical orange booster hanging under the pylon
         const bGroup = new THREE.Group();
-        const bBaseX = side * BODY.boosterX;
-        const bCenterZ = -0.62;
-        bGroup.position.set(bBaseX, mountY, bCenterZ);
+        bGroup.position.set(px, boosterBaseY, boosterBaseZ);
         bodyGroup.add(bGroup);
 
         const bodyLen = BODY.boosterLen - 1.32;
@@ -2267,13 +2397,13 @@
 
         // External feed pipes, clamps & handwheels along flank
         const pAng = side > 0 ? 0.55 : Math.PI - 0.55;
-        const px = Math.cos(pAng) * (BODY.boosterR + 0.062);
-        const py = Math.sin(pAng) * (BODY.boosterR + 0.062);
-        addStrut(bPartsCopper, [px, py, bodyLen * 0.36], [px, py, -bodyLen * 0.46], 0.036, 8);
-        addStrut(bPartsMetal, [px * 0.85, py + 0.06, bodyLen * 0.14], [px * 0.85, py + 0.06, -bodyLen * 0.42], 0.022, 6);
+        const pipeX = Math.cos(pAng) * (BODY.boosterR + 0.062);
+        const pipeY = Math.sin(pAng) * (BODY.boosterR + 0.062);
+        addStrut(bPartsCopper, [pipeX, pipeY, bodyLen * 0.36], [pipeX, pipeY, -bodyLen * 0.46], 0.036, 8);
+        addStrut(bPartsMetal, [pipeX * 0.85, pipeY + 0.06, bodyLen * 0.14], [pipeX * 0.85, pipeY + 0.06, -bodyLen * 0.42], 0.022, 6);
         for (const vz of [bodyLen * 0.22, -0.14, -bodyLen * 0.30]) {
-          bPartsDark.push(placed(new THREE.BoxGeometry(0.10, 0.10, 0.12), [px, py, vz]));
-          bPartsOchre.push(placed(new THREE.TorusGeometry(0.056, 0.014, 6, 10), [px + side * 0.06, py + 0.03, vz], [0, Math.PI * 0.5, 0]));
+          bPartsDark.push(placed(new THREE.BoxGeometry(0.10, 0.10, 0.12), [pipeX, pipeY, vz]));
+          bPartsOchre.push(placed(new THREE.TorusGeometry(0.056, 0.014, 6, 10), [pipeX + side * 0.06, pipeY + 0.03, vz], [0, Math.PI * 0.5, 0]));
         }
         bPartsMetal.push(placed(new THREE.SphereGeometry(0.14, 12, 10), [side * (BODY.boosterR + 0.05), -0.14, -bodyLen * 0.34]));
 
@@ -2301,13 +2431,27 @@
         bThroat.position.set(0, 0, -bodyLen * 0.5 - 0.36);
         bGroup.add(bThroat);
 
+        // Booster-side dorsal hook / latch blocks that snap onto the wing hardpoint lugs
+        const latchPivots = [];
+        for (const lz of [-0.30, 0.30]) {
+          const zLocal = (pylonZ + lz) - boosterBaseZ;
+          bPartsDark.push(placed(new THREE.BoxGeometry(0.18, 0.08, 0.22), [0, BODY.boosterR + 0.01, zLocal]));
+          const lPivot = new THREE.Group();
+          lPivot.position.set(0, BODY.boosterR + 0.04, zLocal);
+          const lHook = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 0.08), M.bareMetal);
+          lHook.position.set(0, 0.02, 0);
+          lPivot.add(lHook);
+          bGroup.add(lPivot);
+          latchPivots.push(lPivot);
+        }
+
         bGroup.add(
           mergeBucket(bPartsDark, M.darkMetal),
           mergeBucket(bPartsMetal, M.bareMetal),
           mergeBucket(bPartsCopper, M.copperPipe),
           mergeBucket(bPartsOchre, M.patchOchre)
         );
-        boosterGroups.push({ group: bGroup, side, baseX: bBaseX, baseY: mountY, baseZ: bCenterZ });
+        boosterGroups.push({ group: bGroup, latchPivots, side, baseX: px, baseY: boosterBaseY, baseZ: boosterBaseZ });
       }
 
       // --- 17. Merge all opaque buckets first, then add Canopy Glass LAST (renderOrder = 10) ---
@@ -2400,19 +2544,19 @@
           }
         }
 
-        // Boosters & Clamp Arms
+        // Under-wing Boosters (rise ~0.4 m into hardpoint, then dorsal latch blocks snap shut)
         const ct = state.clampT * state.clampT * (3 - 2 * state.clampT);
-        const jawClose = THREE.MathUtils.clamp((ct - 0.25) / 0.75, 0, 1);
-        for (const arm of clampArms) {
-          arm.pivot.rotation.z = THREE.MathUtils.lerp(arm.openRotZ, arm.closedRotZ, jawClose);
-        }
-        const slideOut = 1 - THREE.MathUtils.clamp(ct / 0.65, 0, 1);
+        const dropFrac = 1 - THREE.MathUtils.clamp(ct / 0.75, 0, 1);
+        const latchSnap = THREE.MathUtils.clamp((ct - 0.65) / 0.35, 0, 1);
         const visible = ct > 0.02;
         for (const b of boosterGroups) {
           b.group.visible = visible;
-          b.group.position.x = b.baseX + b.side * slideOut * 1.15;
-          b.group.position.y = b.baseY - slideOut * 0.26;
-          b.group.rotation.z = -b.side * slideOut * 0.14;
+          b.group.position.x = b.baseX;
+          b.group.position.y = b.baseY - dropFrac * 0.40;
+          b.group.rotation.z = 0;
+          for (const lp of b.latchPivots) {
+            lp.rotation.x = THREE.MathUtils.lerp(0.55, 0, latchSnap);
+          }
         }
       };
 
@@ -2442,8 +2586,10 @@
       root.userData = {
         variant: V.name,
         lengthMeters: totalLength,
-        widthMeters: hullWidth,
-        widthWithBoostersMeters: totalWidthWithBoosters,
+        widthMeters: wingSpanMeters,
+        widthWithBoostersMeters: wingSpanMeters,
+        wingSpanMeters,
+        wingAreaM2,
         eyePos,
         setBoosters(attached) { state.boostersAttached = !!attached; },
         setLegsDown(down) { state.legsDown = !!down; },

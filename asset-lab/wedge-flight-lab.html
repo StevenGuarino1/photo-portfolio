@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>The Wedge — Flight Tuning Lab</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14171c; color: #f4ebd0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #stage { position: fixed; inset: 0; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.6s ease; z-index: 20; }
+  #help {
+    position: fixed; left: 12px; bottom: 10px; z-index: 10; font-size: 11px;
+    background: rgba(16,14,12,0.65); padding: 6px 10px; border: 1px solid rgba(244,235,208,0.25);
+    pointer-events: none; line-height: 1.5;
+  }
+  #panel {
+    position: fixed; top: 10px; right: 10px; bottom: 10px; width: 290px; z-index: 15;
+    background: rgba(16,15,14,0.88); border: 1px solid rgba(244,235,208,0.28);
+    display: flex; flex-direction: column; font-size: 11px;
+  }
+  #panel.collapsed { bottom: auto; width: 130px; }
+  #panel.collapsed #panel-body { display: none; }
+  #panel-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 8px; background: rgba(244,235,208,0.08); cursor: pointer; user-select: none;
+  }
+  #panel-body { overflow-y: auto; padding: 8px; flex: 1; }
+  .grp { margin: 8px 0 4px; padding-bottom: 2px; border-bottom: 1px solid rgba(244,235,208,0.2); font-weight: bold; color: #e6a83a; }
+  .row { display: grid; grid-template-columns: 1fr 50px; align-items: center; gap: 4px; margin: 3px 0; }
+  .row label { grid-column: 1 / 2; opacity: 0.85; }
+  .row span { text-align: right; font-variant-numeric: tabular-nums; }
+  .row input[type=range] { grid-column: 1 / 3; width: 100%; accent-color: #e6a83a; margin: 0; }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  button {
+    background: #24211d; color: #f4ebd0; border: 1px solid rgba(244,235,208,0.3);
+    padding: 4px 6px; font: inherit; cursor: pointer; flex: 1 1 auto;
+  }
+  button:hover { background: #363029; }
+  .toggles { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+  .toggles label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="fade"></div>
+<div id="help">
+  Click viewport to lock mouse (Esc releases) · Mouse: stick · W/S: throttle · X: cut · Shift: boost · A/D: rudder · Q/E: roll · H: VTOL/PLANE · Z: assist · V: camera · R: reset
+</div>
+<aside id="panel">
+  <div id="panel-head"><span>TUNING LAB</span><span id="panel-toggle">[−]</span></div>
+  <div id="panel-body">
+    <div class="toggles">
+      <label><input type="checkbox" id="chk-invert" /> Invert Pitch</label>
+      <label><input type="checkbox" id="chk-assist" /> Assist (Training Wheels)</label>
+      <label><input type="checkbox" id="chk-vectors" /> Show Velocity &amp; Lift Vectors</label>
+    </div>
+    <div class="btns">
+      <button data-save="1">Save 1</button><button data-save="2">Save 2</button><button data-save="3">Save 3</button>
+      <button data-load="1">Load 1</button><button data-load="2">Load 2</button><button data-load="3">Load 3</button>
+      <button id="btn-reset">Defaults</button>
+      <button id="btn-copy">Copy JSON</button>
+    </div>
+    <div id="sliders"></div>
+  </div>
+</aside>
+
+<script type="module">
+import * as THREE from 'three';
+import { buildWedge } from './wedge-model.js';
+import { PARAMS, defaultParamValues, createFlight } from './wedge-flight.js';
+import { createPilot } from './wedge-pilot.js';
+
+const stageEl = document.getElementById('stage');
+const fadeEl = document.getElementById('fade');
+
+// --- SCENE & RENDERER ---
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stageEl.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb5c7);
+scene.fog = new THREE.Fog(0x9fb5c7, 650, 2200);
+
+const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 4500);
+
+// Lights (shadow only on the Wedge)
+scene.add(new THREE.HemisphereLight(0xdce9f5, 0x4b463d, 0.85));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.45);
+sun.position.set(400, 900, 350);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.near = 100;
+sun.shadow.camera.far = 2200;
+const sc = 40;
+sun.shadow.camera.left = -sc; sun.shadow.camera.right = sc;
+sun.shadow.camera.top = sc; sun.shadow.camera.bottom = -sc;
+scene.add(sun);
+scene.add(sun.target);
+
+// --- CONSTANTS: DOME, SKY WELL, PAD ---
+const CITY_R = 1450;
+const DOME_R = 1500;
+const OCULUS_R = 125;
+const WELL_X = 700, WELL_Z = -400, WELL_R = 260;
+const PAD_TOWER_H = 150;
+// Pad tower on the Sky Well's rim (west side facing downtown)
+const PAD_X = WELL_X - WELL_R - 14;
+const PAD_Z = WELL_Z;
+const PAD_R = 2.6; // 5.2 m diameter
+
+// --- GROUND DISC WITH SKY WELL HOLE ---
+const groundShape = new THREE.Shape();
+groundShape.absarc(0, 0, CITY_R, 0, Math.PI * 2, false);
+const wellHole = new THREE.Path();
+wellHole.absarc(WELL_X, -WELL_Z, WELL_R, 0, Math.PI * 2, true);
+groundShape.holes.push(wellHole);
+const groundGeo = new THREE.ShapeGeometry(groundShape, 72);
+groundGeo.rotateX(-Math.PI / 2);
+const groundMesh = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ color: 0x3b3d40 }));
+groundMesh.receiveShadow = true;
+scene.add(groundMesh);
+
+// Sky Well rim ring + faint updraft cylinder visual
+const rimGeo = new THREE.RingGeometry(WELL_R, WELL_R + 10, 64);
+rimGeo.rotateX(-Math.PI / 2);
+const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshLambertMaterial({ color: 0x8f7a56 }));
+rimMesh.position.set(WELL_X, 0.2, WELL_Z);
+scene.add(rimMesh);
+
+const updraftMesh = new THREE.Mesh(
+  new THREE.CylinderGeometry(WELL_R * 0.9, WELL_R * 0.9, 900, 32, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xd9f2ff, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false })
+);
+updraftMesh.position.set(WELL_X, 450, WELL_Z);
+scene.add(updraftMesh);
+
+// --- GLASS DOME WITH OCULUS, 2 IRON BANDS, 10 RIBS ---
+const oculusTheta = Math.asin(OCULUS_R / DOME_R);
+const domeGeo = new THREE.SphereGeometry(DOME_R, 48, 24, 0, Math.PI * 2, oculusTheta, Math.PI / 2 - oculusTheta);
+const domeMat = new THREE.MeshBasicMaterial({
+  color: 0xcbe4f5, transparent: true, opacity: 0.14, side: THREE.BackSide, depthWrite: false
+});
+scene.add(new THREE.Mesh(domeGeo, domeMat));
+
+const ironMat = new THREE.MeshLambertMaterial({ color: 0x2b2d30 });
+// 2 iron bands at 35% and 70% height
+for (const frac of [0.35, 0.70]) {
+  const y = DOME_R * frac;
+  const r = Math.sqrt(DOME_R * DOME_R - y * y);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(r, 4.5, 8, 64), ironMat);
+  band.rotation.x = Math.PI / 2;
+  band.position.y = y;
+  scene.add(band);
+}
+// Oculus ring
+const oculusY = Math.sqrt(DOME_R * DOME_R - OCULUS_R * OCULUS_R);
+const oculusRing = new THREE.Mesh(new THREE.TorusGeometry(OCULUS_R, 5, 8, 48), ironMat);
+oculusRing.rotation.x = Math.PI / 2;
+oculusRing.position.y = oculusY;
+scene.add(oculusRing);
+
+// 10 ribs
+const ribCurvePts = [];
+for (let i = 0; i <= 20; i++) {
+  const t = oculusTheta + (Math.PI / 2 - oculusTheta) * (i / 20);
+  ribCurvePts.push(new THREE.Vector3(Math.sin(t) * DOME_R, Math.cos(t) * DOME_R, 0));
+}
+const ribGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribCurvePts), 24, 3.5, 6, false);
+for (let i = 0; i < 10; i++) {
+  const rib = new THREE.Mesh(ribGeo, ironMat);
+  rib.rotation.y = (i / 10) * Math.PI * 2;
+  scene.add(rib);
+}
+
+// --- PROCEDURAL CITY (INSTANCED BOXES + COLLIDER LIST) ---
+const boxes = []; // { minX, maxX, minY, maxY, minZ, maxZ }
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+const rand = rng(18018);
+
+// Pad tower (solid box + 5.2m landing disc on top)
+const padHalf = 11;
+boxes.push({
+  minX: PAD_X - padHalf, maxX: PAD_X + padHalf,
+  minY: 0, maxY: PAD_TOWER_H,
+  minZ: PAD_Z - padHalf, maxZ: PAD_Z + padHalf,
+});
+const padTowerMesh = new THREE.Mesh(
+  new THREE.BoxGeometry(padHalf * 2, PAD_TOWER_H, padHalf * 2),
+  new THREE.MeshLambertMaterial({ color: 0x5c5b58 })
+);
+padTowerMesh.position.set(PAD_X, PAD_TOWER_H / 2, PAD_Z);
+padTowerMesh.receiveShadow = true;
+scene.add(padTowerMesh);
+
+const padDisc = new THREE.Mesh(
+  new THREE.CylinderGeometry(PAD_R, PAD_R, 0.35, 32),
+  new THREE.MeshLambertMaterial({ color: 0xd9a441 })
+);
+padDisc.position.set(PAD_X, PAD_TOWER_H + 0.175, PAD_Z);
+padDisc.receiveShadow = true;
+scene.add(padDisc);
+
+// Generate downtown towers + outer low blocks + spires on street grid
+const instances = []; // { x, y, z, w, h, d, color }
+function inWell(x, z, margin) {
+  return Math.hypot(x - WELL_X, z - WELL_Z) < WELL_R + margin;
+}
+function nearPad(x, z) {
+  return Math.hypot(x - PAD_X, z - PAD_Z) < 36;
+}
+
+// Street grid: blocks ~45m + 9m side street or 14m main street
+for (let gx = -18; gx <= 18; gx++) {
+  for (let gz = -18; gz <= 18; gz++) {
+    const streetX = (gx % 4 === 0) ? 14 : 9;
+    const streetZ = (gz % 4 === 0) ? 14 : 9;
+    const cx = gx * (46 + streetX);
+    const cz = gz * (46 + streetZ);
+    const dist = Math.hypot(cx, cz);
+    if (dist > CITY_R - 70 || inWell(cx, cz, 45) || nearPad(cx, cz)) continue;
+
+    const isDowntown = dist < 420;
+    if (isDowntown && rand() < 0.78) {
+      const w = 25 + rand() * 25;
+      const d = 25 + rand() * 25;
+      const h = 60 + Math.pow(rand(), 1.3) * 220;
+      const shade = 0.32 + rand() * 0.22;
+      instances.push({ x: cx, y: h / 2, z: cz, w, h, d, color: new THREE.Color().setRGB(shade, shade * 0.98, shade * 0.94) });
+      boxes.push({ minX: cx - w / 2, maxX: cx + w / 2, minY: 0, maxY: h, minZ: cz - d / 2, maxZ: cz + d / 2 });
+    } else if (!isDowntown && rand() < 0.42) {
+      const w = 22 + rand() * 24;
+      const d = 22 + rand() * 24;
+      const h = 10 + rand() * 30;
+      const shade = 0.28 + rand() * 0.16;
+      instances.push({ x: cx, y: h / 2, z: cz, w, h, d, color: new THREE.Color().setRGB(shade, shade * 0.96, shade * 0.92) });
+      boxes.push({ minX: cx - w / 2, maxX: cx + w / 2, minY: 0, maxY: h, minZ: cz - d / 2, maxZ: cz + d / 2 });
+    }
+  }
+}
+
+// A few thin spires
+for (let i = 0; i < 8; i++) {
+  const ang = (i / 8) * Math.PI * 2 + 0.3;
+  const r = 180 + rand() * 320;
+  const x = Math.cos(ang) * r, z = Math.sin(ang) * r;
+  if (inWell(x, z, 30) || nearPad(x, z)) continue;
+  const h = 240 + rand() * 140;
+  instances.push({ x, y: h / 2, z, w: 6, h, d: 6, color: new THREE.Color(0x6e6a63) });
+  boxes.push({ minX: x - 3, maxX: x + 3, minY: 0, maxY: h, minZ: z - 3, maxZ: z + 3 });
+}
+
+const cityGeo = new THREE.BoxGeometry(1, 1, 1);
+const cityMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const cityMesh = new THREE.InstancedMesh(cityGeo, cityMat, instances.length);
+const _dummy = new THREE.Object3D();
+instances.forEach((b, i) => {
+  _dummy.position.set(b.x, b.y, b.z);
+  _dummy.scale.set(b.w, b.h, b.d);
+  _dummy.updateMatrix();
+  cityMesh.setMatrixAt(i, _dummy.matrix);
+  cityMesh.setColorAt(i, b.color);
+});
+cityMesh.instanceMatrix.needsUpdate = true;
+if (cityMesh.instanceColor) cityMesh.instanceColor.needsUpdate = true;
+scene.add(cityMesh);
+
+// --- ENVIRONMENT CALLBACKS (hit, ground, wind) ---
+const env = {
+  hit(x, y, z, r) {
+    // 1. Inside surface of glass dome (open oculus at top)
+    if (y >= 0) {
+      const dist = Math.hypot(x, y, z);
+      const horiz = Math.hypot(x, z);
+      const inOculus = y > oculusY - 20 && horiz < OCULUS_R;
+      if (!inOculus && dist + r > DOME_R && dist > 1) {
+        const nx = -x / dist, ny = -y / dist, nz = -z / dist;
+        const depth = (dist + r) - DOME_R;
+        return { x: x + nx * depth, y: y + ny * depth, z: z + nz * depth, nx, ny, nz, depth };
+      }
+    }
+    // 2. City & pad tower AABBs
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (x + r < b.minX || x - r > b.maxX || y + r < b.minY || y - r > b.maxY || z + r < b.minZ || z - r > b.maxZ) continue;
+      const cx = Math.max(b.minX, Math.min(x, b.maxX));
+      const cy = Math.max(b.minY, Math.min(y, b.maxY));
+      const cz = Math.max(b.minZ, Math.min(z, b.maxZ));
+      const dx = x - cx, dy = y - cy, dz = z - cz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < r * r) {
+        const d = Math.sqrt(d2);
+        let nx = 0, ny = 1, nz = 0, depth = r;
+        if (d > 1e-4) {
+          nx = dx / d; ny = dy / d; nz = dz / d;
+          depth = r - d;
+        }
+        return { x: x + nx * depth, y: y + ny * depth, z: z + nz * depth, nx, ny, nz, depth };
+      }
+    }
+    return null;
+  },
+  ground(x, z, y) {
+    // On pad tower roof?
+    if (Math.abs(x - PAD_X) <= padHalf && Math.abs(z - PAD_Z) <= padHalf && y >= PAD_TOWER_H - 2) {
+      return PAD_TOWER_H + 0.35;
+    }
+    // Over Sky Well hole -> -Infinity
+    if (Math.hypot(x - WELL_X, z - WELL_Z) < WELL_R) return -Infinity;
+    // Outside city disc
+    if (Math.hypot(x, z) > CITY_R + 40) return -Infinity;
+    return 0;
+  },
+  wind(x, y, z, out) {
+    out.set(0, 0, 0);
+    if (y > -50 && y < 900) {
+      const r = Math.hypot(x - WELL_X, z - WELL_Z);
+      if (r < 320) {
+        const radial = 1 - r / 320;
+        const heightFade = y > 750 ? (900 - y) / 150 : 1;
+        out.y = 9.0 * radial * Math.max(0, heightFade);
+      }
+    }
+  },
+};
+
+// --- BUILD THE WEDGE ---
+const wedge = buildWedge();
+wedge.traverse(o => { if (o.isMesh) o.castShadow = true; });
+scene.add(wedge);
+
+// Debug arrows (velocity + lift)
+const velArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(), 1, 0x3ad1ff);
+const liftArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(), 1, 0x6dff6d);
+velArrow.visible = false;
+liftArrow.visible = false;
+scene.add(velArrow, liftArrow);
+
+// Scrape sparks pool
+const sparks = [];
+const sparkMat = new THREE.SpriteMaterial({ color: 0xff8c2b, transparent: true });
+function spawnSparks(x, y, z) {
+  for (let i = 0; i < 6; i++) {
+    const sp = new THREE.Sprite(sparkMat.clone());
+    sp.position.set(x, y, z);
+    sp.scale.setScalar(0.55);
+    scene.add(sp);
+    sparks.push({
+      mesh: sp,
+      vx: (Math.random() - 0.5) * 14,
+      vy: 2 + Math.random() * 8,
+      vz: (Math.random() - 0.5) * 14,
+      life: 0.35 + Math.random() * 0.25,
+    });
+  }
+}
+
+// --- FLIGHT + PILOT ---
+const currentParams = defaultParamValues();
+const flight = createFlight(currentParams);
+const pilot = createPilot({ dom: stageEl, params: currentParams });
+// test hook (Claude): window.__lab.override = { pitch, roll, yaw, throttle, ... } forces controls for scripted tests
+window.__lab = { flight, pilot, env, override: null };
+
+const START_POSE = { x: PAD_X, y: PAD_TOWER_H + 0.35, z: PAD_Z, yaw: -Math.PI / 2 };
+let camMode = 'chase';
+let crashTimer = 0;
+
+function resetToPad() {
+  flight.reset(START_POSE);
+  pilot.controls.throttle = 0;
+  crashTimer = 0;
+  fadeEl.style.opacity = '0';
+}
+resetToPad();
+
+pilot.setCallbacks({
+  onCamera: () => { camMode = camMode === 'chase' ? 'cockpit' : 'chase'; },
+  onReset: resetToPad,
+});
+
+// Pointer lock & input forwarding
+renderer.domElement.addEventListener('click', () => {
+  if (document.pointerLockElement !== renderer.domElement) {
+    renderer.domElement.requestPointerLock();
+  }
+});
+window.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === renderer.domElement) {
+    pilot.onMouseMove(e.movementX, e.movementY);
+  }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
+  pilot.onKey(e.code, true);
+});
+window.addEventListener('keyup', (e) => pilot.onKey(e.code, false));
+
+// --- SLIDER PANEL ---
+const panelEl = document.getElementById('panel');
+document.getElementById('panel-head').addEventListener('click', () => {
+  panelEl.classList.toggle('collapsed');
+  document.getElementById('panel-toggle').textContent = panelEl.classList.contains('collapsed') ? '[+]' : '[−]';
+});
+
+const slidersEl = document.getElementById('sliders');
+const sliderRefs = {};
+const groups = {};
+for (const key in PARAMS) {
+  const meta = PARAMS[key];
+  (groups[meta.group] ||= []).push({ key, meta });
+}
+for (const gName in groups) {
+  const hdr = document.createElement('div');
+  hdr.className = 'grp';
+  hdr.textContent = gName;
+  slidersEl.appendChild(hdr);
+  for (const { key, meta } of groups[gName]) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const lbl = document.createElement('label');
+    lbl.textContent = meta.label;
+    const val = document.createElement('span');
+    val.textContent = meta.value;
+    const inp = document.createElement('input');
+    inp.type = 'range';
+    inp.min = meta.min; inp.max = meta.max; inp.step = meta.step; inp.value = meta.value;
+    inp.addEventListener('input', () => {
+      const n = parseFloat(inp.value);
+      currentParams[key] = n;
+      val.textContent = n;
+      flight.setParams(currentParams);
+      pilot.setParams(currentParams);
+    });
+    row.append(lbl, val, inp);
+    slidersEl.appendChild(row);
+    sliderRefs[key] = { inp, val };
+  }
+}
+
+function applyParamSet(obj) {
+  for (const k in PARAMS) {
+    if (typeof obj[k] === 'number') {
+      currentParams[k] = obj[k];
+      sliderRefs[k].inp.value = obj[k];
+      sliderRefs[k].val.textContent = obj[k];
+    }
+  }
+  flight.setParams(currentParams);
+  pilot.setParams(currentParams);
+}
+
+document.querySelectorAll('[data-save]').forEach(btn => btn.addEventListener('click', () => {
+  localStorage.setItem('wedge_preset_' + btn.dataset.save, JSON.stringify(currentParams));
+}));
+document.querySelectorAll('[data-load]').forEach(btn => btn.addEventListener('click', () => {
+  const raw = localStorage.getItem('wedge_preset_' + btn.dataset.load);
+  if (raw) applyParamSet(JSON.parse(raw));
+}));
+document.getElementById('btn-reset').addEventListener('click', () => applyParamSet(defaultParamValues()));
+document.getElementById('btn-copy').addEventListener('click', () => {
+  navigator.clipboard?.writeText(JSON.stringify(currentParams, null, 2));
+});
+
+const chkInvert = document.getElementById('chk-invert');
+const chkAssist = document.getElementById('chk-assist');
+const chkVectors = document.getElementById('chk-vectors');
+chkInvert.addEventListener('change', () => pilot.setParams({ invertPitch: chkInvert.checked }));
+chkAssist.addEventListener('change', () => { pilot.controls.assist = chkAssist.checked ? 1 : 0; });
+
+// --- MAIN LOOP ---
+const camOut = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 64 };
+const _dir = new THREE.Vector3();
+let lastTime = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  pilot.update(dt, flight.state);
+  chkAssist.checked = !!pilot.controls.assist;
+  if (window.__lab.override) Object.assign(pilot.controls, window.__lab.override);
+
+  flight.step(dt, pilot.controls, env);
+
+  // Fell into Sky Well -> reset
+  if (flight.state.pos.y < -180 && !flight.state.crashed) {
+    flight.state.crashed = true;
+    crashTimer = 0.001;
+    fadeEl.style.opacity = '1';
+  }
+
+  // Drain flight events
+  while (flight.events.length) {
+    const ev = flight.events.shift();
+    if (ev.type === 'scrape') {
+      spawnSparks(ev.x, ev.y, ev.z);
+      pilot.playImpact('scrape', ev.speed);
+    } else if (ev.type === 'bump') {
+      spawnSparks(ev.x, ev.y, ev.z);
+      pilot.playImpact('bump', ev.speed);
+    } else if (ev.type === 'crash') {
+      pilot.playImpact('crash', ev.speed);
+      crashTimer = 0.001;
+      fadeEl.style.opacity = '1';
+    }
+  }
+
+  if (crashTimer > 0) {
+    crashTimer += dt;
+    if (crashTimer >= 0.65) resetToPad();
+  }
+
+  // Sync Wedge 3D model
+  wedge.position.copy(flight.state.pos);
+  wedge.quaternion.copy(flight.state.quat);
+  if (wedge.userData) {
+    wedge.userData.setLegsDown?.(flight.state.legsDown);
+    wedge.userData.setBoosters?.(pilot.controls.boost && flight.state.throttle > 0.05);
+    wedge.userData.setShutters?.(camMode !== 'cockpit');
+    wedge.userData.update?.(dt);
+  }
+
+  // Keep sun shadow frustum centred on the Wedge
+  sun.position.set(flight.state.pos.x + 400, flight.state.pos.y + 900, flight.state.pos.z + 350);
+  sun.target.position.copy(flight.state.pos);
+
+  // Update debug vectors
+  const showVec = chkVectors.checked;
+  velArrow.visible = showVec && flight.state.vel.lengthSq() > 1;
+  liftArrow.visible = showVec && flight.state.liftVec.lengthSq() > 100;
+  if (velArrow.visible) {
+    const len = flight.state.vel.length();
+    velArrow.position.copy(flight.state.pos);
+    velArrow.setDirection(_dir.copy(flight.state.vel).divideScalar(len));
+    velArrow.setLength(Math.min(25, len * 0.3));
+  }
+  if (liftArrow.visible) {
+    const len = flight.state.liftVec.length();
+    liftArrow.position.copy(flight.state.pos);
+    liftArrow.setDirection(_dir.copy(flight.state.liftVec).divideScalar(len));
+    liftArrow.setLength(Math.min(25, len / 3000));
+  }
+
+  // Update sparks
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    s.life -= dt;
+    if (s.life <= 0) {
+      scene.remove(s.mesh);
+      s.mesh.material.dispose();
+      sparks.splice(i, 1);
+      continue;
+    }
+    s.vy -= 18 * dt;
+    s.mesh.position.x += s.vx * dt;
+    s.mesh.position.y += s.vy * dt;
+    s.mesh.position.z += s.vz * dt;
+    s.mesh.material.opacity = s.life * 2;
+  }
+
+  // Camera, HUD, Audio
+  pilot.camera(camMode, flight.state, wedge.userData?.eyePos, camOut);
+  camera.position.copy(camOut.pos);
+  camera.quaternion.copy(camOut.quat);
+  if (Math.abs(camera.fov - camOut.fov) > 0.05) {
+    camera.fov = camOut.fov;
+    camera.updateProjectionMatrix();
+  }
+
+  renderer.render(scene, camera);
+  pilot.hud(flight.state);
+  pilot.audio(flight.state);
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

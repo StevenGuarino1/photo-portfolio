@@ -57,6 +57,12 @@ export const PARAMS = {
   stickReturn:    { value: 0,     min: 0,    max: 3.0,  step: 0.1,   group: 'Pilot',    label: 'Stick Drift Back (s, 0 = holds)' },
   fovBase:        { value: 64,    min: 48,   max: 85,   step: 1,     group: 'Pilot',    label: 'Base FOV (deg)' },
   fovSpeedGain:   { value: 0.16,  min: 0.0,  max: 0.4,  step: 0.01,  group: 'Pilot',    label: 'FOV Speed Gain' },
+  // Air inside the dome (wedge-air.js, Claude 12-07) - read by the lab/game, not by the physics
+  hazeDensity:    { value: 0.0011,min: 0,    max: 0.004,step: 0.0001,group: 'Air',      label: 'Haze Density (per m, at ground)' },
+  hazeHeight:     { value: 300,   min: 60,   max: 1500, step: 10,    group: 'Air',      label: 'Haze Height (m)' },
+  dustAmount:     { value: 1,     min: 0,    max: 1,    step: 0.05,  group: 'Air',      label: 'Dust Amount' },
+  dustStreak:     { value: 0.06,  min: 0,    max: 0.2,  step: 0.005, group: 'Air',      label: 'Dust Streak (s of blur)' },
+  dustOpacity:    { value: 0.55,  min: 0,    max: 1,    step: 0.05,  group: 'Air',      label: 'Dust Brightness' },
 };
 
 const FIXED_DT = 1 / 120;

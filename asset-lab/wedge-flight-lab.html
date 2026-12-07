@@ -78,6 +78,8 @@ import * as THREE from 'three';
 import { buildWedge } from './wedge-model.js';
 import { PARAMS, defaultParamValues, createFlight } from './wedge-flight.js';
 import { createPilot } from './wedge-pilot.js';
+import { installHeightFog, createDust } from './wedge-air.js';
+installHeightFog({ baseY: 0 });   // before any material compiles
 
 const stageEl = document.getElementById('stage');
 const fadeEl = document.getElementById('fade');
@@ -92,7 +94,8 @@ stageEl.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fb5c7);
-scene.fog = new THREE.Fog(0x9fb5c7, 650, 2200);
+scene.fog = new THREE.Fog(0xb4c2cf, 0.0011, 300);   // height haze: near = density/m, far = scale height (wedge-air.js)
+const dust = createDust({ scene });
 
 const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 4500);
 
@@ -587,6 +590,9 @@ function animate(now) {
   pilot.camera(camMode, flight.state, wedge.userData?.eyePos, camOut);
   camera.position.copy(camOut.pos);
   camera.quaternion.copy(camOut.quat);
+  scene.fog.near = currentParams.hazeDensity; scene.fog.far = currentParams.hazeHeight;
+  camera.updateMatrixWorld();
+  dust.update(camera, flight.state.vel, { amount: currentParams.dustAmount, streak: currentParams.dustStreak, opacity: currentParams.dustOpacity });
   if (Math.abs(camera.fov - camOut.fov) > 0.05) {
     camera.fov = camOut.fov;
     camera.updateProjectionMatrix();

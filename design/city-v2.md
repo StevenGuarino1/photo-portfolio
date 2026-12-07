@@ -111,6 +111,17 @@ research/university campus, light industry by the rim with freight lifts.
 6. Metro = fast travel between districts; stations = where crowds spawn.
 7. Underground drawn separately (only when you're in it), so doubling the space doesn't double the cost.
 
+## Steven's calls on the improvements (2026-12-07)
+- GOAL (Steven): a real simulation-scale city: represent everything ~1M people would actually need, at true
+  scale. A metro running through fields and fields of crops = good. Talk it through a while before building.
+- PAUSED: wind for gliders, daily commute, Sky Well cross-section.
+- YES: drivable hills. Land stays steep and dramatic in places; main roads gentle, a few steep streets,
+  switchbacks up the steep ridges. Not every slope needs a road.
+- YES: build in rings / one district at a time.
+- YES: metro as fast travel (placeholder for now). Draft system: driverless metro, one ring line + spokes
+  (fits a round city), elevated through the farm fields, underground in the core; quiet trams on the top
+  instead of buses; separate automated freight tunnels; big lifts between levels at stations.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

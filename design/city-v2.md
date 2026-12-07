@@ -142,6 +142,28 @@ research/university campus, light industry by the rim with freight lifts.
   - Health: many small clinics + one big medical centre; drones carry medicine.
   - Dome upkeep: robot crawlers on the ribs.
 
+## Second pass: gaps found (Claude 2026-12-07, proposed)
+- PRESSURE (biggest realism point): 18 km is right at the Armstrong limit (~19 km): outside air ~7% of sea
+  level, ~-56 C. The dome MUST be pressurised. So: the Gate is an airlock for craft; a breach is the city's
+  worst nightmare -> pressure bulkheads, emergency shelters, masks. Dome glass also blocks the strong UV.
+- FIRE in a sealed dome is deadly: fire breaks between districts, fireproof materials, fast drones.
+- DEATH: no cemeteries (no space). Human composting (real, legal in several US states) feeds the memorial
+  forest. Ties the forest to the story.
+- POPULATION CAP: a closed world can't grow; birth permits / waiting lists = story tension.
+- ECOSYSTEM: crops need pollinators (bees or robot pollinators), birds, soil microbes. Biosphere 2's failures
+  came from missing pieces like this. A biodiversity lab / seed and species vault.
+- TRADE: what does the city export / need from outside? Other floating cities + salvage runs to the ruined
+  Earth. This could be the missing REASON to fly down to Earth (parked carrier problem).
+- LEISURE for the rich: lake beach, sports fields, theatres, gliding club, the cart lanes as scenic routes.
+- GOVERNMENT: civic centre / council (or the 'king'), courts, records.
+- CARTS: wireless charging strips in the lanes.
+- YEAR (proposal): ~2200. Far enough for fusion + lift tech; close enough that the city still remembers
+  today's cities.
+
+## PIN: Earth below (Steven 2026-12-07, later)
+- See Earth from the city: ruined cities, maybe something huge roaming. What apocalypse reads best from 18 km
+  up? Its own idea session later.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

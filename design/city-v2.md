@@ -50,6 +50,40 @@ Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-or
   vineyards), aqueduct + river with waterfalls, glowing greenhouse/vertical-farm towers, villages and estates
   with a scenic train loop, pastures with animals, seed vault / Earth archive, orchards, lake fishery docks.
 
+## Steven's calls after flying round 26 (2026-12-07)
+- Go a REALISTIC route. Bigger, so buildings can spread out: it still feels too dense; every mound has a pile
+  of buildings on it. Split the city into separate neighbourhoods with green between them.
+- The RIM = the booster that holds the city up = overcrowded pile of houses where the poor live (not horrific).
+  Steven will send a reference picture.
+- YES: tall glass grow towers glowing pink/purple at night (feeding a lot of people). Forest = the dome's air.
+- NO: Roman aqueduct, lots of villages. Instead: a couple of nice villages + 1-2 grand estates (the 'king').
+
+## Systems the dome needs (Claude's draft 2026-12-07, for discussion)
+Assumption: ~1 million people (~250k wealthy on top, ~750k in the rim and below). Underground = as big as the
+surface, several levels. Rough shares; nothing decided.
+- FOOD (biggest system). Real closed-loop studies need ~40-50 m2 of lit growing area per person: for 1M people
+  that is more than the whole surface, so food MUST stack. Grow towers (above, glow pink at night) + farm halls
+  (underground, many levels, LED) + sunlit terraces/orchards (above, showpiece). Protein: fish tanks, cultured
+  meat vats (underground). Near: water and recycling.
+- AIR. Crops already make most of the oxygen. Forest = the big backup lung and stabiliser + rain cycle + cooling.
+  Air plants (CO2 scrubbers, fans, ducts) underground with vent stacks showing on the surface.
+- WATER. Lake = main reservoir (above). Cisterns + treatment/recycling plant underground, under the lake.
+- WASTE / RECYCLING. Sewage -> farm fertiliser, trash -> raw material. Underground, next to farm halls and
+  industry, far from the rich.
+- POWER. Reactor deep under the centre, small footprint. Solar film on the dome as backup.
+- LIFT / BOOSTER. The engines in the rim + underside that hold the city up. Rim slum = the workers who run it.
+- HEAT. Everything makes heat; radiator fins on the underside and outside the rim (visible from outside).
+- INDUSTRY. Fabrication, metalwork, repair. Mostly underground near the rim (workers) with freight lifts.
+- TRANSPORT. Metro + freight tunnels below; roads/trams above; craft ports + cargo docks at the Gate / rim.
+- STORAGE. Warehouses, seed vault, spare parts: underground.
+- DATA CENTRES. Underground; their heat warms the farm halls.
+- SERVICES. Hospitals, schools, security, government (palace/estate), markets, offices (finance in the core).
+- SECURITY LINE. Gates/checkpoints between the rim slum and the top (story beat).
+- DOME UPKEEP. Glass-repair gantries/drones riding the ribs.
+- MEMORY / CULTURE. Earth Memorial, museums, parks (above).
+Above-ground PRODUCTIVE districts: grow-tower farm district, terraced farms, Gate port + cargo, finance core,
+research/university campus, light industry by the rim with freight lifts.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

@@ -48,6 +48,8 @@ export function createPilot({ dom, params }) {
   let smoothRoll = 0;
   // Keyboard stick state (kb mode): ramps toward the held direction, re-centres on release
   let kbPitch = 0, kbRoll = 0;
+  let chaseView = false;       // set by camera(): true = third person, boxes move out and down
+  const SHOW_PITCH_LADDER = false; // hidden for now (Steven 12-07)
 
   // Scratchpad for camera math
   const _fwd = new THREE.Vector3();
@@ -310,6 +312,7 @@ export function createPilot({ dom, params }) {
 
   function camera(mode, flightState, modelEyeLocal, out) {
     if (!flightState || !out) return;
+    chaseView = mode !== 'cockpit';
     const pos = flightState.pos;
     const quat = flightState.quat;
     const vel = flightState.vel;
@@ -403,7 +406,8 @@ export function createPilot({ dom, params }) {
     const pitchRad = Math.asin(THREE.MathUtils.clamp(_fwd.y, -1, 1));
     const rollRad = Math.atan2(-_right.y, Math.hypot(_right.x, _right.z));
 
-    // --- ARTIFICIAL HORIZON & PITCH LADDER (centre) ---
+    // --- ARTIFICIAL HORIZON & PITCH LADDER (centre) --- (hidden: SHOW_PITCH_LADDER)
+    if (SHOW_PITCH_LADDER) {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, 105, 0, Math.PI * 2);
@@ -430,6 +434,7 @@ export function createPilot({ dom, params }) {
     }
     ctx.setLineDash([]);
     ctx.restore();
+    }
 
     // Centre boresight mark
     ctx.strokeStyle = cream;
@@ -441,8 +446,9 @@ export function createPilot({ dom, params }) {
     ctx.stroke();
 
     // --- LEFT READOUT: AIRSPEED & THROTTLE ---
-    const lx = cx - 185;
-    const boxY = cy - 62;
+    // Chase view: boxes sit further out and lower, clear of the aircraft
+    const lx = cx - (chaseView ? 300 : 185);
+    const boxY = chaseView ? cy + 90 : cy - 62;
     ctx.fillStyle = panel;
     ctx.fillRect(lx - 58, boxY, 72, 124);
     ctx.strokeStyle = dim;
@@ -471,7 +477,7 @@ export function createPilot({ dom, params }) {
     ctx.fillText(`${Math.round(flightState.throttle * 100)}%`, lx + 8, boxY + 112);
 
     // --- RIGHT READOUT: ALT, VSI, G, AoA ---
-    const rx = cx + 185;
+    const rx = cx + (chaseView ? 300 : 185);
     ctx.fillStyle = panel;
     ctx.fillRect(rx - 14, boxY, 82, 124);
     ctx.strokeStyle = dim;
@@ -548,6 +554,42 @@ export function createPilot({ dom, params }) {
     ctx.beginPath();
     ctx.arc(sx + stickX * (sr - 4), sy + stickY * (sr - 4), 4.5, 0, Math.PI * 2);
     ctx.fill();
+
+    // --- ON-SCREEN CONTROLS (bottom left) ---
+    const kbOn = p.kbMode;
+    const lines = kbOn ? [
+      'KEYBOARD (K = mouse)',
+      'W / S   pitch nose down / up',
+      'A / D   roll left / right',
+      'Q / E   rudder left / right',
+      'T / G   throttle up / down',
+      'Shift   boost   Space  centre',
+      'Z assist   X cut   H mode',
+      'V camera   R reset',
+    ] : [
+      'MOUSE (K = keyboard)',
+      'Mouse   stick (pitch + roll)',
+      'W / S   throttle up / down',
+      'A / D   rudder left / right',
+      'Q / E   roll left / right',
+      'Shift   boost   Space  centre',
+      'Z assist   X cut   H mode',
+      'V camera   R reset',
+    ];
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'left';
+    const lineH = 15;
+    const boxW = 214, boxH = lines.length * lineH + 14;
+    const bx = 14, by = hudH - boxH - 14;
+    ctx.fillStyle = panel;
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeStyle = dim;
+    ctx.strokeRect(bx, by, boxW, boxH);
+    lines.forEach((t, i) => {
+      ctx.fillStyle = i === 0 ? cream : dim;
+      ctx.font = i === 0 ? 'bold 11px monospace' : '11px monospace';
+      ctx.fillText(t, bx + 8, by + 18 + i * lineH);
+    });
 
     ctx.restore();
   }

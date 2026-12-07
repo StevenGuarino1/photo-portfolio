@@ -164,6 +164,11 @@ research/university campus, light industry by the rim with freight lifts.
 - See Earth from the city: ruined cities, maybe something huge roaming. What apocalypse reads best from 18 km
   up? Its own idea session later.
 
+## NEXT (handoff 2026-12-07 evening)
+1. Needs list sized to ~1M people (future-tech lens), with above/below placement.
+2. Surface land-use map (radius 5 km, not locked).
+3. Transport network, then one card per district.
+
 ## Still to talk
 1. ~~Scale~~ (decided).
 2. Centre structure: the Spine vs the Earth Memorial.

@@ -1030,6 +1030,9 @@
       return best;
     };
 
+    const OLD_LOTS = /[?&]lots=old/.test(location.search);
+    let lotGuard = null; // (Claude 12-07) set while filling block interiors behind the 21c street fronts
+    const fillPolys = [];
     const faces = [];
     const blocks = [], lots = [], polyLots = [];
     C.solid = [];
@@ -1133,7 +1136,10 @@
           const a2 = polyArea(poly);
           if (a2 < 90) return;
           const ob = minOBB(poly);
-          if (depth >= 10 || a2 <= dd.lotArea * (0.75 + r() * 0.55) || Math.min(ob.w, ob.h) < dd.minW) {
+          // (Claude 12-07) interior fill: a piece touching the 21c street fronts is cut smaller, not kept whole
+          const forceSplit = !!lotGuard && lotGuard(poly);
+          if (forceSplit && (depth >= 18 || a2 < 160)) return;
+          if (!forceSplit && (depth >= 10 || a2 <= dd.lotArea * (0.75 + r() * 0.55) || Math.min(ob.w, ob.h) < dd.minW)) {
             const lc = polyCenter(poly);
             if (onRoad(lc[0], lc[1], 2.5) || segDist(lc[0], lc[1], CANAL) < CANAL_W + 5) return;
             if (wellMargin(lc[0], lc[1]) < 42) return;
@@ -1163,6 +1169,7 @@
             if (rectFits) {
               const b = Math.min(...rectC.map(([pu, pv]) => H(pu, pv))) - 1.5;
               const t = H(ob.cu, ob.cv) + h;
+              if (lotGuard && lotGuard(rectC)) return;
               const lot = { dd, u: ob.cu, v: ob.cv, a: ob.ang, hx: lhx, hy: lhy, h, b, t, c: rectC, tone };
               lots.push(lot);
               C.solid.push({ c: rectC, b, t });
@@ -1170,6 +1177,7 @@
               const foot = insetPoly(poly, poly.map(() => 0.85)) || poly;
               if (polyArea(foot) < 70) return;
               if (foot.some((pt) => onRoad(pt[0], pt[1], 0.7))) return;
+              if (lotGuard && lotGuard(foot)) return;
               const b = Math.min(...foot.map(([pu, pv]) => H(pu, pv))) - 1.5;
               const gy = H(lc[0], lc[1]);
               const t = gy + h;
@@ -1189,8 +1197,111 @@
           if (pA.length >= 3) splitLot(pA, depth + 1);
           if (pB.length >= 3) splitLot(pB, depth + 1);
         };
-        splitLot(innerPoly, 0);
+        if (OLD_LOTS) splitLot(innerPoly, 0);
+        else fillPolys.push([innerPoly, splitLot]);
       }
+    }
+
+    // (Claude, 12-07) Round 21c layout: lots + footprints from CityLayout (src/33f), which passed
+    // 0 overlaps / 0 on road / 0 landlocked on these roads. Heights, tones and landmark keep-outs stay
+    // ours. ?lots=old = the old OBB splitter above.
+    C.layoutCheck = null;
+    if (!OLD_LOTS) {
+      const r = rng(909);
+      const parkFaces = faces.filter((f) => f.park);
+      const keepOut = (u, v) => {
+        const rr = Math.hypot(u, v);
+        if (rr < PLAZA + 6 || rr > C.R - 20 || district(u, v) === "park") return true;
+        if (segDist(u, v, CANAL) < CANAL_W + 5) return true;
+        if (wellMargin(u, v) < 42) return true;
+        if (Math.hypot(u - BOWL.c[0], v - BOWL.c[1]) < 172) return true;
+        if (Math.hypot(u - HILL.c[0], v - HILL.c[1]) < 68) return true;
+        if (Math.hypot(u - MUSEUM.c[0], v - MUSEUM.c[1]) < 84) return true;
+        if (Math.hypot(u - GTOWER.c[0], v - GTOWER.c[1]) < 36) return true;
+        if (PADS.some((p) => Math.hypot(u - p[0], v - p[1]) < 62)) return true;
+        return false;
+      };
+      const inPark = (u, v) => parkFaces.some((f) => pointInPoly([u, v], f.walk));
+      const res = CityLayout.layoutCity(C.roads, {
+        seed: 7,
+        districtAt: (u, v) => { const k = district(u, v); return k === "park" || k === "plaza" || !DIST_BY_ID[k] ? "canal" : k; },
+        exclude: (u, v) => district(u, v) === "park" || keepOut(u, v) || inPark(u, v),
+      });
+      C.layoutCheck = res.check;
+      let dropped = 0;
+      for (const bld of res.buildings) {
+        const fp = (bld.podium ? bld.podium.footprint : bld.footprint);
+        if (!fp || fp.length < 3) continue;
+        const lc = polyCenter(fp);
+        if (keepOut(lc[0], lc[1]) || inPark(lc[0], lc[1]) || fp.some((pt) => keepOut(pt[0], pt[1]))) { dropped++; continue; }
+        if (fp.some((pt) => onRoad(pt[0], pt[1], 0.7))) { dropped++; continue; }
+        const a2 = Math.abs(polyArea(fp));
+        const dn = district(lc[0], lc[1]);
+        const dd = DIST_BY_ID[dn] || DOWN;
+        if (a2 < (dd.id === "old" ? 20 : 40)) { dropped++; continue; }
+        let h;
+        if (dd.id === "down") {
+          const d = Math.hypot(lc[0], lc[1]);
+          h = 3.6 * Math.round(8 + r() * 10);
+          h += 3.6 * Math.round(1.25 * Math.pow(Math.max(0, 1 - d / 700), 1.2) * (28 + 105 * Math.pow(r(), 1.3)));
+        } else {
+          h = 3.6 * Math.round(dd.fl[0] + r() * (dd.fl[1] - dd.fl[0]));
+        }
+        const tone = dd.tones[Math.floor(r() * dd.tones.length)];
+        const ob = minOBB(fp);
+        const b = Math.min(...fp.map(([pu, pv]) => H(pu, pv))) - 1.5;
+        if (a2 / Math.max(1, ob.area) > 0.9) {
+          const [f1, f2] = [e1(ob.ang), e2(ob.ang)];
+          const lhx = ob.w * 0.5, lhy = ob.h * 0.5;
+          const rectC = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => [ob.cu + f1[0] * lhx * sx + f2[0] * lhy * sy, ob.cv + f1[1] * lhx * sx + f2[1] * lhy * sy]);
+          const t = H(ob.cu, ob.cv) + h;
+          lots.push({ dd, u: ob.cu, v: ob.cv, a: ob.ang, hx: lhx, hy: lhy, h, b, t, c: rectC, tone });
+          C.solid.push({ c: rectC, b, t });
+        } else {
+          const gy = H(lc[0], lc[1]);
+          const t = gy + h;
+          polyLots.push({ dd, poly: fp, u: lc[0], v: lc[1], a: ob.ang, h, b, t, gy, tone });
+          C.solid.push({ c: fp, b, t });
+        }
+      }
+      // Fill block interiors behind the street fronts with the old splitter, wherever a lot clears
+      // every 21c building (1.5 m gap) and every alley/passage (Steven 12-07: blocks read hollow).
+      const nFront = lots.length + polyLots.length;
+      const CELL = 50, grid = new Map();
+      const bbox = (pl) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of pl) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return [a, b, c, d]; };
+      const gridAdd = (item, bb) => { for (let i = Math.floor(bb[0] / CELL); i <= Math.floor(bb[2] / CELL); i++) for (let j = Math.floor(bb[1] / CELL); j <= Math.floor(bb[3] / CELL); j++) { const k = i + "," + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(item); } };
+      for (const l of lots) { const bb = bbox(l.c); gridAdd({ poly: l.c, bb }, bb); }
+      for (const l of polyLots) { const bb = bbox(l.poly); gridAdd({ poly: l.poly, bb }, bb); }
+      for (const bl of res.blocks) for (const al of bl.alleys || []) for (let i = 0; i + 1 < al.pts.length; i++) {
+        const seg = [al.pts[i], al.pts[i + 1]], w = (al.width || 5) * 0.5 + 1.5, bb = bbox(seg);
+        gridAdd({ seg, w, bb: [bb[0] - w, bb[1] - w, bb[2] + w, bb[3] + w] }, [bb[0] - w, bb[1] - w, bb[2] + w, bb[3] + w]);
+      }
+      const segX = (a, b, c, d) => { const o = (p, q, r2) => (q[0] - p[0]) * (r2[1] - p[1]) - (q[1] - p[1]) * (r2[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+      const ptSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+      const near = (A, B, gap) => {
+        if (A.some((p) => pointInPoly(p, B)) || B.some((p) => pointInPoly(p, A))) return true;
+        for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) {
+          const a = A[i], b = A[(i + 1) % A.length], c = B[j], d = B[(j + 1) % B.length];
+          if (segX(a, b, c, d) || ptSeg(a, c, d) < gap || ptSeg(c, a, b) < gap) return true;
+        }
+        return false;
+      };
+      lotGuard = (poly) => {
+        const bb = bbox(poly), seen = new Set();
+        for (let i = Math.floor((bb[0] - 2) / CELL); i <= Math.floor((bb[2] + 2) / CELL); i++) for (let j = Math.floor((bb[1] - 2) / CELL); j <= Math.floor((bb[3] + 2) / CELL); j++) {
+          for (const it of grid.get(i + "," + j) || []) {
+            if (seen.has(it)) continue; seen.add(it);
+            if (it.bb[0] > bb[2] + 2 || it.bb[2] < bb[0] - 2 || it.bb[1] > bb[3] + 2 || it.bb[3] < bb[1] - 2) continue;
+            if (it.seg ? poly.some((p) => ptSeg(p, it.seg[0], it.seg[1]) < it.w) || pointInPoly(polyCenter(poly), poly) && ptSeg(polyCenter(poly), it.seg[0], it.seg[1]) < it.w : near(poly, it.poly, 1.5)) return true;
+          }
+        }
+        return false;
+      };
+      for (const [poly, split] of fillPolys) split(poly, 0);
+      lotGuard = null;
+      const nFill = lots.length + polyLots.length - nFront;
+      const s = res.check.stats;
+      console.info(`[SkyCity] layout21c ${s.ms}ms ok=${res.check.ok} buildings=${res.buildings.length} fronts=${nFront} interiorFill=${nFill} dropped=${dropped} overlaps=${s.overlaps} onRoad=${s.onRoad} landlocked=${s.landlocked}`);
     }
     C.faces = faces;
     C.blocks = blocks;

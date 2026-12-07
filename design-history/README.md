@@ -32,3 +32,5 @@ The few that show a real step are copied here.
 - `roads_lots-round21c-old-quarter.png`, `roads_lots-round21c-downtown.png`: round 21c fix passes (0 overlaps, 0 on road,
   frontAngle 0.3%). Old Quarter = proper perimeter rows + corner lots; Downtown still loose (separate boxes, two giant
   interior slabs).
+- `roads_round21c-in-city_lots-map.png`, `city_round21c-overview.png`, `city_round21c-old-street.png`: round 21c ported
+  into the city. Street fronts from 21c, block middles filled by the old splitter where clear (7,234 buildings, was 3,435).

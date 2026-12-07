@@ -3448,6 +3448,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
 
     const update = (t, dt, { cor, here: isHere }) => {
       WX.U.time.value = t;
+      WX.tick(dt);
       const alt = Math.max(0, camera.position.y + ALT_OFF); // true altitude above planet!
       const weatherHere = 1 - smooth(alt, 2200, 5200);
       const hiK = smooth(alt, 2500, 16000);

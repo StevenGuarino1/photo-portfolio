@@ -982,8 +982,30 @@
       const mm = Math.floor((h - Math.floor(h)) * 60);
       return `${hh % 12 || 12}:${String(mm).padStart(2, "0")} ${hh < 12 ? "AM" : "PM"}`;
     };
+    // The day runs on its own (Steven 12-07: watch the sun rise with a coffee).
+    // 1x = one game hour every 2 real minutes (sunrise ~4 min, whole day 48 min).
+    const SPEEDS = [1, 4, 16, 0.25];
+    const clock = {
+      on: settings.todPlay !== false,
+      speed: SPEEDS.includes(settings.todSpeed) ? settings.todSpeed : 1,
+      dragging: false, saveIn: 5,
+    };
+    const playBtn = document.getElementById("todPlay"), speedBtn = document.getElementById("todSpeed");
+    function syncClockUI() {
+      if (playBtn) { playBtn.querySelector(".i-play").toggleAttribute("hidden", clock.on); playBtn.querySelector(".i-pause").toggleAttribute("hidden", !clock.on); }
+      if (speedBtn) speedBtn.textContent = `${clock.speed === 0.25 ? "¼" : clock.speed}×`;
+    }
+    playBtn?.addEventListener("click", () => { clock.on = !clock.on; settings.todPlay = clock.on; saveSettings(); syncClockUI(); playBtn.blur(); });
+    speedBtn?.addEventListener("click", () => { clock.speed = SPEEDS[(SPEEDS.indexOf(clock.speed) + 1) % SPEEDS.length]; settings.todSpeed = clock.speed; saveSettings(); syncClockUI(); speedBtn.blur(); });
+    function tick(dt) {
+      if (!clock.on || clock.dragging || !(dt > 0)) return;
+      state.tod = (state.tod + dt * clock.speed / 120) % 24;
+      if ((clock.saveIn -= dt) < 0) { clock.saveIn = 5; settings.tod = state.tod; saveSettings(); }
+      syncUI();
+    }
     function syncUI() {
-      if (timeSlider) timeSlider.value = String(Math.round(state.tod * 4) / 4);
+      if (timeSlider && !clock.dragging) timeSlider.value = String(state.tod);
+      if (timeSlider) timeSlider.style.setProperty("--p", `${(state.tod / 24) * 100}%`);
       if (timeLabel) timeLabel.textContent = fmt(state.tod);
       if (weatherSeg) for (const b of weatherSeg.querySelectorAll("button")) b.classList.toggle("is-on", b.dataset.w === state.weather);
     }
@@ -1012,6 +1034,9 @@
       return "Evening";
     }
     timeSlider?.addEventListener("input", () => setTime(Number(timeSlider.value)));
+    timeSlider?.addEventListener("pointerdown", () => { clock.dragging = true; });
+    addEventListener("pointerup", () => { if (clock.dragging) { clock.dragging = false; timeSlider.blur(); } });
+    syncClockUI();
     weatherSeg?.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setWeather(b.dataset.w); });
     syncUI();
     const ORDER = ["clear", "cloudy", "rain", "storm"];
@@ -1024,5 +1049,5 @@
       if (here === regions.lobby && (e.code === "KeyT" || e.code === "KeyY")) onKey(e.code, e.shiftKey);
     });
 
-    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName };
+    return { jump: false, makeRain, makeDebris, makeLightning, makeMist, makeBirds, makeButterflies, makeEaves, puddles, rainOnGlass, U, state, now, WEATHERS, skyMat, skyU, sunAt, moonDir, lookAt, sway, NOISE, setTime, setWeather, timeName, tick, clock };
   })();

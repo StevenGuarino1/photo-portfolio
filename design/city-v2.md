@@ -636,3 +636,15 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
     land (where gentle turns steep) so edges are organic for a reason.
   - Steven: "the power of what we're doing is the pre-planning"; attention to detail over graphics. Think systems
     all the way through before building.
+
+## ROUND 31 TERRAIN prompt ready (2026-12-08 late, Claude decided the 4 open stage-3 questions; Steven asked it to)
+- Shape = land plan v2 as drawn (crown + 3 ridges + 3 valleys). Lake = west valley at the lip (infinity lake, sunset);
+  the Sky Well quarter (apartment) sits on the NW ridge between lake and forest. Home heights kept LOW so streets see
+  over roofs to the lip and the crown stays the one skyline: dense 6-10 floors, homes 4-6, villas 2-3, civic 3-6,
+  a ~16-floor mid-tower at each Circuit/ridge crossing. Districts = crown + 3 ridge quarters (each its own core,
+  freight lift, service lane; matches the underground stacks). Valleys 10% wider.
+- Downtown, core towers, Sky Well, apartment, Wedge pad KEPT as is this round (crown placeholder); the seam is fixed
+  by a 450 m offset blend. Car-free crown re-zoning = a later round. Boosters (round 30) skipped for now (Steven).
+- Port check: 12 sample points in game frame (plan compass th = 88 - game angle); land.selfTest() must pass.
+- Files: for-gemini/round31-terrain/ (FULL-PASTE.txt + land-plan-v2.png). Steven pastes the reply here; Claude installs,
+  check.py, keep_shots.py before/after.

@@ -1,0 +1,571 @@
+# SKY CITY v2 - FOUNDATION (put this at the top of EVERY city v2 prompt)
+
+You are adding one piece to a long-running project. Everything you write must slot into the foundation below
+and still be usable months from now. Do not redesign what is locked here. If something here blocks your task,
+say so at the top of your reply instead of working around it.
+
+## The world (story, locked)
+- Year ~2200. Earth below is ruined. Sky City is a floating domed refuge and a living MEMORY of today's cities.
+- ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
+  a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
+  floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
+- The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
+  at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
+  Reference sketch: design/refs/rim-sketch-2026-12-08.webp.
+- Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
+  farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
+- The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
+  assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
+- Transport: small NARROW ELECTRIC CARS (1-2 seats, NOT bikes, no pedals; thin efficient wheels) and small e-shuttles on narrow lanes, a metro on the service deck, lifts
+  between layers (checkpoint only on the way UP to the surface). No normal cars. No hover plates anywhere.
+- DESIGN PASSES (Steven's rule, 2026-12-08): every design step goes through all of these before it is built:
+  (1) NEEDS SHEET: land/floor areas match it. (2) REALITY CHECK (below). (3) AESTHETICS: reads well from the sky,
+  the street and the rim; sight lines end on something; each area has a landmark. (4) GETTING AROUND, it must be FUN:
+  narrow electric cars (main lanes <= 12% grade, fun curves + switchbacks, loops not dead ends, parking under the ridges), on foot (green within ~5 min, stairs
+  and funiculars on steep bits, trails), flying (open corridors, landing pads, no surprise obstacles). (5) RENDER
+  COST: fits the CITY BUDGET, has a far version, repeats are instanced, interiors only when near.
+- REALITY CHECK (Steven's rule, 2026-12-08): every new piece must pass "would this work in real life?" before it
+  is built. If not, either FIX it and log the fix below, or Steven accepts it as a LIE and it goes on the lie list.
+  Nothing unreal gets in silently. If your task adds something that fails the check, say so at the top of your reply.
+- LIE LIST (suspended disbelief; everything NOT on it follows real numbers, needs sheet: design/city-v2.md):
+  (1) whatever holds the city up; (2) the dome's strength: it stays clear glass as built, NO cable net or heavy
+  ring, nothing that blocks the view.
+- REAL FIXES (things that looked unreal, made real; keep them true):
+  - Water top-ups: tanker drones dip into clouds 5-9 km down (~150 m3/day lost to the dry outside air).
+  - The mound is a HOLLOW ROOF over the floors below, with 1-2 m of soil (green roof). Hills and valleys = the roof's
+    shape; never solid earth. The high middle = tallest halls underneath.
+  - A heavy lake at the edge is balanced by ballast water (the cistern below) on the opposite side, like a ship.
+  - No weather inside: fans make a steady breeze (trees grown without wind go brittle, Biosphere 2); streams and
+    springs are pumped, plants watered by misters. Cool air pooling = morning mist in valleys is real.
+  - Any water feature that falls (waterfalls) stays inside glass; no water is lost to open sky.
+- Look: today's cities, made a touch sharper and more futuristic; must read well up close AND from 5+ km away.
+  ~45% of the surface is nature (forest valleys, a lake, parks, farms, grow towers).
+
+## Size and coordinates (locked)
+- Dome radius R = 2500 m (5 km across). The ground is a SNOW-GLOBE MOUND: ~260 m higher in the middle, falling
+  away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
+  (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
+- We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
+  Well Tower apartment and the blue core towers stay exactly as they are.
+- Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
+- `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
+  `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).
+  Everything you build asks it where the ground is and which zone a point is in. Never copy or re-invent terrain.
+
+## Code rules (locked)
+1. NEVER hard-code a distance or height that depends on the city's size. Scale it from R (`S = R / 3750` inside
+   the terrain module) or ask the terrain module. (Lesson: resizing the lab broke every fixed number:
+   building caps, lake bounds, colour heights, the camera's far plane.)
+2. One system = one file. Keep data/logic (pure JS, testable, seeded, deterministic) apart from drawing (three.js).
+3. New systems are first proven on their own lab page (like `landscape-lab/`), then merged into the main build.
+4. Reply with SEARCH/REPLACE blocks or whole NEW files only. Never rewrite the whole city. Touch only the files
+   you were given.
+5. Same seed = same city, every time. No Math.random() in placement; use the seeded generators.
+
+## Performance gate (every round)
+- Target 60+ fps on Steven's PC (AMD RX 9070 XT 16 GB, Chrome on Windows = ANGLE D3D11: big shaders compile slowly). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
+- No new freezes: no frame over 50 ms while flying. Build heavy things in chunks, not all on one frame.
+- Use instancing and merged geometry; far things get cheaper versions (LOD). Report tris + draw calls added.
+- Every NEW asset (building, district piece, rim home, prop, vehicle) ships WITH its own cheap far-away version
+  (simple mesh / merged chunk / impostor) and the distance it swaps at. There is no separate LOD round.
+
+- Every install is checked automatically (gallery-3d/check.py, ~5 min) at Steven's real screen (4K, 125%, High),
+  on 4 routes: day flight over the sky city, night flight, street level at bike speed, drop below 5 km and back.
+  It FAILS the round if: any frame > 50 ms; any shader is built mid-route (make meshes at build time, even empty
+  and hidden, so the title-screen warm-up compiles them; set instance colours from the start; or call
+  WARMUP.compileObject when created); the number of lights changes (NEVER hide a light or a group holding one:
+  fade intensity to 0); a JS error; or the CITY BUDGET is broken. It WARNS on +20% GPU/CPU/draw calls/triangles
+  vs the baseline, and on memory that grows on a second pass over the same path (a leak).
+- CITY BUDGET (whole finished city, worst moment, 4K): GPU <= 9 ms/frame, CPU <= 6 ms/frame (slowest 5% of
+  frames: keeps 90+ fps), <= 3000 draw calls, <= 12M triangles. Used 12-08 before the mound: ~55% GPU, ~50% of
+  draw calls and triangles.
+- DISTRICT BUDGET (so 10-12 districts + rim + vehicles + people fit; 30% kept back for those): each district
+  round may add at most +100 draw calls, +400k triangles and +0.25 ms GPU at its busiest street spot, and its
+  far version (what you see of it from anywhere else) at most 10 draw calls and 40k triangles. Districts replace
+  filler boxes, so report the NET change. Over budget = say so up front and propose what to cut.
+
+## Every reply must start with
+1. The ACCEPTANCE CHECK from the prompt, with how your change meets each line.
+2. Anything in this foundation your change conflicts with or would need changed later.
+
+
+====================================================================================================
+
+Round 31: THE LAND - the master plan's ground, zones as plain blocks, lanes as lines
+
+three.js 0.187. Attached below: `excerpt.js` = the exact code sections involved (each headed with file + line range).
+IMPORTANT: our src files are CONCATENATED into one module in name order (no import/export between them; THREE and
+helpers are in scope). Answer with TWO NEW FILES, `33l-land.js` (pure data, no THREE) and `33z-zones.js` (drawing),
+plus small SEARCH/REPLACE blocks against the excerpt lines (format at the end). No full copies of our files.
+
+Picture attached (look at it first): `land-plan-v2` = the approved master plan, top view, 5 km across, NORTH UP
+(compass). Left = day, right = night. This round turns it into the real ground of the game.
+The night panel's glowing lane 'flower' is OUTDATED (the owner rejected it): night lanes are dim warm lamp dots only.
+
+## What the owner wants
+He approved this plan ("likes it"). His rules for it: land first, zones follow the land ("organic for a reason",
+never random blobs); every view should line up and end on something; ~45% nature; the night must be CALM - warm
+street lamps and lit windows, roads must NOT glow like a neon flower; "the power is the pre-planning, attention to
+detail over graphics". Everything stays a PLAIN PLACEHOLDER (tinted ground + simple boxes); real buildings come later.
+
+## The plan in words (the picture labels)
+- CROWN = the mound top (today's Downtown + the blue core towers). Kept exactly as is this round.
+- 3 RIDGES run out from the crown = the city: EAST ridge = arrival boulevard (ends at the airlock), SOUTH-WEST ridge =
+  markets + arts, NORTH-WEST ridge = the Sky Well quarter (the existing Sky Well + Steven's apartment sit on it).
+- 3 wide, gentle U-VALLEYS between them, picked by the sun: NORTH = shady forest, SOUTH = farm terraces with glass
+  grow towers at the valley head, WEST = the sunset LAKE, held at the lip by a rock dam.
+- Streams run down the middle of every valley. THE CIRCUIT = a ring road at r ~1450 crossing all 3 valleys on
+  bridges (a causeway across the lake). One lane runs along each ridge from the crown edge to the ridge tip.
+- Ridge flanks = a crisp city edge (the EDGE WALK): buildings stop cleanly where the land turns down into the valley.
+
+## THE PORT (33l-land.js) - copy the plan's maths exactly, do not invent terrain
+The plan was generated by this Python (design/drawings/land-plan-v2.py). Port `valley`, `height` and the zone rules
+to JS 1:1. Plan angles `th` are COMPASS degrees (0 = north, clockwise); x = r sin th (east), y = r cos th (north).
+GAME FRAME: (u, v) from the city centre, game angle a = atan2(v, u) in degrees (0 = the airlock, +u). Convert:
+`th = (88 - a) mod 360`, r = hypot(u, v). (This puts the plan's east ridge exactly on the airlock, and the plan's
+NW cutout exactly on the existing Sky Well.) Use the plan's x, y = r sin th, r cos th inside the noise terms as well.
+ONE CHANGE from the drawing (approved): valleys 10% wider = width scales forest 1.6, farms 1.9, lake 1.9 (below).
+
+```python
+R = 2500.0
+def ss(a, b, x):
+    t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+def angd(a, b):
+    return (a - b + 180) % 360 - 180
+# valleys: name, dir (compass deg), depth m, width scale, meander amp deg, phase
+VAL = [('forest', 2, 55, 1.6, 7, 0.4), ('farms', 168, 40, 1.9, 6, 2.1), ('lake', 266, 50, 1.9, 5, 4.0)]
+RIDGES = [88, 217, 315]
+def valley(r, th):            # -> (strength 0..1, valley name, distance from the valley axis in m)
+    t = r / R; best = (0, None, 0)
+    for name, a0, D, ws, ma, ph in VAL:
+        ac = a0 + ma * math.sin(2.6 * math.pi * t + ph) * ss(0.1, 0.4, t)
+        d = r * math.radians(abs(angd(th, ac)))
+        w = (80 + 430 * t) * ws
+        prof = math.exp(-(d / w) ** 4)
+        v = prof * ss(0.10, 0.50, t)
+        if v > best[0]: best = (v, name, d)
+    return best
+def height(r, th):
+    t = r / R
+    h = -200 * t ** 1.7
+    for name, a0, D, ws, ma, ph in VAL:
+        ac = a0 + ma * math.sin(2.6 * math.pi * t + ph) * ss(0.1, 0.4, t)
+        d = r * math.radians(abs(angd(th, ac))); w = (80 + 430 * t) * ws
+        dep = D * math.exp(-(d / w) ** 4) * ss(0.10, 0.50, t)
+        if name == 'lake': dep *= 1 - 0.7 * math.exp(-((t - 0.95) / 0.025) ** 2)   # rock dam at the lip
+        h -= dep
+    x, y = r * math.sin(math.radians(th)), r * math.cos(math.radians(th))
+    return h + 4 * math.sin(x / 190) * math.cos(y / 230) + 2 * math.sin((x + y) / 120)
+def zone(r, th):
+    t = r / R; v, name, d = valley(r, th)
+    if t > 0.985: return 'lip'
+    if name == 'lake' and v > 0.55 and 0.56 < t < 0.935: return 'lake'
+    if name and d < 16 and 0.17 < t < 0.985 and v > 0.4: return 'stream'
+    if r < 460: return 'core'
+    if v > 0.32:
+        if name == 'forest': return 'forest'
+        if name == 'farms': return 'grow' if t < 0.4 else 'farms'
+        return 'park' if t > 0.42 else 'forest'
+    if v > 0.12: return 'flank'
+    if r < 1150 and 12 < th < 75: return 'civic'
+    if t < 0.48: return 'dense'
+    if t < 0.8: return 'homes'
+    return 'villas'
+```
+Areas this gives (km2): villas 3.69, homes 4.34, dense 1.46, civic 0.46, core 0.66 | forest 2.29, park 0.85,
+flank 1.53, farms 2.12, grow 0.25, lake 1.26, streams 0.14 | lip 0.58.
+
+`33l-land.js` exports (as plain functions in scope) `makeLand()` -> `{ height(u, v), zone(u, v), valley(u, v),
+lakeLevel, ridges, circuitR: 1450, markers, selfTest() }`, pure JS, no THREE, no DOM, deterministic.
+- `lakeLevel` = the water surface: the height on the lake axis at the dam crest (t = 0.95) minus 1 m. The lake
+  zone's ground lies below it; the water is a flat plane at lakeLevel clipped to the lake zone.
+- `selfTest()` checks these game-frame points (u, v, height, zone) to within 0.05 m and returns true/false; call it
+  once at build and `console.warn` loudly if it fails (this is our automatic port check):
+  [1600, 0, -88.49, 'homes'], [2200, 300, -162.09, 'villas'], [-1500, -200, -138.32, 'lake'],
+  [-2300, 40, -214.20, 'lake'], [-2000, 600, -165.56, 'park'], [200, 1700, -158.10, 'forest'],
+  [150, 2300, -227.62, 'forest'], [-400, -1700, -138.49, 'farms'], [500, -2200, -209.84, 'farms'],
+  [1200, -1200, -101.93, 'homes'], [-1600, -1600, -173.19, 'villas'], [1500, 1400, -140.67, 'villas']
+- `markers` (converted to game u, v with the same angle rule; plan values are compass deg):
+  ridge lanes along compass 88, 217, 315 from r 640 to r 2460 (SW and NW lanes wiggle: th + 3 sin(r / 300));
+  2 small NEW CUTOUT markers at (r 1150, th 100) and (r 1150, th 225) (the third cutout is the existing Sky Well);
+  FREIGHT LIFT + goods yard markers at r 1600, th 66 / 198 / 338; PARKING + SHELTER RAMPS at r 820, th 80 / 210 /
+  306; LANDING PADS at r 2050, th 100 / 230 / 300; one MID-TOWER landmark where the Circuit crosses each ridge lane.
+
+## THE SEAM (the bug the owner hated: a hump + a broken road where old ground met new)
+In 33g, `Horg` is replaced by `land.height`. The KEPT ZONE (Downtown + 150 m round the Sky Well, `keepD <= 0`)
+keeps the old ground exactly (`Hold`), so nothing in it moves. The blend outside it must be invisible:
+- blend as an OFFSET, not a crossfade of two shapes: `H = L + (Hold - L) * (1 - sm(kd / 450))` for 0 < kd < 450,
+  where L = land.height (so the land's shape carries through and only the level is eased).
+- the blend must never make a bump: if the result inside the band would rise above both its ends, clamp it.
+- no slope in the blend band steeper than 12% (cars). Report the steepest you measured.
+
+## ZONES AS PLAIN BLOCKS (33z-zones.js, function buildZones(ctx), called from buildSkyCityG like buildRim)
+Ground colour per zone (replace the slope-only colouring of the outer ground in the excerpt; keep slope as a
+light shade on top): core/dense/homes/villas = warm pale stone (one tint per ridge: EAST warm sand, SW terracotta,
+NW pale grey-blue), civic = soft lavender-grey, flank = meadow green, forest = deep green, park = bright lawn,
+farms = yellow-green with a darker TERRACE line every 5 m of height (rice-terrace look), grow = blue-green,
+stream = water blue, lip = grey stone. Lake = a real water plane at lakeLevel (reflective, dark at night, reflects
+the crown), with a plain stone DAM block across the lake valley at t = 0.95 whose top is a walkway.
+
+BUILDING HEIGHTS (the owner's open question; decided): homes stay low so every street sees over roofs to the
+lip and the Earth, and the crown towers stay the one skyline.
+- dense (inner ridge, nearest the crown): 6-10 floors (3.3 m each), blocks ~60-90 m, like central Paris.
+- homes (mid ridge): 4-6 floors. villas (ridge tips): 2-3 floors, wider gaps, gardens between.
+- civic (NE of the crown, the university + hospital campus): 3-6 floors, big low footprints round courtyards.
+- one MID-TOWER of ~16 floors at each Circuit/ridge crossing = the landmark you steer by.
+- Boxes sit in rough rows ALONG the ridge lane and the contour (not a global grid), with ~12 m streets; they stop
+  crisp at the flank line (no sprawl into the valleys) = the edge walk. Seeded variety; no box on a lane, a stream,
+  a marker, or within 10 m of the kept zone. Every box sits on the ground at its lowest corner (no floating).
+- All boxes = a few InstancedMeshes (one per ridge tint), window glow at night from a cheap shader (calm warm,
+  ~20-30% windows lit in the evening, follows cityU.uCityHour like the rim). Far version: same instances, the
+  smallest boxes dropped beyond ~2.5 km.
+- grow zone: 8-12 slim glass GROW TOWERS (~60-90 m) at the farm valley head, faint pink-violet glow at night (the
+  plan's "second skyline").
+- forest: instanced simple trees (cone on a stick), seeded, dense in the forest zone, scattered in park/flank, NOT in
+  farms. Two levels: trees within ~800 m of the camera, beyond that the forest is the ground colour only. Cap ~25k
+  instances total.
+
+LANES AS LINES: the 3 ridge lanes and THE CIRCUIT = flat lane ribbons ~6 m wide laid on the ground (pale asphalt).
+Where the Circuit crosses a valley it is a plain BRIDGE slab on simple piers, kept at most 12% grade (the lake
+crossing is a low causeway just above lakeLevel). Night: a row of small warm lamp heads every ~35 m along each lane
+(emissive only, dim, 2700 K); NO glowing road surface, NO neon lines.
+
+MARKERS (plain, so we can see the plan in the game): new cutouts = dark flat discs r 60 (NOT real holes yet);
+freight lifts = dark 20 m cubes + a flat yard pad; parking ramps = an orange sloped wedge going into the ground;
+landing pads = white disc r 18 with an H; streams = blue ribbon ~8 m wide following the valley axis from t 0.17 to
+the lip (in the lake zone, the lake takes over).
+
+## Do NOT
+- Move or change ANYTHING in the kept zone: Downtown, the core towers, the Sky Well, the Well Tower apartment, the
+  Wedge pad. Do not touch the rim (33r-rim.js), the dome, the hull, the airlock block or pad.
+- Add any THREE light, or hide/show anything holding one. Glow = emissive / additive only.
+- Math.random() in placement (use rng(seed)). Per-frame allocations. Shaders built after the title screen (make
+  every mesh at build time, even empty/hidden, or call WARMUP.compileObject when created).
+- Waterfall, wind towers, the metro, real cutout holes, real buildings, cars, people (later rounds).
+
+## Budget
+Whole round, worst spot (standing on the SW ridge at the Circuit crossing looking at the crown, day and night):
+at most +150 draw calls, +900k triangles, +0.8 ms GPU at 4K. Far version (from the rim promenade or outside the
+dome): at most +20 draw calls, +150k triangles. Build in chunks, no frame over 50 ms. Report the numbers you expect.
+
+## ACCEPTANCE CHECK (answer each line at the top of your reply)
+1. selfTest() passes all 12 points (the port is exact, angle rule and 10% wider valleys included).
+2. From above, the city reads as the plan picture: crown, 3 ridges of pale blocks, forest N, terraces S, lake W.
+3. No hump, no step, no break where the kept zone meets the new land; steepest blend grade reported (<= 12%).
+4. Heights follow the rule (dense 6-10, homes 4-6, villas 2-3 floors, civic 3-6, mid-towers ~16); boxes stop crisp
+   at the flanks; nothing floats or sits on a lane or stream.
+5. Night is calm: warm lamp dots and lit windows, dark valleys, the lake dark and reflective; no glowing roads.
+6. No light added; no shader compiled mid-flight; no frame > 50 ms; budget numbers given.
+7. Everything in the kept zone and the rim looks exactly as before.
+
+## Format for edits
+New files in full:
+```
+FILE: 33l-land.js (NEW)
+(whole file)
+```
+Edits to existing files:
+```
+FILE: 33g-skycity-gemini.js
+<<<<<<< SEARCH
+(exact lines copied from the excerpt, keep the indentation)
+=======
+(replacement)
+>>>>>>> REPLACE
+```
+One block per change; keep each SEARCH small (just enough lines to be unique). SEARCH must match the excerpt
+exactly. Then a short summary: what you built, the numbers (draw calls, tris near/far), and 3 camera spots to look
+from (above the crown, on the SW ridge at the Circuit, on the dam). End with END OF ROUND 31.
+
+
+====================================================================================================
+
+excerpt.js
+
+// ===== 33g-skycity-gemini.js lines 16-60 (buildSkyCityG start: C, RG/lipY, moundY, add(), frame helpers toXZ (+u = airlock), cityU) =====
+  function buildSkyCityG(env) {
+    const tBuild0 = performance.now();
+    const { R, farLayer, hzHeight } = env;
+    const C = (() => {
+      const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
+      const x = -19 + (bx / bl) * 15000, z = 31 + (bz / bl) * 15000;
+      let top = -Infinity;
+      for (let a = 0; a < Math.PI * 2; a += 0.3) for (const rr of [0, 800, 1600]) top = Math.max(top, hzHeight(x + Math.cos(a) * rr, z + Math.sin(a) * rr));
+      return { x, y: Math.max(4000, top + 1300), z, R: 1500 };
+    })();
+    const S = C.R / 360;
+    // (Claude 12-08, mound round stage 1) The deck grows to RG 2500 m (5 km across). C.R stays 1500 = the old
+    // layout's radius (its filler districts go in stage 2). Ground inside C.R is untouched, so Steven's district
+    // (Sky Well, Well Tower apartment, Wedge pad, core towers) does not move. Outside C.R the new land falls away
+    // MH metres to the lip (snow-globe mound, held level under the kept district).
+    C.RG = 2500; C.MH = 200; C.lipY = -C.MH;
+    const moundY = (r) => {
+      if (r <= C.R) return 0;
+      const t = Math.min(1, (r - C.R) / (C.RG - C.R));
+      return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground, ~17 deg at the lip
+    };
+    C.moundY = moundY;
+    // (Claude 12-08, stage 2) Old filler districts off (Steven: scrap them); ?filler=1 brings them back.
+    C.clear = !/[?&]filler=1/.test(location.search);
+    C.domeH = 1300; // dome height over the lip: top ~1.1 km over the centre, ~400 m clear over the 700 m spire
+    const kU = { value: 16 };
+    const root = new THREE.Group();
+    root.position.set(C.x, C.y, C.z);
+    root.userData.keep = true;
+    const parts = [];
+    const add = (mesh, order, parent = root) => {
+      mesh.frustumCulled = false;
+      mesh.userData.order = order; // 0 solid, 1 glass
+      if (C.addOff) return mesh; // (stage 2) a cleared landmark: made (its materials still update), not shown
+      parent.add(mesh);
+      parts.push(mesh);
+      return mesh;
+    };
+
+    // ---------- Coordinate Frame & Helpers ----------
+    const D = new THREE.Vector2(-19 - C.x, 31 - C.z).normalize(); // +u toward the gallery (Gate)
+    const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
+    const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
+    C.D = D; C.P = P;
+    const cityU = { uCityHour: WX.U.cityHour, uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
+
+// ===== 33g-skycity-gemini.js lines 101-125 (Sky Well shape + keepDXZ (kept zone in GLSL)) =====
+      return Math.hypot(du, dv) - wellR(Math.atan2(dv, du));
+    };
+    const wellPtUV = (a, off = 0) => {
+      const rr = wellR(a) + off;
+      return [WELL.c[0] + Math.cos(a) * rr, WELL.c[1] + Math.sin(a) * rr];
+    };
+    const wellGLSL = `
+      float wellR(float a) {
+        return 260.0 + 30.0 * sin(2.0 * a + 0.55) + 22.0 * cos(3.0 * a - 0.85) + 14.0 * sin(4.0 * a + 1.9) + 8.0 * cos(5.0 * a + 0.4);
+      }
+      float wellMarginXZ(vec2 p) {
+        vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)}))) - vec2(${WELL.c[0].toFixed(2)}, ${WELL.c[1].toFixed(2)});
+        return length(uv) - wellR(atan(uv.y, uv.x));
+      }`;
+    C.wellR = wellR; C.wellMargin = wellMargin; C.wellPtUV = wellPtUV;
+    // (stage 2) kept-zone distance in GLSL (needs wellGLSL first); < 0 inside Downtown + 150 m round the Sky Well
+    const keepGLSL = `
+      float keepDXZ(vec2 p) {
+        vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)})));
+        float th = atan(uv.y, uv.x);
+        float rd = 635.0 + 32.0 * sin(3.0 * th + 0.7) + 14.0 * sin(5.0 * th) + 30.0;
+        return min(length(uv) - rd, wellMarginXZ(p) - 150.0);
+      }`;
+    const GTOWER = { c: [-1148, 351] };
+    const MUSEUM = { c: [1009, -788] };
+
+// ===== 33g-skycity-gemini.js lines 930-992 (Hold (old ground, kept zone) + the stage-2 land Horg and the H() blend you replace) =====
+    const Hold = (u, v) => {
+      let h = Hbase(u, v);
+      const r = Math.hypot(u, v);
+      if (r < 520 || r > 1380) return h;
+      const arr = roadGrid.get(rk(Math.floor(u / RCELL), Math.floor(v / RCELL)));
+      if (!arr) return h;
+      let wSum = 0, hSum = 0;
+      for (const idx of arr) {
+        const [ia, ib, width, cls] = ROADS0.edges[idx];
+        if (cls === "alley") continue;
+        const a = ROADS0.nodes[ia], b = ROADS0.nodes[ib];
+        const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
+        const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / d2)) : 0;
+        const d = Math.hypot(u - a[0] - dx * k, v - a[1] - dy * k);
+        const hw = width * 0.5 + 1.5, blendW = cls === "arterial" ? 13 : cls === "collector" ? 10 : 6;
+        if (d < hw + blendW) {
+          const w = (d <= hw ? 1 : 1 - sm((d - hw) / blendW)) * (cls === "arterial" ? 3 : cls === "collector" ? 1.8 : 0.8);
+          wSum += w;
+          hSum += w * (nodeY[ia] + (nodeY[ib] - nodeY[ia]) * k);
+        }
+      }
+      if (wSum > 0) {
+        const alpha = Math.min(1, wSum);
+        h = h * (1 - alpha) + (hSum / wSum) * alpha;
+      }
+      return h;
+    };
+
+    // ---------- (Claude 12-08, stage 2) Organic land: snow-globe mound + valleys running out from the centre ----------
+    // Steven: 'the spoke from the centre is the centre of a valley' - stand in one and the core towers sit at its head.
+    // Kept zone (Downtown + the Sky Well) keeps the old ground exactly; it blends to the new land over 180 m.
+    const downD = (u, v) => Math.hypot(u, v) - (rD(Math.atan2(v, u)) + 30);
+    const keepD = (u, v) => Math.min(downD(u, v), wellMargin(u, v) - 150);
+    C.downD = downD; C.keepD = keepD;
+    const VALLEYS = [0, 52, 175, 225, 272, 318].map((d, k) => ({ a: d * DEG, k })); // 0 = the airlock; none toward the Sky Well (121)
+    C.valleys = VALLEYS.map((V) => V.a / DEG);
+    const Horg = (u, v) => {
+      const r = Math.hypot(u, v), th = Math.atan2(v, u);
+      const edge = 1 - sm((r - (C.RG - 170)) / 160); // relief fades out so the lip stays level
+      let h = -C.MH * Math.pow(Math.max(0, r - 400) / (C.RG - 400), 2);
+      let vk = 0;
+      for (const V of VALLEYS) {
+        const ax = V.a + 0.07 * Math.sin(r / 330 + V.k * 1.7) + 0.025 * Math.sin(r / 120 + V.k * 2.3); // gentle meander
+        const w = 80 + 0.16 * r, d = Math.abs(angDiff(th, ax)) * r;
+        if (d < w) vk = Math.max(vk, sm(1 - d / w));
+      }
+      const dep = 48 * sm((r - 620) / 600) * edge;
+      const ridge = (12 + 14 * fbm2(u / 260 + 3.3, v / 260 - 1.1)) * sm((r - 700) / 450) * edge;
+      h += -dep * vk + ridge * (1 - vk);
+      h += ((fbm2(u / 310 - 4.2, v / 310 + 2.6) - 0.5) * 16 + (noise2(u / 85, v / 85) - 0.5) * 4) * edge * sm((r - 500) / 300);
+      return h;
+    };
+    const H = C.clear
+      ? (u, v) => {
+          const kd = keepD(u, v);
+          if (kd <= 0) return Hold(u, v);
+          const o = Horg(u, v);
+          if (kd >= 180) return o;
+          const w = sm(kd / 180);
+          return Hold(u, v) * (1 - w) + o * w;
+        }
+      : (u, v) => Hold(u, v) + moundY(Math.hypot(u, v));
+    C.H = H;
+
+// ===== 33g-skycity-gemini.js lines 3256-3292 (the outer placeholder ground mesh (zone colours go here)) =====
+    // Plain placeholder ground (Steven's rule), shaded by slope and by valley vs ridge. With the filler cleared it
+    // covers everything outside the kept zone (the old textured sheet keeps Downtown + the Sky Well surround).
+    {
+      const r0 = C.clear ? 120 : C.R - 1.2;
+      const og = new THREE.RingGeometry(r0, C.RG, 720, C.clear ? 250 : 100).rotateX(-Math.PI / 2);
+      const pa = og.attributes.position;
+      const base = new Float32Array(pa.count);
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), z = pa.getZ(i), r = Math.hypot(x, z);
+        pa.setY(i, H(x * D.x + z * D.y, x * P.x + z * P.y) + 0.04);
+        base[i] = -C.MH * Math.pow(Math.max(0, r - 400) / (C.RG - 400), 2);
+      }
+      og.computeVertexNormals();
+      const na = og.attributes.normal, col = new Float32Array(pa.count * 3);
+      const grass = new THREE.Color(0x6f7c55), lush = new THREE.Color(0x587545), dry = new THREE.Color(0x8a8463), rock = new THREE.Color(0x77706a), c = new THREE.Color();
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), z = pa.getZ(i), rel = pa.getY(i) - base[i], slope = 1 - na.getY(i);
+        c.copy(grass).lerp(lush, Math.min(1, Math.max(0, -rel / 30))).lerp(dry, Math.min(1, Math.max(0, (rel - 6) / 18)) * 0.7);
+        c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.06) / 0.1)) * 0.8);
+        c.multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
+        col.set([c.r, c.g, c.b], i * 3);
+      }
+      og.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      const oM = farLayer(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.3 }), "cityGroundOuter", kU);
+      if (C.clear) {
+        const oPrev = oM.onBeforeCompile;
+        oM.onBeforeCompile = (sh, rr) => {
+          oPrev(sh, rr);
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vOG;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOG = position.xz;");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vOG;\n" + wellGLSL + keepGLSL)
+            .replace("#include <clipping_planes_fragment>", "if (keepDXZ(vOG) < 0.0) discard;\n#include <clipping_planes_fragment>");
+        };
+      }
+      C.groundOuterM = oM;
+      add(new THREE.Mesh(og, oM), 0);
+    }
+
+
+// ===== 33g-skycity-gemini.js lines 3466-3500 (per-frame update() (call your zones update here; C.rim shows the pattern)) =====
+    let far = true;
+    return {
+      C,
+      root,
+      get near() { return !far; },
+      update(t, nightK, sunDir) {
+        const d = camera.position.distanceTo(root.position);
+        const want = d > C.RG + 2500; // (stage 1) was C.R + 2500
+        if (want !== far) { far = want; setMode(far); }
+        kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
+        towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900);
+        C.cityU.uNight.value = nightK;
+        C.cityU.uTime.value = t;
+        C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);
+        C.groundM.emissiveIntensity = nightK * 0.25;
+        C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
+        C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
+        C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
+        C.rim?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
+        C.skyWell.update(t, nightK, d);
+        C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
+        C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
+        C.dome.update(t, nightK, sunDir, d);
+        C.ventM.opacity = (0.5 + nightK * 0.35) * (0.82 + 0.18 * Math.sin(t * 1.1));
+        citySound(t, Math.min(0.1, Math.max(0, t - (C.lastT ?? t))), nightK);
+        C.lastT = t;
+        C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));
+      },
+    };
+  }
+
+  // ---------- The sky city: landing pad, widened bridge & ramp, walking ----------
+  function buildCityPadG(env) {
+    const { R, SURF, skyCity, walls } = env;
+    const C = skyCity.C;
+
+// ===== 30-lobby.js lines 418-446 (farLayer (far/near depth trick + fog) - use it on every new material) =====
+    const FAR_K = { value: 16 };
+    const ALT_OFF_U = { value: ALT_OFF };
+    const farLayer = (m, key, kU = FAR_K, fadeOuter = false) => {
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uFarK = kU;
+        sh.uniforms.uAltOff = ALT_OFF_U;
+        sh.uniforms.uCamAlt = WX.U.alt;
+        const v = "varying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;\nuniform float uFarK;\nuniform float uAltOff;";
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
+          vec4 hzL = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            hzL = instanceMatrix * hzL;
+          #endif
+          vec3 hzW = (modelMatrix * hzL).xyz;
+          vHzD = distance(hzW, cameraPosition);
+          vHzY = hzW.y + uAltOff;
+          vHzXZ = hzW.xz;
+          vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / uFarK, 1.0);
+          gl_Position = projectionMatrix * mvPosition;`);
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uCamAlt;\nvarying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;`).replace("#include <fog_fragment>", `
+          #ifdef FOG_EXP2
+            float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
+            gl_FragColor.a = 1.0 - smoothstep(0.7, 0.97, hzK);
+          #endif
+          ${fadeOuter ? "gl_FragColor.a *= (1.0 - smoothstep(36500.0, 41500.0, length(vHzXZ - vec2(0.0, 22.0)))) * (1.0 - smoothstep(3500.0, 6200.0, uCamAlt));" : ""}`);
+      };
+      m.customProgramCacheKey = () => key;
+      m.blending = THREE.CustomBlending;
+
+// ===== 10-core.js lines 331-360 (rng(seed) and canvasTex(w,h,draw) helpers) =====
+  function rng(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+    return t;
+  }
+  // Textures every room may use; never disposed with a room.
+  const shared = (t) => { t.userData.shared = true; return t; };
+  const scaleUV = (geo, su, sv) => {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    return geo;
+  };
+
+  const glowTex = shared(canvasTex(256, 256, (g) => {
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+
+// ===== 33g-skycity-gemini.js lines 3345-3352 (how buildRim is called with a ctx: call buildZones the same way, after it) =====
+        // (Round 29) The rim wall + industry/cooling band replace the old 300 m hull wall & outer rings;
+        // keep only the hull skirt from lipY - 200 inward to the old cone at r 1350.
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+      }
+      C.rim = buildRim({ C, root, add, farLayer, kU, cityU, toXZ, D, P });
+      {
+        const ventTex = canvasTex(256, 256, (g, w, h) => {
+          const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);

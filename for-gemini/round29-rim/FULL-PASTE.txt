@@ -115,6 +115,11 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
    - Far/mid look = one shader on the wall surface (like hullSkin but better): window grid per floor, mullions,
      balcony slabs every floor as a faint ledge line, and PLANTS (green window boxes, trailing vines on some
      columns of homes: Steven drew green lines down the wall).
+   - SKY STREETS: every ~10 floors an open-air street along the outer face, set back ~4 m into the wall, one
+     floor tall, with planters/small trees, benches, a few small shop fronts and play spots (3-4 of them between
+     the lip and the promenade). Each band of ~10 floors is its own little neighbourhood. From outside they read
+     as 3-4 green horizontal stripes across the wall. Far: part of the wall shader (a recessed, greener, warmer
+     band); near: a few instanced props in the near pool. Every home still has its own outer window.
    - LIT WINDOWS that look real: per-window hash, not every window lit; mix of warm (2700 K) and a few cool
      (4000 K) and dark; curtains (some lit windows half-dimmed). The lit share follows the city clock
      `cityU.uCityHour` (already in cityU): day ~5% visible glow, evening 18-23 h ~60%, after midnight falls to
@@ -128,16 +133,20 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
    a soft reflection/fresnel so it reads as glass from outside at a grazing angle; you must see the homes through
    it. It is airtight: the rim lives in air.
 3. THE PROMENADE at the wall's base, under the canopy: a ring deck from RG out to RG+30 at lipY - 150.
-   Shops in the bottom 3 floors of the wall (shop-front glow at night). Trees (instanced, simple) and benches and
+   Shops in the bottom 3 floors of the wall (shop-front glow at night). The ring is ~15.7 km round, too far to
+   walk: a BIKE LANE runs along the middle of the deck (painted strip), and a slow SHUTTLE (small rounded
+   placeholder cars, a few per sector) glides along it, animated in the vertex shader like the lift cabins. Trees (instanced, simple) and benches and
    lamp posts along it (instanced, emissive lamp heads: NO real lights). A low glass rail at the canopy foot.
    - At every fin (below) a small PLAZA: the bottom 3 floors step back ~20 m into the wall over ~80 m either side
      of the fin, making a covered square at the lift's foot. The canopy stays a clean surface of revolution.
 4. 32 FINS = the airtight BULKHEADS (one every 11.25 deg, ~490 m apart). Each is a radial wall ~6 m thick from
    the wall face out to the canopy glass, following the canopy's profile and sealed to it, from the deck band
-   down to the promenade (a big door opening at promenade level so you can walk through). Pale, lighter than the
+   down to the promenade. At promenade level (and at each sky street) a big AIRTIGHT DOOR through the fin, like a
+   ship's bulkhead door: thick rounded frame, heavy hinge, standing open almost all the time. Pale, lighter than the
    wall, so the ring reads as 32 neighbourhoods.
-   - A glass LIFT CORE in each fin, ~8 m wide, from the promenade up to the top of the city (lift lobby at the
-     lip). Visible CABINS: 2 per core, moving up and down, animated cheaply (one InstancedMesh for all 64 cabins,
+   - A glass LIFT CORE in each fin, ~8 m wide: the EXPRESS from the promenade up to the top of the city, with a
+     CHECKPOINT lobby at the lip (a plain lit gatehouse block; the story: going up is checked, coming down is not).
+     Ordinary lifts for getting around the rim are hidden inside the wall (not modelled). Visible CABINS: 2 per core, moving up and down, animated cheaply (one InstancedMesh for all 64 cabins,
      moved in the vertex shader from cityU.uTime with a per-instance phase; no per-frame JS loops over instances).
    - A big painted NUMBER on each fin, 1-32, counting counter-clockwise from the airlock (fin 1 is the airlock fin),
      visible on both faces near the top and readable from outside through the canopy. One canvas atlas texture.

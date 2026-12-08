@@ -113,7 +113,8 @@
   <div id="crosshair"></div>
   <div id="hud">Loading Sky City v2&hellip;</div>
   <div id="help">
-    <div><kbd>Click</kbd> lock mouse &middot; <kbd>Esc</kbd> unlock</div>
+    <div><kbd>Drag</kbd> or <kbd>&larr;&uarr;&darr;&rarr;</kbd> look &middot; <kbd>Click</kbd> lock mouse &middot; <kbd>Esc</kbd> unlock</div>
+    <div><kbd>G</kbd> <span id="st-g">fly</span> (walk: fall to the ground, eye height 1.7 m, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump)</div>
     <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly &middot; <kbd>Space</kbd> up &middot; <kbd>Shift</kbd> down</div>
     <div><kbd>Wheel</kbd> speed: <span id="st-spd">400</span> m/s (20&ndash;5000)</div>
     <div><kbd>1</kbd>&ndash;<kbd>6</kbd> viewpoints &middot; <kbd>Z</kbd> zones: <span id="st-z">OFF</span></div>
@@ -993,6 +994,67 @@
       scene.add(new THREE.Mesh(ribGeo, ribMat));
     }
 
+
+    // ---------- People for scale (1.75 m figures near the camera, deterministic per 40 m cell) ----------
+    const people = (() => {
+      const legs = new THREE.CylinderGeometry(0.17, 0.2, 0.9, 6); legs.translate(0, 0.45, 0);
+      const body = new THREE.CylinderGeometry(0.2, 0.17, 0.62, 6); body.translate(0, 1.21, 0);
+      const head = new THREE.SphereGeometry(0.12, 8, 6); head.translate(0, 1.64, 0);
+      const parts = [legs, body, head].map((g) => g.toNonIndexed());
+      let n = 0; parts.forEach((g) => (n += g.attributes.position.count));
+      const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+      let o = 0;
+      parts.forEach((g, gi) => {
+        const a = g.attributes.position.array;
+        pos.set(a, o * 3);
+        const c = gi === 0 ? [0.25, 0.27, 0.32] : gi === 1 ? [1, 1, 1] : [0.86, 0.7, 0.58];
+        for (let i = 0; i < g.attributes.position.count; i++) col.set(c, (o + i) * 3);
+        o += g.attributes.position.count;
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      geo.computeVertexNormals();
+      const CELL = 40, K = 9, MAX = (2 * K + 1) * (2 * K + 1) * 3;
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), MAX);
+      mesh.frustumCulled = false;
+      const shirts = [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xecf0f1, 0x8e44ad, 0xe67e22, 0x34495e].map((h) => new THREE.Color(h));
+      for (let i = 0; i < MAX; i++) mesh.setColorAt(i, shirts[i % shirts.length]);
+      scene.add(mesh);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+      let lastKey = "";
+      function update(cam) {
+        const ci = Math.floor(cam.x / CELL), cj = Math.floor(cam.z / CELL), key = ci + "," + cj;
+        if (key === lastKey) return;
+        lastKey = key;
+        let k = 0;
+        for (let j = cj - K; j <= cj + K; j++) for (let i = ci - K; i <= ci + K; i++) {
+          const rng = makeRng(((i * 73856093) ^ (j * 19349663)) | 0);
+          const cnt = Math.floor(rng() * 4); // 0..3 people per cell
+          for (let c = 0; c < cnt; c++) {
+            const u = (i + rng()) * CELL, v = (j + rng()) * CELL;
+            const z = terrain.zone(u, v);
+            if (z === "lake" || z === "well" || Math.hypot(u, v) > R - 60) continue;
+            q.setFromAxisAngle(up, rng() * Math.PI * 2);
+            p3.set(u, terrain.height(u, v), v);
+            mesh.setMatrixAt(k++, m4.compose(p3, q, one));
+          }
+        }
+        mesh.count = k;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+      return { update, mesh };
+    })();
+
+    // ---------- Walk mode (G): gravity, eye height, walking speeds ----------
+    const EYE = 1.7, WALK = 1.4, RUN = 6, GRAV = 9.81, JUMP = 4.2;
+    let walking = false, vy = 0;
+    const stG = document.getElementById("st-g");
+    function groundAt(u, v) {
+      const h = terrain.height(u, v);
+      return terrain.zone(u, v) === "lake" ? Math.max(h, terrain.waterLevel) : h;
+    }
+
     // ---------- Fly Camera & Viewpoints ----------
     const bannerNameEl = document.getElementById("vp-name");
     const stZ = document.getElementById("st-z");
@@ -1022,9 +1084,11 @@
     // Start on Viewpoint 6 (Far Rim Panorama) for a dramatic establishing shot
     jumpToViewpoint(5);
 
+    let dragDist = 0;
+    renderer.domElement.addEventListener("mousedown", () => { dragDist = 0; });
     renderer.domElement.addEventListener("click", () => {
-      if (document.pointerLockElement !== renderer.domElement) {
-        renderer.domElement.requestPointerLock();
+      if (dragDist < 6 && document.pointerLockElement !== renderer.domElement) {
+        try { const r = renderer.domElement.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
       }
     });
 
@@ -1034,8 +1098,10 @@
     });
 
     document.addEventListener("mousemove", (e) => {
-      if (document.pointerLockElement !== renderer.domElement) return;
-      const sens = 0.0021;
+      const locked = document.pointerLockElement === renderer.domElement;
+      if (!locked && !(e.buttons & 1)) return;
+      if (!locked) dragDist += Math.abs(e.movementX) + Math.abs(e.movementY);
+      const sens = locked ? 0.0021 : 0.004;
       yaw -= e.movementX * sens;
       pitch = Math.max(-1.52, Math.min(1.52, pitch - e.movementY * sens));
       camera.rotation.set(pitch, yaw, 0, "YXZ");
@@ -1053,7 +1119,7 @@
 
     window.addEventListener("keydown", (e) => {
       const code = e.code;
-      if (code === "Space") e.preventDefault();
+      if (code === "Space" || code.startsWith("Arrow")) e.preventDefault();
       keys[code] = true;
 
       if (code >= "Digit1" && code <= "Digit6") {
@@ -1066,6 +1132,12 @@
       } else if (code === "KeyB") {
         buildingsGroup.visible = !buildingsGroup.visible;
         stB.textContent = buildingsGroup.visible ? "ON" : "OFF";
+      } else if (code === "KeyG") {
+        walking = !walking;
+        vy = 0;
+        camera.near = walking ? 0.25 : 2;
+        camera.updateProjectionMatrix();
+        stG.textContent = walking ? "WALKING" : "fly";
       } else if (code === "KeyO") {
         oldRingMesh.visible = !oldRingMesh.visible;
         stO.textContent = oldRingMesh.visible ? "ON" : "OFF";
@@ -1147,17 +1219,46 @@
       vFwd.set(0, 0, -1).applyEuler(camera.rotation);
       vRight.set(1, 0, 0).applyEuler(camera.rotation);
 
-      if (keys["KeyW"]) vMove.add(vFwd);
-      if (keys["KeyS"]) vMove.sub(vFwd);
-      if (keys["KeyD"]) vMove.add(vRight);
-      if (keys["KeyA"]) vMove.sub(vRight);
-      if (keys["Space"] || keys["KeyE"]) vMove.y += 1;
-      if (keys["ShiftLeft"] || keys["ShiftRight"] || keys["KeyQ"]) vMove.y -= 1;
+      // Arrow keys look around (no mouse needed)
+      const turn = 1.6 * dt;
+      if (keys["ArrowLeft"]) yaw += turn;
+      if (keys["ArrowRight"]) yaw -= turn;
+      if (keys["ArrowUp"]) pitch = Math.min(1.52, pitch + turn);
+      if (keys["ArrowDown"]) pitch = Math.max(-1.52, pitch - turn);
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
 
-      if (vMove.lengthSq() > 0) {
-        vMove.normalize().multiplyScalar(speed * dt);
-        camera.position.add(vMove);
+      if (walking) {
+        // Walk on the ground: move flat along the view direction, gravity pulls you down
+        vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+        vRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
+        if (keys["KeyW"]) vMove.add(vFwd);
+        if (keys["KeyS"]) vMove.sub(vFwd);
+        if (keys["KeyD"]) vMove.add(vRight);
+        if (keys["KeyA"]) vMove.sub(vRight);
+        const run = keys["ShiftLeft"] || keys["ShiftRight"];
+        if (vMove.lengthSq() > 0) camera.position.add(vMove.normalize().multiplyScalar((run ? RUN : WALK) * dt));
+        const r = Math.hypot(camera.position.x, camera.position.z);
+        if (r > R - 20) { camera.position.x *= (R - 20) / r; camera.position.z *= (R - 20) / r; }
+        const floor = groundAt(camera.position.x, camera.position.z) + EYE;
+        vy = Math.max(vy - GRAV * dt, -120);
+        camera.position.y += vy * dt;
+        if (camera.position.y <= floor) {
+          camera.position.y = floor;
+          vy = keys["Space"] ? JUMP : 0;
+        }
+      } else {
+        if (keys["KeyW"]) vMove.add(vFwd);
+        if (keys["KeyS"]) vMove.sub(vFwd);
+        if (keys["KeyD"]) vMove.add(vRight);
+        if (keys["KeyA"]) vMove.sub(vRight);
+        if (keys["Space"] || keys["KeyE"]) vMove.y += 1;
+        if (keys["ShiftLeft"] || keys["ShiftRight"] || keys["KeyQ"]) vMove.y -= 1;
+        if (vMove.lengthSq() > 0) {
+          vMove.normalize().multiplyScalar(speed * dt);
+          camera.position.add(vMove);
+        }
       }
+      people.update(camera.position);
 
       renderer.render(scene, camera);
 

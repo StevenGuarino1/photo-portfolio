@@ -169,6 +169,15 @@ research/university campus, light industry by the rim with freight lifts.
 - See Earth from the city: ruined cities, maybe something huge roaming. What apocalypse reads best from 18 km
   up? Its own idea session later.
 
+## PIN: Lore + landmark cards (Steven 2026-12-07, update for later)
+- Steven wants the plot worked hard as the foundation: places with history, e.g. a prestigious school.
+- The needs list only gives COUNTS (e.g. 2-3 universities for ~1M people). The famous ones get a card later.
+- Landmark card format: name | where | founded (year, by whom) | why it matters to the city's story |
+  look + real-world references | who goes there (top vs rim) | a rumour or secret | must-keep.
+- Hook idea for the top university: founded by the people who carried Earth's archives up (ties to the
+  seed vault / Earth archive idea and the 'memory of today's cities' theme).
+- Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
+
 ## NEXT (handoff 2026-12-07 evening)
 1. Needs list sized to ~1M people (future-tech lens), with above/below placement.
 2. Surface land-use map (radius 6 km, working size).

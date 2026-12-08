@@ -568,3 +568,14 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   now an AESTHETIC choice only. Fun driving = curves, switchbacks down the valley sides, THE CIRCUIT ring road
   crossing all 3 valleys on bridges, the crown -> lake shore descent. Parking + charging in the hollow mound under
   the ridges (ramps down). Lanes ~3 m per direction. Earlier "bike lane" wording in these notes = car lanes.
+- Steven 2026-12-08: takes ALL 10 recommendations; "the power is the pre-planning, attention to detail over graphics".
+- LAND PLAN v2 (near-final master plan): design/drawings/land-plan-v2-2026-12-08.svg (generator land-plan-v2.py),
+  day + night. Adds: car-free crown + valleys, cars on ridges + THE CIRCUIT ring (r ~1450, bridges over all 3
+  valleys incl. a causeway across the lake), tunnels under the crown; 3 wind towers at the crown (stack effect: hot
+  air drawn from high, cleaned below, fresh air out of edge vents -> breeze blows up the valleys); water loop (springs
+  -> streams -> lake -> dam -> waterfall -> tank under the east ridge = ballast); lake = water + fire reserve + heat
+  store; streams + Circuit = firebreaks; parking ramps = shelter entrances; 32 rim lifts (valley lifts -> workers to
+  farms/lake/forest, ridge-tip lifts -> villa streets); freight lifts beside the Circuit; ridge characters (east =
+  arrival boulevard, SW = markets + arts, NW = Sky Well quarter); landing pads per ridge + crown; places to find
+  every few hundred m; bees + birds; programmed seasons; flying: valley canyons, grow-tower slalom, maybe into the Sky Well.
+  NEXT: Steven reacts -> build as stage 3 (new ground from this height map, zones as plain blocks, lanes as lines).

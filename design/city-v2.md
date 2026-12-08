@@ -259,6 +259,12 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
 - INDUSTRY: workshops, repair yards, robot depots, recycling sorters, scrap market, freight lifts.
 - ENGINES: reactors, fan halls, control rooms, the engineers' guild hall, crew bunks. Dangerous, almost sacred.
 - Next: lay out actual rooms one layer at a time (floor plan: what's in it, how you walk it, what you see).
+- SERVICE DECK PLAN v1 (Claude sketch 2026-12-07, Steven to react): core hub + archive vaults in the centre,
+  giant cistern beside it, metro ring (~half radius) + 4 spokes, 2 mega malls east + west where the rim lifts
+  arrive, club street next to the east mall, Sky Well shaft near the SE edge, freight lifts N + S down to farms.
+- MEGA MALL v1: rim lifts + checkpoint on one side, metro + lifts to the top on the other; shops run cheap ->
+  pricey from rim side to top side (bazaar, chain stores, luxury row); central atrium several floors high where
+  both classes meet; food court, cinema, arcade + gym; club street out the back.
 
 ## PIN: Lore + landmark cards (Steven 2026-12-07, update for later)
 - Steven wants the plot worked hard as the foundation: places with history, e.g. a prestigious school.

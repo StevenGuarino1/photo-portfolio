@@ -428,6 +428,17 @@ rim, compared automatically; check.py for speed.
    Guard: gallery-3d/keep_shots.py TAG --vs before (balcony, Wedge, well rim, core + edge/above/under shots).
 2. CLEAR FILLER: old road-graph districts (Gate Quarter, Old Quarter, Canal, Terraces, Engine Works, Harbour,
    Museum Park, Downtown filler) off by flag. Gate bridge -> airlock placeholder.
+   DONE 12-08 (057aca4). Steven after flying stage 1: feels big; dome dwarfed the city (2.5 km bubble); bridge/Gate/
+   arch/pylons 'suck, scrap them'; roads crossing; wants the mound ORGANIC with VALLEYS RUNNING OUT FROM THE CENTRE
+   ('stand in a valley and see the city'), views that line up, a sense of seeing far all the time.
+   Built: C.clear (default; ?filler=1 = old city) keeps only Downtown lots/streets + the Sky Well; old landmarks are
+   built but not shown (C.addOff). Land = Horg: mound (centre 0 -> lip -200) + 6 valleys at 0/52/175/225/272/318 deg
+   (0 = airlock; none toward the Sky Well), 48 m deep, widening outward, ridges + noise; kept zone (C.keepD < 0 =
+   Downtown + 150 m round the Sky Well) keeps the old ground, 180 m blend. Hull: old cone from r 1350 (same surface),
+   skirt from there; ground clears the hull by >= 14 m. Dome: ellipsoid lid C.domeH 1300 m over the lip (top ~1.1 km
+   over the centre, ~400 m over the 700 m spire). Gate -> AIRLOCK block (tunnel + ramp) + pad on the outer ledge.
+   Speed: GPU 46% of budget. Shots: keep_shots.py (now also lip, airlock, valley, pad).
+   LATER (Steven): every street view designed - things line up, long sight lines. Valleys already aim at the core.
 3. ZONES AS PLAIN BLOCKS: land-use zones as flat tinted areas + simple boxes; bike lanes as thin lines,
    1 service lane per district as a wide line, freight lift + goods yard markers. Rough land-use split from the
    needs list (food mostly below in farm halls; surface ~45% nature). Needs sheet with real numbers comes later.

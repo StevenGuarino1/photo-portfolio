@@ -1103,20 +1103,7 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
       }
     });
     oakTex.wrapS = oakTex.wrapT = THREE.RepeatWrapping; oakTex.repeat.set(9, 6);
-    const teakTex = canvasTex(256, 256, (g, w, h) => {
-      g.fillStyle = "#97714d"; g.fillRect(0, 0, w, h);
-      const rw = rng(1419);
-      for (let x = 0; x < w; x += 14) {
-        const s = (rw() - 0.5) * 16;
-        g.fillStyle = `rgb(${(151 + s) | 0},${(113 + s * 0.8) | 0},${(77 + s * 0.6) | 0})`;
-        g.fillRect(x, 0, 12, h);
-        g.fillStyle = "rgba(42,28,16,0.30)"; g.fillRect(x + 12, 0, 2, h);
-      }
-    });
-    teakTex.wrapS = teakTex.wrapT = THREE.RepeatWrapping; teakTex.repeat.set(9, 4);
-
     const floorOakM = farLayer(new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.52, metalness: 0.04 }), "aptOakFloor", kU);
-    const terraceTeakM = farLayer(new THREE.MeshStandardMaterial({ map: teakTex, roughness: 0.72, metalness: 0.03 }), "aptTeakDeck", kU);
     const plasterM = farLayer(new THREE.MeshStandardMaterial({ color: 0xf1ece3, roughness: 0.86 }), "aptPlaster", kU);
     const walnutM = farLayer(new THREE.MeshStandardMaterial({ color: 0x563a26, roughness: 0.52, metalness: 0.06 }), "aptWalnut", kU);
     const marbleM = farLayer(new THREE.MeshStandardMaterial({ color: 0xf6f3ec, roughness: 0.22, metalness: 0.06 }), "aptMarble", kU);
@@ -1131,7 +1118,7 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
     const art3M = mkArt("aptArt3", (g, w, h) => { g.fillStyle = "#f2ede4"; g.fillRect(0, 0, w, h); g.fillStyle = "#354a54"; g.beginPath(); g.arc(w * 0.36, h * 0.52, 52, 0, Math.PI * 2); g.fill(); g.fillStyle = "#b97a4b"; g.fillRect(w * 0.48, 28, 92, 136); g.strokeStyle = "#f2ede4"; g.lineWidth = 5; g.strokeRect(w * 0.32, 42, 118, 108); });
 
     const iPlaster = [], iWalnut = [], iMarble = [], iLinen = [], iLeather = [], iSage = [], iRug = [];
-    const iBronze = [], iSteel = [], iLeaf = [], iLamp = [], iGlass = [], iWalkGlass = [], iFire = [], iScreen = [];
+    const iBronze = [], iSteel = [], iLeaf = [], iLamp = [], iGlass = [],iFire = [], iScreen = [];
 
     // Ground Lobby Interior (concierge desk, seating lounge, indoor trees, warm timber ceiling)
     add(new THREE.Mesh(new THREE.PlaneGeometry(20.6, 9.6).rotateX(-Math.PI / 2).translate(0, 0.06, 3.0), marbleM), 0, aptGrp);
@@ -1159,38 +1146,21 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
 
     // Owner's Floor, Teak Terrace & Glass-Floor Sky Bay (juts 4 m past sheer canyon shaft edge!)
     add(new THREE.Mesh(new THREE.PlaneGeometry(APT_HW * 2, APT_Z1 - APT_Z0).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.02, (APT_Z0 + APT_Z1) * 0.5), floorOakM), 0, aptGrp);
-    add(new THREE.Mesh(new THREE.PlaneGeometry(TER_HW * 2, TER_Z1 - APT_Z1).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.01, (APT_Z1 + TER_Z1) * 0.5), terraceTeakM), 0, aptGrp);
-    pushBox(iPlaster, 0, APT_Y - 0.32, (APT_Z1 + TER_Z1) * 0.5, TER_HW * 2 + 0.4, 0.62, TER_Z1 - APT_Z1 + 0.2);
-    pushBox(iWalnut,  0, APT_Y - 0.65, (APT_Z1 + TER_Z1) * 0.5, TER_HW * 2, 0.08, TER_Z1 - APT_Z1 - 0.2);
-    pushBox(iLamp,    0, APT_Y - 0.04, TER_Z1 + 0.06, TER_HW * 2, 0.08, 0.10);
+    // 2026-12-08 (Steven): balcony is ALL glass now - glass floor on terrace + bay, no slab, no steel beams
+    // under it, no bronze rail caps, so you look straight down the tower to the Sky Well and the earth.
+    // floor uses the clear window glass (aptGlassM, 10%), not the milkier bridge glass, so the view down stays sharp
+    iGlass.push(new THREE.PlaneGeometry(TER_HW * 2, TER_Z1 - APT_Z1).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.01, (APT_Z1 + TER_Z1) * 0.5));
     pushBox(iGlass, -TER_HW, APT_Y + 0.60, (APT_Z1 + TER_Z1) * 0.5, 0.04, 1.14, TER_Z1 - APT_Z1);
     pushBox(iGlass,  TER_HW, APT_Y + 0.60, (APT_Z1 + TER_Z1) * 0.5, 0.04, 1.14, TER_Z1 - APT_Z1);
     pushBox(iGlass, -(TER_HW + BAY_HW) * 0.5, APT_Y + 0.60, TER_Z1, TER_HW - BAY_HW, 1.14, 0.04);
     pushBox(iGlass,  (TER_HW + BAY_HW) * 0.5, APT_Y + 0.60, TER_Z1, TER_HW - BAY_HW, 1.14, 0.04);
-    pushBox(iBronze, -TER_HW, APT_Y + 1.18, (APT_Z1 + TER_Z1) * 0.5, 0.08, 0.06, TER_Z1 - APT_Z1);
-    pushBox(iBronze,  TER_HW, APT_Y + 1.18, (APT_Z1 + TER_Z1) * 0.5, 0.08, 0.06, TER_Z1 - APT_Z1);
-    pushBox(iBronze, -(TER_HW + BAY_HW) * 0.5, APT_Y + 1.18, TER_Z1, TER_HW - BAY_HW + 0.08, 0.06, 0.08);
-    pushBox(iBronze,  (TER_HW + BAY_HW) * 0.5, APT_Y + 1.18, TER_Z1, TER_HW - BAY_HW + 0.08, 0.06, 0.08);
 
     const bayLen = BAY_Z1 - TER_Z1, bayMidZ = (TER_Z1 + BAY_Z1) * 0.5;
-    pushBox(iSteel, -BAY_HW, APT_Y - 0.24, bayMidZ, 0.34, 0.46, bayLen);
-    pushBox(iSteel,  BAY_HW, APT_Y - 0.24, bayMidZ, 0.34, 0.46, bayLen);
-    pushBox(iSteel,  0,      APT_Y - 0.24, BAY_Z1,  BAY_HW * 2 + 0.34, 0.46, 0.36);
-    for (const bx of [-2.7, 0, 2.7]) pushBox(iSteel, bx, APT_Y - 0.20, bayMidZ, 0.14, 0.28, bayLen);
-    for (const bz of [27.8, 30.6, 33.4]) pushBox(iSteel, 0, APT_Y - 0.20, bz, BAY_HW * 2, 0.14, 0.18);
-    for (const sgn of [-1, 1]) {
-      const A = new THREE.Vector3(sgn * 4.8, APT_Y - 2.6, 17.5), B = new THREE.Vector3(sgn * 4.8, APT_Y - 0.35, BAY_Z1 - 0.4), d = B.clone().sub(A);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
-      iSteel.push(new THREE.BoxGeometry(0.32, d.length(), 0.36).applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1))));
-    }
     pushBox(iLamp, 0, APT_Y - 0.02, BAY_Z1 + 0.14, BAY_HW * 2, 0.08, 0.08);
-    iWalkGlass.push(new THREE.PlaneGeometry(BAY_HW * 2 - 0.24, bayLen - 0.18).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.01, bayMidZ));
+    iGlass.push(new THREE.PlaneGeometry(BAY_HW * 2, bayLen).rotateX(-Math.PI / 2).translate(0, APT_Y + 0.01, bayMidZ));
     pushBox(iGlass, -BAY_HW, APT_Y + 0.60, bayMidZ, 0.04, 1.14, bayLen);
     pushBox(iGlass,  BAY_HW, APT_Y + 0.60, bayMidZ, 0.04, 1.14, bayLen);
     pushBox(iGlass,  0,      APT_Y + 0.60, BAY_Z1,  BAY_HW * 2, 1.14, 0.04);
-    pushBox(iBronze, -BAY_HW, APT_Y + 1.18, bayMidZ, 0.08, 0.06, bayLen);
-    pushBox(iBronze,  BAY_HW, APT_Y + 1.18, bayMidZ, 0.08, 0.06, bayLen);
-    pushBox(iBronze,  0,      APT_Y + 1.18, BAY_Z1,  BAY_HW * 2 + 0.08, 0.06, 0.08);
 
     // Architectural Shell, 7.0 m Double-Height Ceiling & Mezzanine Overlook
     pushBox(iPlaster, 0, APT_Y + APT_H * 0.5, APT_Z0 - 0.12, APT_HW * 2 + 0.3, APT_H, 0.30);
@@ -1411,7 +1381,6 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
     add(new THREE.Mesh(safeMerge(iFire), aptFireM), 0, aptGrp);
     add(new THREE.Mesh(safeMerge(iScreen), aptScreenM), 0, aptGrp);
     add(new THREE.Mesh(safeMerge(iGlass), aptGlassM), 1, aptGrp);
-    add(new THREE.Mesh(safeMerge(iWalkGlass), walkGlassM), 1, aptGrp);
 
     // Warm interior lights (automatically culled when interiorGroup is hidden at distance)
     for (const [lx, ly, lz, dist] of [[1.8, APT_Y + 4.8, 12.2, 26], [-8.2, APT_Y + 3.0, 10.5, 22], [9.5, APT_Y + 2.8, 10.2, 18]]) {

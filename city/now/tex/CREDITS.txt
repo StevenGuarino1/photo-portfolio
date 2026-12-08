@@ -1,0 +1,11 @@
+Textures from ambientCG.com, CC0 (public domain). Colour and normal maps,
+shrunk to 512 px (fetched 2026-12-03 for the sky city's walls and ground).
+  asphalt   Asphalt031
+  brick     Bricks105
+  concrete  Concrete034
+  plaster   Plaster001
+  grass     Grass005
+
+sky/milkyway_4k.jpg - NASA/Goddard Space Flight Center Scientific Visualization Studio, Deep Star Maps 2020 (svs.gsfc.nasa.gov/4851), milkyway_2020_4k.exr tone-mapped to JPG 2026-12-07. Gaia DR2: ESA/Gaia/DPAC.
+sky/stars.json - Yale Bright Star Catalogue, 5th rev. (Hoffleit & Warren; tdc-www.harvard.edu/catalogs/bsc5.html), stars mag <= 6.5: [raDeg, decDeg, vmag, B-V].
+sky/stars.json (since 2026-12-07) - HYG Database v4.1 (astronexus/HYG-Database), CC BY-SA 4.0: 61,816 stars mag <= 8.5. sky/milkyway_8k.jpg - from NASA SVS milkyway_2020_8k.exr (same credit as above).

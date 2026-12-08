@@ -419,6 +419,13 @@ shifting or changing look -> before/after screenshots at the apartment balcony, 
 rim, compared automatically; check.py for speed.
 1. GROUND: deck R 1500 -> 2500, ground = SkyTerrain mound, hull/lip/deck scaled from R. The kept district keeps
    its exact world position and height (mound held level under it). Old districts untouched for now.
+   DONE 12-08 (d6aedfa). What was built: C.RG = 2500 (deck/dome/lip), C.R stays 1500 = old layout radius. Ground
+   inside r 1500 untouched; ring 1500..2500 falls 200 m (C.moundY, flat at the seam, ~17 deg at the lip), plain
+   green placeholder. Hull: old cone kept (Sky Well shaft ends on it) + 300 m wall under the lip (window pattern =
+   rim-home stand-in) + skirt from the wall foot to the old cone at r 1420. Dome re-sized to the lip.
+   Why not SkyTerrain's ground: its Sky Well/lake/ridges sit elsewhere (well at r ~1650 vs ours ~1000), so only its
+   mound idea was used. Interior mound slope (centre higher than the old ring) can come in stage 3 once filler is gone.
+   Guard: gallery-3d/keep_shots.py TAG --vs before (balcony, Wedge, well rim, core + edge/above/under shots).
 2. CLEAR FILLER: old road-graph districts (Gate Quarter, Old Quarter, Canal, Terraces, Engine Works, Harbour,
    Museum Park, Downtown filler) off by flag. Gate bridge -> airlock placeholder.
 3. ZONES AS PLAIN BLOCKS: land-use zones as flat tinted areas + simple boxes; bike lanes as thin lines,

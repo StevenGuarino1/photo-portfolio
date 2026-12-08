@@ -10,7 +10,7 @@ say so at the top of your reply instead of working around it.
   a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
   floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
 - Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
-  farm halls | industry | engines. The rim wraps all layers; rim homes face inward.
+  farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
 - The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
   assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
 - Transport: small velomobile carts and small e-shuttles on narrow lanes, a metro on the service deck, lifts

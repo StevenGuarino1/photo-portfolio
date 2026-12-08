@@ -389,3 +389,39 @@ round: every new asset ships with its own far version (rule in FOUNDATION.md). S
   water (~98% recycled), power (solar above weather + fission plant + storage), pressure/dome, heat. Short,
   ranked, answer-first. (2) LAND-USE MAP from it. (3) MOUND ROUND (Claude does it): hill shape, zones as plain
   blocks, lanes as lines (bike + 1 service lane/district), freight lifts + goods yards, old filler districts deleted.
+
+## 2026-12-08 (evening) - DECIDED: height, engine, placeholders, mound round plan
+- HEIGHT: stays 18 km (Steven). Above the weather (calm, realistic), clouds stay off at city height (speed),
+  best view. Weather = something you fly DOWN through in the X22. Cylinder later, higher (~30-50 km), its own area.
+- ENGINE: stay on three.js (Steven). Reason: he stays hands-off (Gemini prompt -> Claude installs -> check.py).
+  A link anyone opens beats a download. Wall ahead -> WebGPU renderer round, not a restart.
+- RULE "ONE AREA AT A TIME": sky city, underground, ground, other cities = separate areas; only the one you are in
+  is full detail, the rest are far versions. Lots of identical props = instanced (cheap). Far version for everything.
+- AREA LOADER + FAR-DISTANCE ACCURACY (floating origin): NOT in the mound round after all (Claude, changed its
+  mind after reading the code). The city sits ~15 km from the world origin at 18 km up = ~1-2 mm precision, fine.
+  There is only one area today, so a loader now would be built blind. Build both with the FIRST long trip
+  (X22 down to the ground or to another city). The mound round only keeps the city self-contained (one root
+  group, everything placed relative to it) so it can become an area later.
+- NO weak-PC testing (Steven: doesn't care yet). Still optimise hard; keep the CITY BUDGET.
+- PLACEHOLDERS (Steven's rule): if Steven hasn't described something, build a plain placeholder. Never flesh
+  anything out unasked.
+- GATE: the Gate bridge/ramp + outside pad (buildCityPadG) look like a normal road bridge; Steven dislikes it.
+  It becomes an AIRLOCK: plain placeholder block in the hull for now. Deliveries maybe later.
+- Booster / X22 launch dock: NOT now (Steven: plenty of room, later).
+- KEEP (Steven's district): the Sky Well cutout + Well Tower apartment + the Wedge pad off the terrace + the blue
+  core towers. Nothing in it may move or change look.
+
+### Mound round plan (Claude, staged; each stage = check.py + fixed screenshots before the next)
+Pre-flight: (1) worth it: yes, approved size, everything after builds on it. (2) better way: don't rewrite the
+3.6k-line generator; switch filler OFF with flags (reversible), take the ground from sky-terrain.js (the locked
+source). (3) small first: stage 1 only grows the ground, nothing else. (4) silent failure = the kept district
+shifting or changing look -> before/after screenshots at the apartment balcony, the Wedge pad and the Sky Well
+rim, compared automatically; check.py for speed.
+1. GROUND: deck R 1500 -> 2500, ground = SkyTerrain mound, hull/lip/deck scaled from R. The kept district keeps
+   its exact world position and height (mound held level under it). Old districts untouched for now.
+2. CLEAR FILLER: old road-graph districts (Gate Quarter, Old Quarter, Canal, Terraces, Engine Works, Harbour,
+   Museum Park, Downtown filler) off by flag. Gate bridge -> airlock placeholder.
+3. ZONES AS PLAIN BLOCKS: land-use zones as flat tinted areas + simple boxes; bike lanes as thin lines,
+   1 service lane per district as a wide line, freight lift + goods yard markers. Rough land-use split from the
+   needs list (food mostly below in farm halls; surface ~45% nature). Needs sheet with real numbers comes later.
+4. FAR VERSION of the whole new city; check.py --accept if slower on purpose and still inside the budget.

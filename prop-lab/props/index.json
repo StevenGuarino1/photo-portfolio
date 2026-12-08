@@ -54,5 +54,2185 @@
   "brief": "hand-made example: village well",
   "kind": "spec",
   "tries": 1
+ },
+ {
+  "id": "downtown-shelter-2-crit",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "kind": "spec",
+  "secs": 606,
+  "critique_of": "downtown-shelter-2",
+  "critique": "**1. How it looks from 10 m**\n\nIt reads as a long, low horizontal bar: a pale 7.6 m pad carrying a thin glass slab roof on a dark steel fascia, with a single continuous cyan line glowing along the street edge. The open front is two skinny posts, one flat sheet of glass behind, a bench, and a plain dark slab advert on the right-hand end that you only see edge-on.\n\n**2. Three biggest weaknesses**\n\n- **Silhouette:** it is a pure rectangle. The roof overhangs the posts by only ~0.15 m and the 0.06 m glass plate is invisible from the street, so nothing rises above the roofline and the shelter dissolves into the tower base behind it.\n- **Proportions / structure:** a 6.2 m unsupported front span carried on two 0.12 m posts looks fragile; the 0.08 m pad and 0.14 m fascia are too thin to register at 10 m, and the roof plate visibly floats above the beams rather than sitting on them.\n- **Missing details / colour:** the big back glass has no mullions or frame so it reads as one flat sheet, there is no route sign, platform edge or end framing, and the advert is a single unframed glowing rectangle facing away from the viewer \u2014 too much flat dark steel, not enough of the district's pale limestone / warm stone.\n\n**3. Improved prop**",
+  "tries": 1,
+  "left": 0,
+  "size": [
+   8.4,
+   3.6,
+   3.4
+  ],
+  "parts": 40,
+  "floating": 0
+ },
+ {
+  "id": "downtown-shelter-2",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "secs": 838,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   7.0,
+   3.1,
+   2.8
+  ],
+  "parts": 22,
+  "floating": 0,
+  "has_critique": true
+ },
+ {
+  "id": "gate-arch-2",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an ornate welcome arch over a 12 m wide street, with two pillars, a curved top and hanging lanterns",
+  "secs": 3349,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   16.4,
+   14.7,
+   3.8
+  ],
+  "parts": 39,
+  "floating": 0,
+  "has_critique": false
+ },
+ {
+  "id": "old-house-2-crit",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a narrow three-storey timber-framed house whose upper floors overhang the street, steep roof, chimney, small windows",
+  "kind": "spec",
+  "secs": 2341,
+  "critique_of": "old-house-2",
+  "critique": "## 1. How it actually looks from 10 m\n\nIt reads as a tall, narrow stack: a low brick ground storey about 3.2 m wide, then two cream plastered storeys that step out over the lane, capped by a steep slate gable and a brick chimney. At 10 m the only thing that really registers as \"medieval\" is the single 0.7 m lip on the second floor \u2014 the third floor barely projects at all, and the eaves sit almost flush with the wall, so the whole thing looks like three plain boxes with a hat rather than a jettyed timber-framed house.\n\n## 2. Three biggest weaknesses\n\n1. **Silhouette / jettying doesn't read.** The second floor overhangs 0.7 m but the third only 0.05 m, so there's no stepped \"jetty\" profile; the roof is only 0.25 m wider than the top box, so the eaves look like a lid, not a projecting roof.\n2. **Nothing carries the overhang.** The 0.7 m slab floats with no brackets, no jettying beam and no exposed studs or braces \u2014 the plaster fields are blank, so it reads as modern massing, not timber framing.\n3. **Empty fa\u00e7ade, no crookedness, orphaned lamp.** Five tiny frameless windows scattered over 8.4 m of wall (storeys are 2.6\u20133.0 m of solid wall), rotations of 1\u20132\u00b0 that are invisible at that size, and a free-standing lamp post standing in the lane with no relationship to the door.\n\n## 3. Improved prop",
+  "tries": 2,
+  "left": 0,
+  "size": [
+   5.3,
+   12.8,
+   5.4
+  ],
+  "parts": 50,
+  "floating": 0
+ },
+ {
+  "id": "old-house-2",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a narrow three-storey timber-framed house whose upper floors overhang the street, steep roof, chimney, small windows",
+  "secs": 2709,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   4.1,
+   11.8,
+   5.3
+  ],
+  "parts": 30,
+  "floating": 0,
+  "has_critique": true
+ },
+ {
+  "id": "canal-bridge-2-crit",
+  "district": "Canal District (canals, glass floors, Venice-like)",
+  "brief": "a small arched stone footbridge 14 m long with railings and a lamp post at each end",
+  "kind": "spec",
+  "secs": 623,
+  "critique_of": "canal-bridge-2",
+  "critique": "**1. How it actually looks from 10 m**\n\nYou see a long, low cream slab \u2014 a 15 m deck only 2.8 m wide riding on a 2.4 m wall \u2014 and because a 13 m span is squeezed under 2.4 m of height, the \"arch\" reads as a wide flat slot rather than a curve, so the whole prop is one horizontal bar. The blunt rectangular abutments, the stair blocks sitting clear of the bridge with no rails, and two tiny globes are the only things breaking that flat line, and it looks more like a concrete slipway than a Venetian footbridge.\n\n**2. Three biggest weaknesses**\n\n- **Proportions / silhouette:** a true arch needs a rise of roughly half its span; 13 m span under 2.4 m of wall is far too flat, and the 15 \u00d7 2.8 m deck is a skinny plank with no vertical accent anywhere.\n- **Disconnected and buried parts:** the stairs float ~0.5 m off the abutments and have no railings, the iron rails stop short of both deck ends, and the two \"detail\" boxes are hidden inside the arch wall where they can never be seen.\n- **Style and colour:** no stone balustrade, no cornice, no keystone, no mooring posts or striped poles \u2014 the district's signature forms \u2014 and with only two flat tones plus two hair-thin teal strips, the palette disappears at distance while the boxy ends fight the gentle-arch elegance.\n\n**3. Improved prop**",
+  "tries": 1,
+  "left": 0,
+  "size": [
+   20.4,
+   7.0,
+   7.3
+  ],
+  "parts": 35,
+  "floating": 0
+ },
+ {
+  "id": "canal-bridge-2",
+  "district": "Canal District (canals, glass floors, Venice-like)",
+  "brief": "a small arched stone footbridge 14 m long with railings and a lamp post at each end",
+  "secs": 760,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   22.8,
+   5.8,
+   3.2
+  ],
+  "parts": 14,
+  "floating": 0,
+  "has_critique": true
+ },
+ {
+  "id": "terrace-planter-2-crit",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "kind": "spec",
+  "secs": 1146,
+  "critique_of": "terrace-planter-2",
+  "critique": "",
+  "tries": 2,
+  "left": 0,
+  "size": [
+   7.8,
+   5.7,
+   6.5
+  ],
+  "parts": 46,
+  "floating": 0
+ },
+ {
+  "id": "terrace-planter-2",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "secs": 1357,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   6.0,
+   5.0,
+   4.1
+  ],
+  "parts": 22,
+  "floating": 0,
+  "has_critique": true
+ },
+ {
+  "id": "harbour-crane-2",
+  "district": "Harbour (sky-ship docks at the rim)",
+  "brief": "a dockside cargo crane on four legs with a jib arm, a cab and a hook hanging from a cable, plus two stacked cargo crates",
+  "secs": 2476,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   14.7,
+   13.2,
+   12.5
+  ],
+  "parts": 31,
+  "floating": 0,
+  "has_critique": false
+ },
+ {
+  "id": "museum-sculpture-2-crit",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "kind": "spec",
+  "secs": 704,
+  "critique_of": "museum-sculpture-2",
+  "critique": "**1. How it looks from 10 m**\n\nA wide, near-black polished disc about 9 m across holds a low two-step marble drum, and out of it rises a stubby 0.75 m square bronze column that steps up in eight chunky rotations, loosely encircled by three big bronze and cobalt hoops. From the street the base pad dominates, the \"twist\" reads as a lumpy stack of blocks rather than a spiral, and both cobalt accents are swallowed \u2014 the ball is buried inside the top box and the accent stripe hides mid-drum \u2014 so the whole thing reads as a dark squat blob with faint rings.\n\n**2. Three biggest weaknesses**\n\n- **Proportion / silhouette:** a 9.2 m pad under a ~4 m sculpture makes it read squat, and the eight stacked 0.75 m boxes give a stair-stepped, square silhouette that fights the district's smooth, organic curves.\n- **Lost details:** the cobalt sphere (3.34\u20133.98 m) is embedded in the top box (top 3.94 m) and the cobalt band at 0.62 m is buried inside the drum, so neither accent is visible; the three hoops float with a clear gap to the column and never meet each other, so \"interlocking\" doesn't read at all.\n- **Colour, light and district fit:** black pad + cobalt + bronze goes muddy at distance, the 0.55 m globes are lost on a 9 m plaza, and there's no low bench, plaque or warm uplight pool \u2014 nothing that says museum park.\n\n**3. Improved prop**",
+  "tries": 1,
+  "left": 0,
+  "size": [
+   6.0,
+   4.5,
+   6.0
+  ],
+  "parts": 17,
+  "floating": 0
+ },
+ {
+  "id": "museum-sculpture-2",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "secs": 905,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   9.2,
+   4.3,
+   9.2
+  ],
+  "parts": 20,
+  "floating": 0,
+  "has_critique": true
+ },
+ {
+  "id": "works-pipes-1",
+  "district": "Engine Works (industrial, pipes and machines)",
+  "brief": "a cluster of chunky pipes with valve wheels, a pressure tank and a short smokestack, on a concrete pad",
+  "secs": 4902,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   9.6,
+   5.9,
+   7.0
+  ],
+  "parts": 39,
+  "floating": 0,
+  "has_critique": false
+ },
+ {
+  "id": "downtown-shelter-3",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "secs": 311,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   6.4,
+   2.8,
+   2.9
+  ],
+  "parts": 19,
+  "floating": 0
+ },
+ {
+  "id": "downtown-shelter-4",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "secs": 568,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   17.0,
+   5.1,
+   5.1
+  ],
+  "parts": 46,
+  "floating": 0
+ },
+ {
+  "id": "downtown-shelter-5",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a bus/tram shelter: steel frame, glass roof and back panel, a bench, a lit advert panel at one end",
+  "secs": 429,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   7.1,
+   3.0,
+   2.6
+  ],
+  "parts": 39,
+  "floating": 0
+ },
+ {
+  "id": "gate-arch-4",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an ornate welcome arch over a 12 m wide street, with two pillars, a curved top and hanging lanterns",
+  "secs": 620,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   27.0,
+   15.0,
+   9.0
+  ],
+  "parts": 49,
+  "floating": 0
+ },
+ {
+  "id": "gate-arch-5",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an ornate welcome arch over a 12 m wide street, with two pillars, a curved top and hanging lanterns",
+  "secs": 702,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   17.6,
+   14.1,
+   3.9
+  ],
+  "parts": 26,
+  "floating": 0
+ },
+ {
+  "id": "gate-arch-3",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an ornate welcome arch over a 12 m wide street, with two pillars, a curved top and hanging lanterns",
+  "secs": 1545,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   19.0,
+   14.4,
+   6.4
+  ],
+  "parts": 40,
+  "floating": 0
+ },
+ {
+  "id": "old-house-3",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a narrow three-storey timber-framed house whose upper floors overhang the street, steep roof, chimney, small windows",
+  "secs": 372,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   4.0,
+   10.9,
+   6.8
+  ],
+  "parts": 34,
+  "floating": 0
+ },
+ {
+  "id": "old-house-5",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a narrow three-storey timber-framed house whose upper floors overhang the street, steep roof, chimney, small windows",
+  "secs": 1274,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   6.0,
+   10.8,
+   4.1
+  ],
+  "parts": 42,
+  "floating": 0
+ },
+ {
+  "id": "canal-bridge-3",
+  "district": "Canal District (canals, glass floors, Venice-like)",
+  "brief": "a small arched stone footbridge 14 m long with railings and a lamp post at each end",
+  "secs": 2884,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   9.0,
+   6.1,
+   23.1
+  ],
+  "parts": 31,
+  "floating": 0
+ },
+ {
+  "id": "terrace-planter-3",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "secs": 248,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   8.0,
+   4.5,
+   4.6
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "canal-bridge-5",
+  "district": "Canal District (canals, glass floors, Venice-like)",
+  "brief": "a small arched stone footbridge 14 m long with railings and a lamp post at each end",
+  "secs": 429,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   15.5,
+   7.1,
+   4.1
+  ],
+  "parts": 19,
+  "floating": 0
+ },
+ {
+  "id": "terrace-planter-5",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "secs": 483,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   6.9,
+   4.4,
+   6.3
+  ],
+  "parts": 36,
+  "floating": 0
+ },
+ {
+  "id": "terrace-planter-4",
+  "district": "Garden Terraces (stepped gardens on a hill)",
+  "brief": "a three-tier stepped stone planter with low hedges, one small tree on top and a bench on the lowest tier",
+  "secs": 651,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   11.0,
+   6.0,
+   10.2
+  ],
+  "parts": 57,
+  "floating": 0
+ },
+ {
+  "id": "works-pipes-2",
+  "district": "Engine Works (industrial, pipes and machines)",
+  "brief": "a cluster of chunky pipes with valve wheels, a pressure tank and a short smokestack, on a concrete pad",
+  "secs": 537,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   14.0,
+   7.3,
+   11.0
+  ],
+  "parts": 38,
+  "floating": 0
+ },
+ {
+  "id": "works-pipes-4",
+  "district": "Engine Works (industrial, pipes and machines)",
+  "brief": "a cluster of chunky pipes with valve wheels, a pressure tank and a short smokestack, on a concrete pad",
+  "secs": 653,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   10.0,
+   7.2,
+   8.0
+  ],
+  "parts": 37,
+  "floating": 0
+ },
+ {
+  "id": "harbour-crane-3",
+  "district": "Harbour (sky-ship docks at the rim)",
+  "brief": "a dockside cargo crane on four legs with a jib arm, a cab and a hook hanging from a cable, plus two stacked cargo crates",
+  "secs": 1003,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   10.6,
+   13.6,
+   12.8
+  ],
+  "parts": 35,
+  "floating": 0
+ },
+ {
+  "id": "harbour-crane-4",
+  "district": "Harbour (sky-ship docks at the rim)",
+  "brief": "a dockside cargo crane on four legs with a jib arm, a cab and a hook hanging from a cable, plus two stacked cargo crates",
+  "secs": 1215,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   17.9,
+   18.1,
+   15.8
+  ],
+  "parts": 65,
+  "floating": 0
+ },
+ {
+  "id": "museum-sculpture-3",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "secs": 312,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   15.3,
+   5.5,
+   9.5
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "harbour-crane-5",
+  "district": "Harbour (sky-ship docks at the rim)",
+  "brief": "a dockside cargo crane on four legs with a jib arm, a cab and a hook hanging from a cable, plus two stacked cargo crates",
+  "secs": 575,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   13.9,
+   12.1,
+   9.3
+  ],
+  "parts": 50,
+  "floating": 0
+ },
+ {
+  "id": "museum-sculpture-5",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "secs": 181,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   19.4,
+   7.5,
+   14.9
+  ],
+  "parts": 28,
+  "floating": 0
+ },
+ {
+  "id": "museum-sculpture-4",
+  "district": "Museum Park (curving drives, lawns, art)",
+  "brief": "an abstract modern sculpture on a stone plinth: interlocking rings and a twisted column",
+  "secs": 336,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   32.0,
+   9.6,
+   32.0
+  ],
+  "parts": 45,
+  "floating": 0
+ },
+ {
+  "id": "downtown-lamp-1",
+  "district": "Downtown",
+  "brief": "a slim modern street lamp, 7 m, with a long arm and a flat light bar",
+  "secs": 176,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   0.9,
+   7.0,
+   2.9
+  ],
+  "parts": 9,
+  "floating": 0
+ },
+ {
+  "id": "downtown-lamp-3",
+  "district": "Downtown",
+  "brief": "a slim modern street lamp, 7 m, with a long arm and a flat light bar",
+  "secs": 204,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   0.8,
+   6.9,
+   2.5
+  ],
+  "parts": 20,
+  "floating": 0
+ },
+ {
+  "id": "downtown-planter-1",
+  "district": "Downtown",
+  "brief": "a long low concrete-and-steel planter with neat hedges and a built-in bench",
+  "secs": 117,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   6.1,
+   1.3,
+   1.8
+  ],
+  "parts": 14,
+  "floating": 0
+ },
+ {
+  "id": "downtown-lamp-2",
+  "district": "Downtown",
+  "brief": "a slim modern street lamp, 7 m, with a long arm and a flat light bar",
+  "secs": 616,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   3.6,
+   7.0,
+   1.8
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "downtown-planter-2",
+  "district": "Downtown",
+  "brief": "a long low concrete-and-steel planter with neat hedges and a built-in bench",
+  "secs": 545,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   13.6,
+   2.5,
+   3.6
+  ],
+  "parts": 47,
+  "floating": 0
+ },
+ {
+  "id": "downtown-planter-3",
+  "district": "Downtown",
+  "brief": "a long low concrete-and-steel planter with neat hedges and a built-in bench",
+  "secs": 587,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   8.9,
+   1.0,
+   2.0
+  ],
+  "parts": 38,
+  "floating": 0
+ },
+ {
+  "id": "downtown-entrance-3",
+  "district": "Downtown",
+  "brief": "a glass metro/lift entrance canopy with a glowing sign, steps going down",
+  "secs": 1247,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   7.7,
+   2.9,
+   8.4
+  ],
+  "parts": 35,
+  "floating": 0
+ },
+ {
+  "id": "downtown-fountain-1",
+  "district": "Downtown",
+  "brief": "a minimalist square fountain: stone basin, thin water jets as glowing cylinders",
+  "secs": 160,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   5.3,
+   2.4,
+   5.1
+  ],
+  "parts": 30,
+  "floating": 0
+ },
+ {
+  "id": "downtown-fountain-2",
+  "district": "Downtown",
+  "brief": "a minimalist square fountain: stone basin, thin water jets as glowing cylinders",
+  "secs": 521,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   14.0,
+   6.1,
+   14.0
+  ],
+  "parts": 75,
+  "floating": 0
+ },
+ {
+  "id": "downtown-entrance-2",
+  "district": "Downtown",
+  "brief": "a glass metro/lift entrance canopy with a glowing sign, steps going down",
+  "secs": 3130,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   22.0,
+   6.0,
+   17.0
+  ],
+  "parts": 62,
+  "floating": 0
+ },
+ {
+  "id": "downtown-fountain-3",
+  "district": "Downtown",
+  "brief": "a minimalist square fountain: stone basin, thin water jets as glowing cylinders",
+  "secs": 178,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   5.8,
+   2.5,
+   4.5
+  ],
+  "parts": 29,
+  "floating": 0
+ },
+ {
+  "id": "gate-statue-1",
+  "district": "Gate Quarter",
+  "brief": "a statue of a winged figure on a tall stepped stone plinth with brass details",
+  "secs": 586,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   7.0,
+   8.5,
+   7.0
+  ],
+  "parts": 36,
+  "floating": 0
+ },
+ {
+  "id": "gate-statue-3",
+  "district": "Gate Quarter",
+  "brief": "a statue of a winged figure on a tall stepped stone plinth with brass details",
+  "secs": 782,
+  "kind": "spec",
+  "tries": 3,
+  "left": 1,
+  "angle": 2,
+  "size": [
+   5.8,
+   7.7,
+   4.8
+  ],
+  "parts": 38,
+  "floating": 0
+ },
+ {
+  "id": "gate-kiosk-1",
+  "district": "Gate Quarter",
+  "brief": "a welcome info kiosk with a domed brass roof and banners",
+  "secs": 201,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   4.4,
+   5.8,
+   4.8
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "gate-kiosk-3",
+  "district": "Gate Quarter",
+  "brief": "a welcome info kiosk with a domed brass roof and banners",
+  "secs": 386,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   4.4,
+   6.1,
+   4.4
+  ],
+  "parts": 34,
+  "floating": 0
+ },
+ {
+  "id": "gate-lamp-1",
+  "district": "Gate Quarter",
+  "brief": "a grand double lantern post, 5 m, brass and stone",
+  "secs": 367,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   2.6,
+   5.0,
+   1.7
+  ],
+  "parts": 22,
+  "floating": 0
+ },
+ {
+  "id": "gate-kiosk-2",
+  "district": "Gate Quarter",
+  "brief": "a welcome info kiosk with a domed brass roof and banners",
+  "secs": 1147,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   5.6,
+   8.0,
+   5.6
+  ],
+  "parts": 49,
+  "floating": 0
+ },
+ {
+  "id": "gate-lamp-3",
+  "district": "Gate Quarter",
+  "brief": "a grand double lantern post, 5 m, brass and stone",
+  "secs": 334,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   3.2,
+   5.1,
+   1.5
+  ],
+  "parts": 25,
+  "floating": 0
+ },
+ {
+  "id": "gate-lamp-2",
+  "district": "Gate Quarter",
+  "brief": "a grand double lantern post, 5 m, brass and stone",
+  "secs": 391,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   3.2,
+   5.0,
+   1.6
+  ],
+  "parts": 34,
+  "floating": 0
+ },
+ {
+  "id": "gate-planter-1",
+  "district": "Gate Quarter",
+  "brief": "a pair of large stone urns with clipped round bushes",
+  "secs": 158,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   7.4,
+   3.5,
+   1.4
+  ],
+  "parts": 22,
+  "floating": 0
+ },
+ {
+  "id": "gate-planter-3",
+  "district": "Gate Quarter",
+  "brief": "a pair of large stone urns with clipped round bushes",
+  "secs": 318,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   6.0,
+   2.8,
+   1.6
+  ],
+  "parts": 25,
+  "floating": 0
+ },
+ {
+  "id": "old-stall-1",
+  "district": "Old Quarter",
+  "brief": "a market stall: timber frame, striped cloth roof, crates of produce",
+  "secs": 528,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   5.3,
+   2.9,
+   2.8
+  ],
+  "parts": 47,
+  "floating": 0
+ },
+ {
+  "id": "gate-planter-2",
+  "district": "Gate Quarter",
+  "brief": "a pair of large stone urns with clipped round bushes",
+  "secs": 1000,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   6.6,
+   4.2,
+   1.7
+  ],
+  "parts": 47,
+  "floating": 0
+ },
+ {
+  "id": "old-stall-3",
+  "district": "Old Quarter",
+  "brief": "a market stall: timber frame, striped cloth roof, crates of produce",
+  "secs": 719,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   5.5,
+   2.9,
+   3.3
+  ],
+  "parts": 39,
+  "floating": 0
+ },
+ {
+  "id": "old-well-1",
+  "district": "Old Quarter",
+  "brief": "a village well with a small roof and a bucket",
+  "secs": 684,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   3.8,
+   5.1,
+   3.8
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "old-well-2",
+  "district": "Old Quarter",
+  "brief": "a village well with a small roof and a bucket",
+  "secs": 538,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   5.4,
+   4.7,
+   5.4
+  ],
+  "parts": 31,
+  "floating": 0
+ },
+ {
+  "id": "old-well-3",
+  "district": "Old Quarter",
+  "brief": "a village well with a small roof and a bucket",
+  "secs": 433,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   3.6,
+   3.5,
+   3.4
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "old-lamp-1",
+  "district": "Old Quarter",
+  "brief": "a wrought-iron wall-style lantern on a crooked post",
+  "secs": 231,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   1.3,
+   3.5,
+   0.7
+  ],
+  "parts": 11,
+  "floating": 0
+ },
+ {
+  "id": "old-lamp-3",
+  "district": "Old Quarter",
+  "brief": "a wrought-iron wall-style lantern on a crooked post",
+  "secs": 148,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   1.2,
+   3.0,
+   0.7
+  ],
+  "parts": 15,
+  "floating": 0
+ },
+ {
+  "id": "old-shop-1",
+  "district": "Old Quarter",
+  "brief": "a tiny two-storey corner shop with a hanging sign and a door",
+  "secs": 246,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   8.5,
+   9.8,
+   6.7
+  ],
+  "parts": 24,
+  "floating": 0
+ },
+ {
+  "id": "old-lamp-2",
+  "district": "Old Quarter",
+  "brief": "a wrought-iron wall-style lantern on a crooked post",
+  "secs": 1627,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   2.4,
+   4.5,
+   1.4
+  ],
+  "parts": 33,
+  "floating": 0
+ },
+ {
+  "id": "old-shop-3",
+  "district": "Old Quarter",
+  "brief": "a tiny two-storey corner shop with a hanging sign and a door",
+  "secs": 480,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   6.2,
+   7.8,
+   5.5
+  ],
+  "parts": 29,
+  "floating": 0
+ },
+ {
+  "id": "old-shop-2",
+  "district": "Old Quarter",
+  "brief": "a tiny two-storey corner shop with a hanging sign and a door",
+  "secs": 1807,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   6.7,
+   9.1,
+   5.8
+  ],
+  "parts": 55,
+  "floating": 0
+ },
+ {
+  "id": "old-cart-1",
+  "district": "Old Quarter",
+  "brief": "a wooden hand cart with two big wheels and barrels",
+  "secs": 362,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   3.1,
+   1.7,
+   3.7
+  ],
+  "parts": 24,
+  "floating": 0
+ },
+ {
+  "id": "old-cart-3",
+  "district": "Old Quarter",
+  "brief": "a wooden hand cart with two big wheels and barrels",
+  "secs": 846,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   5.3,
+   1.7,
+   3.2
+  ],
+  "parts": 32,
+  "floating": 0
+ },
+ {
+  "id": "canal-mooring-1",
+  "district": "Canal District",
+  "brief": "three striped mooring poles and a small wooden landing with steps to the water",
+  "secs": 353,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   7.1,
+   4.2,
+   7.1
+  ],
+  "parts": 32,
+  "floating": 0
+ },
+ {
+  "id": "old-cart-2",
+  "district": "Old Quarter",
+  "brief": "a wooden hand cart with two big wheels and barrels",
+  "secs": 1974,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   5.3,
+   4.4,
+   5.8
+  ],
+  "parts": 55,
+  "floating": 0
+ },
+ {
+  "id": "canal-mooring-3",
+  "district": "Canal District",
+  "brief": "three striped mooring poles and a small wooden landing with steps to the water",
+  "secs": 42477,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   13.1,
+   5.0,
+   6.2
+  ],
+  "parts": 44,
+  "floating": 0
+ },
+ {
+  "id": "canal-mooring-2",
+  "district": "Canal District",
+  "brief": "three striped mooring poles and a small wooden landing with steps to the water",
+  "secs": 43024,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   12.5,
+   5.1,
+   12.9
+  ],
+  "parts": 66,
+  "floating": 0
+ },
+ {
+  "id": "canal-lamp-1",
+  "district": "Canal District",
+  "brief": "an elegant lamp post with two globe lights",
+  "secs": 70,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   1.5,
+   4.0,
+   0.8
+  ],
+  "parts": 11,
+  "floating": 0
+ },
+ {
+  "id": "canal-lamp-3",
+  "district": "Canal District",
+  "brief": "an elegant lamp post with two globe lights",
+  "secs": 123,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   1.0,
+   4.0,
+   0.7
+  ],
+  "parts": 17,
+  "floating": 0
+ },
+ {
+  "id": "canal-lamp-2",
+  "district": "Canal District",
+  "brief": "an elegant lamp post with two globe lights",
+  "secs": 312,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   1.7,
+   6.8,
+   1.5
+  ],
+  "parts": 31,
+  "floating": 0
+ },
+ {
+  "id": "canal-kiosk-1",
+  "district": "Canal District",
+  "brief": "a round newspaper/flower kiosk with a conical roof",
+  "secs": 418,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   7.2,
+   4.4,
+   5.2
+  ],
+  "parts": 29,
+  "floating": 0
+ },
+ {
+  "id": "canal-kiosk-3",
+  "district": "Canal District",
+  "brief": "a round newspaper/flower kiosk with a conical roof",
+  "secs": 336,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   6.6,
+   4.8,
+   5.7
+  ],
+  "parts": 24,
+  "floating": 0
+ },
+ {
+  "id": "canal-boat-1",
+  "district": "Canal District",
+  "brief": "a small gondola-like boat, 9 m long, sitting at y = 0",
+  "secs": 382,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   1.7,
+   2.0,
+   8.9
+  ],
+  "parts": 24,
+  "floating": 0
+ },
+ {
+  "id": "canal-kiosk-2",
+  "district": "Canal District",
+  "brief": "a round newspaper/flower kiosk with a conical roof",
+  "secs": 1389,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   8.7,
+   5.8,
+   9.2
+  ],
+  "parts": 47,
+  "floating": 0
+ },
+ {
+  "id": "canal-boat-3",
+  "district": "Canal District",
+  "brief": "a small gondola-like boat, 9 m long, sitting at y = 0",
+  "secs": 359,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   3.2,
+   3.0,
+   7.6
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "terrace-pergola-1",
+  "district": "Garden Terraces",
+  "brief": "a pergola with four white columns, beams on top and climbing plants",
+  "secs": 208,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   12.2,
+   4.0,
+   6.4
+  ],
+  "parts": 46,
+  "floating": 0
+ },
+ {
+  "id": "canal-boat-2",
+  "district": "Canal District",
+  "brief": "a small gondola-like boat, 9 m long, sitting at y = 0",
+  "secs": 6222,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   2.8,
+   3.5,
+   8.5
+  ],
+  "parts": 53,
+  "floating": 0
+ },
+ {
+  "id": "terrace-pergola-2",
+  "district": "Garden Terraces",
+  "brief": "a pergola with four white columns, beams on top and climbing plants",
+  "secs": 5503,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   15.4,
+   5.1,
+   9.8
+  ],
+  "parts": 80,
+  "floating": 0
+ },
+ {
+  "id": "terrace-steps-1",
+  "district": "Garden Terraces",
+  "brief": "wide garden steps up 2 m between low walls with terracotta pots",
+  "secs": 315,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   6.4,
+   6.1,
+   9.5
+  ],
+  "parts": 62,
+  "floating": 0
+ },
+ {
+  "id": "terrace-pergola-3",
+  "district": "Garden Terraces",
+  "brief": "a pergola with four white columns, beams on top and climbing plants",
+  "secs": 610,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   10.8,
+   4.5,
+   7.7
+  ],
+  "parts": 52,
+  "floating": 0
+ },
+ {
+  "id": "terrace-steps-3",
+  "district": "Garden Terraces",
+  "brief": "wide garden steps up 2 m between low walls with terracotta pots",
+  "secs": 476,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   8.1,
+   3.6,
+   7.9
+  ],
+  "parts": 55,
+  "floating": 0
+ },
+ {
+  "id": "terrace-steps-2",
+  "district": "Garden Terraces",
+  "brief": "wide garden steps up 2 m between low walls with terracotta pots",
+  "secs": 694,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   12.8,
+   5.8,
+   13.5
+  ],
+  "parts": 70,
+  "floating": 0
+ },
+ {
+  "id": "terrace-fountain-1",
+  "district": "Garden Terraces",
+  "brief": "a tiered round fountain with a basin and potted trees around",
+  "secs": 1220,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 0,
+  "size": [
+   11.8,
+   3.8,
+   11.8
+  ],
+  "parts": 38,
+  "floating": 0
+ },
+ {
+  "id": "terrace-cafe-1",
+  "district": "Garden Terraces",
+  "brief": "a cafe terrace: four small tables with chairs and parasols",
+  "secs": 540,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "terrace-pergola-2",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   12.8,
+   4.5,
+   10.8
+  ],
+  "parts": 56,
+  "floating": 0
+ },
+ {
+  "id": "works-tank-1",
+  "district": "Engine Works",
+  "brief": "a big cylindrical storage tank with a ladder, railing round the top and pipes",
+  "secs": 1099,
+  "kind": "spec",
+  "tries": 3,
+  "left": 2,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "works-pipes-1",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   10.0,
+   11.4,
+   11.0
+  ],
+  "parts": 66,
+  "floating": 0
+ },
+ {
+  "id": "works-crane-1",
+  "district": "Engine Works",
+  "brief": "a gantry crane over a loading bay with a hook and a crate",
+  "secs": 583,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "works-pipes-1",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   14.0,
+   9.7,
+   8.0
+  ],
+  "parts": 48,
+  "floating": 0
+ },
+ {
+  "id": "works-generator-1",
+  "district": "Engine Works",
+  "brief": "a humming generator block with cooling fins, warning light and cables",
+  "secs": 930,
+  "kind": "spec",
+  "tries": 3,
+  "left": 1,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "works-pipes-1",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   9.5,
+   6.1,
+   8.2
+  ],
+  "parts": 69,
+  "floating": 0
+ },
+ {
+  "id": "works-chimney-1",
+  "district": "Engine Works",
+  "brief": "a tall brick smokestack, 25 m, with iron bands and a ladder",
+  "secs": 975,
+  "kind": "spec",
+  "tries": 3,
+  "left": 9,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "works-pipes-1",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   9.2,
+   25.3,
+   9.0
+  ],
+  "parts": 65,
+  "floating": 6
+ },
+ {
+  "id": "harbour-bollards-1",
+  "district": "Harbour",
+  "brief": "a row of iron bollards with thick rope between them along a dock edge",
+  "secs": 309,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "harbour-crane-4",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   15.3,
+   4.0,
+   4.6
+  ],
+  "parts": 50,
+  "floating": 0
+ },
+ {
+  "id": "harbour-containers-1",
+  "district": "Harbour",
+  "brief": "a stack of six shipping containers in mixed colours, two high",
+  "secs": 1076,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "harbour-crane-4",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   9.9,
+   8.2,
+   8.4
+  ],
+  "parts": 62,
+  "floating": 0
+ },
+ {
+  "id": "harbour-gangway-1",
+  "district": "Harbour",
+  "brief": "a raised gangway walkway on legs with railings, 12 m long",
+  "secs": 709,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "harbour-crane-4",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   3.4,
+   6.7,
+   22.0
+  ],
+  "parts": 77,
+  "floating": 0
+ },
+ {
+  "id": "museum-bench-1",
+  "district": "Museum Park",
+  "brief": "a curved stone bench around a single tree",
+  "secs": 1035,
+  "kind": "spec",
+  "tries": 3,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "museum-sculpture-2-crit",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   8.0,
+   7.3,
+   10.8
+  ],
+  "parts": 51,
+  "floating": 0
+ },
+ {
+  "id": "museum-lamp-1",
+  "district": "Museum Park",
+  "brief": "a sculptural park lamp: a curved bronze stem with a soft glowing head",
+  "secs": 223,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "museum-sculpture-2-crit",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   3.5,
+   4.4,
+   3.5
+  ],
+  "parts": 24,
+  "floating": 0
+ },
+ {
+  "id": "museum-pavilion-1",
+  "district": "Museum Park",
+  "brief": "a small open pavilion: thin columns and a gently domed roof",
+  "secs": 191,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "museum-sculpture-2-crit",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   9.2,
+   6.7,
+   9.2
+  ],
+  "parts": 32,
+  "floating": 0
+ },
+ {
+  "id": "museum-statue-1",
+  "district": "Museum Park",
+  "brief": "a bronze figure on a marble plinth, abstract and flowing. The statue IS the prop: no trees, hedges or lawn; at most 3 m wide",
+  "secs": 290,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "museum-sculpture-2-crit",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   2.9,
+   3.4,
+   3.5
+  ],
+  "parts": 26,
+  "floating": 0
+ },
+ {
+  "id": "downtown-vending-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a sleek ticket and vending machine pair with glowing screens under a slim canopy",
+  "secs": 671,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "downtown-shelter-2",
+   "harbour-crane-4"
+  ],
+  "size": [
+   8.5,
+   3.7,
+   3.6
+  ],
+  "parts": 68,
+  "floating": 0
+ },
+ {
+  "id": "downtown-scooters-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a scooter dock: a row of 6 slim docking posts, 4 of them with parked scooters",
+  "secs": 603,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "downtown-shelter-2",
+   "harbour-crane-4"
+  ],
+  "size": [
+   9.2,
+   3.0,
+   4.2
+  ],
+  "parts": 71,
+  "floating": 0
+ },
+ {
+  "id": "downtown-totem-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a 3 m digital info totem with a glowing map screen on both sides",
+  "secs": 206,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 1,
+  "night": "2026-12-07",
+  "examples": [
+   "downtown-shelter-2",
+   "harbour-crane-4"
+  ],
+  "size": [
+   1.7,
+   3.0,
+   1.0
+  ],
+  "parts": 39,
+  "floating": 0
+ },
+ {
+  "id": "downtown-booth-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a glass-walled charging booth with a seat and a light strip on the roof",
+  "secs": 312,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "downtown-shelter-2",
+   "harbour-crane-4"
+  ],
+  "size": [
+   4.8,
+   3.9,
+   4.6
+  ],
+  "parts": 54,
+  "floating": 0
+ },
+ {
+  "id": "downtown-bench-1",
+  "district": "Downtown (dense glass towers, sleek and modern)",
+  "brief": "a steel-slat bench with a built-in planter box at one end and a light strip underneath",
+  "secs": 226,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "downtown-shelter-2",
+   "harbour-crane-4"
+  ],
+  "size": [
+   3.9,
+   2.7,
+   1.3
+  ],
+  "parts": 41,
+  "floating": 0
+ },
+ {
+  "id": "gate-fountain-1",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "a grand round stone fountain with a brass sphere in the middle and four water spouts",
+  "secs": 313,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "gate-arch-2",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   9.2,
+   7.5,
+   11.2
+  ],
+  "parts": 48,
+  "floating": 0
+ },
+ {
+  "id": "gate-trolley-1",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "a porter's luggage trolley with brass rails, piled with suitcases and a hat box",
+  "secs": 567,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "gate-arch-2",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   2.5,
+   2.3,
+   1.0
+  ],
+  "parts": 46,
+  "floating": 0
+ },
+ {
+  "id": "gate-flags-1",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "three ceremonial flagpoles with long blue banners on one stepped stone base",
+  "secs": 675,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "gate-arch-2",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   10.1,
+   10.1,
+   7.1
+  ],
+  "parts": 63,
+  "floating": 0
+ },
+ {
+  "id": "gate-balustrade-1",
+  "district": "Gate Quarter (grand arrival district by the landing pad)",
+  "brief": "an 8 m stone balustrade section with stone urns on the end posts",
+  "secs": 295,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "gate-arch-2",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   8.5,
+   2.9,
+   1.1
+  ],
+  "parts": 65,
+  "floating": 0
+ },
+ {
+  "id": "old-trough-1",
+  "district": "Old Quarter (crooked medieval-ish lanes, tiny blocks)",
+  "brief": "a stone horse trough with an iron hand pump",
+  "secs": 385,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "cycle": 2,
+  "night": "2026-12-07",
+  "examples": [
+   "old-cart-1",
+   "downtown-shelter-2"
+  ],
+  "size": [
+   6.2,
+   2.4,
+   2.6
+  ],
+  "parts": 54,
+  "floating": 0
+ },
+ {
+  "id": "downtown-entrance-3",
+  "district": "Downtown",
+  "brief": "a glass metro/lift entrance canopy with a glowing sign, steps going down",
+  "secs": 289,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   4.3,
+   3.3,
+   4.6
+  ],
+  "parts": 16,
+  "floating": 0
+ },
+ {
+  "id": "gate-statue-3",
+  "district": "Gate Quarter",
+  "brief": "a statue of a winged figure on a tall stepped stone plinth with brass details",
+  "secs": 290,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   2.2,
+   2.9,
+   2.2
+  ],
+  "parts": 21,
+  "floating": 0
+ },
+ {
+  "id": "terrace-fountain-2",
+  "district": "Garden Terraces",
+  "brief": "a tiered round fountain with a basin and potted trees around",
+  "secs": 261,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   10.0,
+   5.0,
+   10.0
+  ],
+  "parts": 51,
+  "floating": 0
+ },
+ {
+  "id": "old-stall-3",
+  "district": "Old Quarter",
+  "brief": "a market stall: timber frame, striped cloth roof, crates of produce",
+  "secs": 431,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   4.5,
+   4.4,
+   2.2
+  ],
+  "parts": 27,
+  "floating": 0
+ },
+ {
+  "id": "terrace-fountain-3",
+  "district": "Garden Terraces",
+  "brief": "a tiered round fountain with a basin and potted trees around",
+  "secs": 435,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   7.8,
+   2.3,
+   7.0
+  ],
+  "parts": 33,
+  "floating": 0
+ },
+ {
+  "id": "terrace-cafe-2",
+  "district": "Garden Terraces",
+  "brief": "a cafe terrace: four small tables with chairs and parasols",
+  "secs": 403,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   8.0,
+   3.7,
+   7.0
+  ],
+  "parts": 73,
+  "floating": 0
+ },
+ {
+  "id": "terrace-cafe-3",
+  "district": "Garden Terraces",
+  "brief": "a cafe terrace: four small tables with chairs and parasols",
+  "secs": 300,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   8.0,
+   3.6,
+   6.0
+  ],
+  "parts": 46,
+  "floating": 0
+ },
+ {
+  "id": "works-tank-2",
+  "district": "Engine Works",
+  "brief": "a big cylindrical storage tank with a ladder, railing round the top and pipes",
+  "secs": 418,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 1,
+  "size": [
+   10.9,
+   11.3,
+   9.2
+  ],
+  "parts": 48,
+  "floating": 0
+ },
+ {
+  "id": "works-tank-3",
+  "district": "Engine Works",
+  "brief": "a big cylindrical storage tank with a ladder, railing round the top and pipes",
+  "secs": 448,
+  "kind": "spec",
+  "tries": 2,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   5.8,
+   9.2,
+   8.2
+  ],
+  "parts": 30,
+  "floating": 0
+ },
+ {
+  "id": "works-crane-3",
+  "district": "Engine Works",
+  "brief": "a gantry crane over a loading bay with a hook and a crate",
+  "secs": 176,
+  "kind": "spec",
+  "tries": 1,
+  "left": 0,
+  "angle": 2,
+  "size": [
+   4.0,
+   7.0,
+   3.0
+  ],
+  "parts": 19,
+  "floating": 0
  }
 ]

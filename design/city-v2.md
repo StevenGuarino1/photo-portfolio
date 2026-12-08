@@ -648,3 +648,4 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Port check: 12 sample points in game frame (plan compass th = 88 - game angle); land.selfTest() must pass.
 - Files: for-gemini/round31-terrain/ (FULL-PASTE.txt + land-plan-v2.png). Steven pastes the reply here; Claude installs,
   check.py, keep_shots.py before/after.
+- Whole-system review (Claude, same night): found + fixed in the prompt: valleys notched the lip (now ease up to a lookout bank with air vents); one flat lake impossible -> 3 STEPPED RESERVOIRS with dams + cascades (~1 km2); new valleys went through the hull at r ~1450 -> hull knee moves in to r 1150 + short wall round the Sky Well; streams only flow down and end in pools; footpaths, firebreak trails, lip path to the 32 fins, arrival boulevard, freight spurs, plazas, open cross streets, transit markers.

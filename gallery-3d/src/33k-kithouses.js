@@ -179,12 +179,43 @@
         ROOF_FIX.set(name, [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2]);
       }
     })).then(async () => {
-      // Warm up now, not when you first walk in: upload every texture, compile every shader.
+      // Warm up now as InstancedMesh (receiveShadow = true) against regions.lobby.scene and the active RT.
       try {
-        const sc = new THREE.Scene();
-        for (const list of pieces.values()) for (const p of list) sc.add(new THREE.Mesh(p.geo, p.mat));
-        for (const m of mats.values()) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) if (m[k]) renderer.initTexture(m[k]);
-        await renderer.compileAsync(sc, camera);
+        const reg = typeof regions !== "undefined" ? regions.lobby : null;
+        const targetScene = reg?.scene || null;
+        const texSet = new Set();
+        for (const m of mats.values()) {
+          if (reg && typeof WARMUP !== "undefined") WARMUP.syncMaterial(reg, m);
+          for (const v of Object.values(m)) if (v?.isTexture) texSet.add(v);
+        }
+        let t0 = performance.now();
+        for (const t of texSet) {
+          renderer.initTexture(t);
+          t.userData._warmUploaded = true;
+          if (performance.now() - t0 > 4) {
+            await new Promise((r) => requestAnimationFrame(r));
+            t0 = performance.now();
+          }
+        }
+        const warmGroup = new THREE.Group();
+        const seenKey = new Set(), dummies = [], idM = new THREE.Matrix4();
+        for (const list of pieces.values()) {
+          for (const p of list) {
+            const a = p.geo?.attributes;
+            const k = `${p.mat.id}|${a?.normal ? 1 : 0}|${a?.uv ? 1 : 0}|${a?.uv1 ? 1 : 0}|${a?.color ? 1 : 0}|${a?.tangent ? 1 : 0}`;
+            if (seenKey.has(k)) continue;
+            seenKey.add(k);
+            const im = new THREE.InstancedMesh(p.geo, p.mat, 1);
+            im.setMatrixAt(0, idM);
+            im.receiveShadow = true;
+            im.frustumCulled = false;
+            warmGroup.add(im);
+            dummies.push(im);
+          }
+        }
+        if (targetScene && typeof WARMUP !== "undefined") await WARMUP.compileObject(warmGroup, targetScene);
+        else { const sc = new THREE.Scene(); sc.add(warmGroup); await renderer.compileAsync(sc, camera); }
+        for (const im of dummies) im.dispose();
       } catch (e) { console.warn("kit houses: warm-up", e); }
       ready = true;
     }, (e) => { failed = true; console.warn("kit houses: could not load the kit", e); });

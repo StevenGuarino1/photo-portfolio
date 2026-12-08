@@ -432,16 +432,42 @@
   const PHOTOS = /*PHOTOS*/[];
   const PHOTO = Object.fromEntries(PHOTOS.map((p) => [p.stem, p]));
   const texLoader = new THREE.TextureLoader();
+  const bitmapLoader = typeof createImageBitmap === "function" ? new THREE.ImageBitmapLoader().setOptions({ imageOrientation: "flipY" }) : null;
   const texCache = new Map();
   function photoTexture(stem, reg) {
     let e = texCache.get(stem);
     if (!e) {
       reg.pending++;
-      const tex = texLoader.load(`img/${stem}.jpg`, () => { reg.pending--; e.ready = true; }, undefined, () => { reg.pending--; });
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(Q.aniso, MAX_ANISO);
-      shared(tex);
-      e = { tex, refs: new Set(), ready: false };
+      const url = `img/${stem}.jpg`;
+      let tex;
+      if (bitmapLoader) {
+        tex = new THREE.Texture();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+        shared(tex);
+        e = { tex, refs: new Set(), ready: false, disposed: false };
+        const fallback = () => {
+          if (e.disposed) { reg.pending--; return; }
+          texLoader.load(url, (lt) => {
+            if (e.disposed) { lt.dispose(); reg.pending--; return; }
+            tex.image = lt.image; tex.flipY = true; tex.needsUpdate = true;
+            renderer.initTexture(tex);
+            reg.pending--; e.ready = true;
+          }, undefined, () => { reg.pending--; });
+        };
+        bitmapLoader.load(url, (bmp) => {
+          if (e.disposed) { bmp.close?.(); reg.pending--; return; }
+          tex.image = bmp; tex.flipY = false; tex.needsUpdate = true;
+          renderer.initTexture(tex);
+          reg.pending--; e.ready = true;
+        }, undefined, fallback);
+      } else {
+        tex = texLoader.load(url, () => { renderer.initTexture(tex); reg.pending--; e.ready = true; }, undefined, () => { reg.pending--; });
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+        shared(tex);
+        e = { tex, refs: new Set(), ready: false, disposed: false };
+      }
       texCache.set(stem, e);
     }
     e.refs.add(reg.id);
@@ -451,7 +477,12 @@
     const e = texCache.get(stem);
     if (!e) return;
     e.refs.delete(id);
-    if (!e.refs.size) { e.tex.dispose(); texCache.delete(stem); }
+    if (!e.refs.size) {
+      e.disposed = true;
+      if (e.tex.image?.close) e.tex.image.close();
+      e.tex.dispose();
+      texCache.delete(stem);
+    }
   }
   function releaseTextures(id) {
     for (const stem of [...texCache.keys()]) releaseTexture(stem, id);
@@ -1237,6 +1268,7 @@
       showLoading(reg.def.name);
       await new Promise((r) => setTimeout(r, 30));
       buildRegion(reg);
+      await WARMUP.warmRegionAsync(reg);
     }
     const spot = reg.def.spots?.[spotName] ?? reg.def.spawn;
     const w = reg.toWorld(spot.x, spot.z);
@@ -1258,6 +1290,9 @@
   let lastLoadCheck = 0;
   let roomsOnHold = false; // set while the site's window hands over (95-site.js)
   let roomProg = 0; // share of the wanted rooms that are built (the start screen's progress bar)
+  function nearLobby() {
+    return Math.abs(me.y) < 35 && Math.hypot(me.x, me.z - (LOBBY.length || 50) * 0.5) < 120;
+  }
   function manageRooms(now) {
     if (roomsOnHold || now - lastLoadCheck < 400) return;
     lastLoadCheck = now;
@@ -1265,7 +1300,7 @@
     if (here && here !== regions.lobby) want.push(here.id);
     const cor = corridorInfo();
     if (cor?.room && regions[cor.room]) want.push(cor.room);
-    if (here === regions.lobby) {
+    if (here === regions.lobby && nearLobby()) {
       const byDistance = doors.map((d) => ({ id: d.room, d: Math.hypot(me.x - d.center.x, me.z - d.center.z) })).sort((a, b) => a.d - b.d);
       for (const { id } of byDistance) if (want.length < Q.keep && !want.includes(id)) want.push(id);
     }
@@ -1274,7 +1309,7 @@
     if (missing) {
       const reg = regions[missing];
       showLoading(reg.def.name);
-      setTimeout(() => { if (!reg.loaded) buildRegion(reg); }, 30);
+      setTimeout(() => { if (!reg.loaded) { buildRegion(reg); WARMUP.warmRegionAsync(reg); } }, 30);
       return;
     }
     const loaded = Object.values(regions).filter((r) => r.loaded && r.id !== "lobby");
@@ -1586,7 +1621,7 @@
       const p = postFor();
       here.api.post.tune(p);
       // Respect CLOUDS.fade so Takram never runs at 18 km when faded out!
-      if (p.clouds) p.clouds.enabled = CLOUDS.ready && CLOUDS.fade > 0.002 && here.api.post.clouds !== false;
+      if (p.clouds) p.clouds.enabled = CLOUDS.ready && (CLOUDS.fade > 0.002 || CLOUDS.priming > 0) && here.api.post.clouds !== false;
       p.dp.now = now;
       p.composer.render();
       return;
@@ -1892,28 +1927,41 @@
   {
     const btn = $("enter"), label = btn.textContent, t0 = performance.now(), win = [];
     btn.disabled = true; btn.textContent = "Getting ready";
-    // Progress bar: rooms built (half), the city's kit (30%), steady frames (20%); it never goes back.
+    // Progress bar: rooms (20%), scene shaders/textures (30%), kit (25%), clouds (15%), steady frames (10%).
     const bar = $("loadbar"), fill = bar.firstElementChild;
     let last = 0, good = 0, shown = 0;
-    (function warm(now) {
+    function warm(now) {
+      if (titleEl.hidden) return;
       const kit = regions.lobby?.api?.city?.kit;
+      const warmOk = WARMUP.settled;
+      const kitOk = kit?.settled ?? true;
+      const cloudsOk = CLOUDS.settled || (now - t0 > 15000);
       if (last) {
         const dt = now - last;
         win.push(dt); if (win.length > 90) win.shift();
         const med = [...win].sort((a, b) => a - b)[win.length >> 1];
-        const kitOk = kit?.settled ?? true;
-        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && kitOk && !document.hidden ? good + 1 : 0;
+        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && warmOk && kitOk && cloudsOk && !document.hidden ? good + 1 : 0;
       }
       last = now;
-      shown = Math.max(shown, 0.5 * roomProg + 0.3 * (kit ? kit.progress : regions.lobby?.loaded ? 1 : 0) + 0.2 * Math.min(1, good / 45));
+      const status = !warmOk && WARMUP.stage ? WARMUP.stage : !cloudsOk ? "Loading clouds" : "Getting ready";
+      if (btn.textContent !== status) btn.textContent = status;
+      shown = Math.max(
+        shown,
+        0.20 * roomProg
+          + 0.30 * WARMUP.progress
+          + 0.25 * (kit ? kit.progress : regions.lobby?.loaded ? 1 : 0)
+          + 0.15 * CLOUDS.progress
+          + 0.10 * Math.min(1, good / 30),
+      );
       fill.style.width = `${(shown * 100).toFixed(1)}%`;
-      if ((good >= 45 && now - t0 > 1500) || now - t0 > 40000) {
+      if ((good >= 30 && now - t0 > 1200) || now - t0 > 40000) {
         btn.disabled = false; btn.textContent = label;
         fill.style.width = "100%"; setTimeout(() => bar.classList.add("is-done"), 350);
         return;
       }
       requestAnimationFrame(warm);
-    })(performance.now());
+    }
+    requestAnimationFrame(warm);
   }
   $("enter").addEventListener("click", async () => {
     if ($("enter").disabled) return;
@@ -2033,6 +2081,7 @@
     const keep = here;
     for (const reg of Object.values(regions)) if (reg.loaded) { unloadRegion(reg); buildRegion(reg); }
     enter(keep, { quiet: true });
+    if (keep) WARMUP.warmRegionAsync(keep);
   }
 
   // The photo card, when you stop in front of one, and the full-screen view.
@@ -2107,6 +2156,7 @@
 
   const clock = new THREE.Clock();
   function frame() {
+    if (PERF_ON) PERF.before();
     const raw = clock.getDelta();
     const dt = Math.min(raw, 0.1);
     const t = clock.elapsedTime;
@@ -2132,5 +2182,6 @@
     manageRooms(now);
     lastWork = performance.now() - now;
     updateFpsHud(raw * 1000, now);
+    if (PERF_ON) PERF.after(raw * 1000, lastWork, now);
   }
   let lastWork = 0;

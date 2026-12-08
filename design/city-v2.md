@@ -169,6 +169,84 @@ research/university campus, light industry by the rim with freight lifts.
 - See Earth from the city: ruined cities, maybe something huge roaming. What apocalypse reads best from 18 km
   up? Its own idea session later.
 
+## Needs list for ~1M people (DRAFT v1, Claude 2026-12-07, Steven to react)
+Top = 250k rich on the surface. Rim = 750k in the booster ring. Below = underground (drawn only when you're in it).
+Year ~2200: fusion, robots do most heavy work, AI doctors/teachers assist humans, drones for first response.
+Counts are realistic-ish rules of thumb, rounded; the game shows them, it doesn't simulate them.
+
+**Homes**
+- Top: ~110k homes (2.3 people each): grand estates (1-2), villas (Sky Well cliffs, ridges), townhouses + calm
+  mid-rise flats in the 8-12 neighbourhoods, penthouses in the core.
+- Rim: ~300k homes in stacked, packed-but-solid blocks (Kowloon-style, not a slum).
+
+**Learning**
+- Primary schools ~100: top ~30 small leafy ones, rim ~70 bigger ones. One per neighbourhood centre / rim block.
+- Secondary schools ~45: top ~15, rim ~30. Next to metro stops.
+- Universities 3 (each gets a landmark card later):
+  1. The old prestigious one (top, near the core): founded by the archive-keepers. Old stone + glass campus.
+  2. A technical institute (on the rim edge, by industry): engines, lifts, air systems. The rim's ladder up.
+  3. Medical school, joined to the main hospital.
+- Libraries: 1 grand central library / Earth archive (core) + one small per neighbourhood.
+
+**Health**
+- Hospitals 4: 1 big top hospital (core edge, ~800 beds), 2 in the rim, 1 trauma centre by the Gate port.
+  (~2.5k beds total; fewer than today because AI + home care handle most things.)
+- Clinics ~100: top ~25, rim ~75. Drone ambulance pads on every hospital and many roofs.
+- Elder care, mental health centres, a quarantine ward at the Gate (anything from Earth gets checked).
+
+**Food** (~45 km2 of growing area needed)
+- ~100 tall glass grow towers (sunlit by day, pink/purple LED at night), clustered in 4-5 farm belts.
+- Surface farms ~10 km2: terraces, orchards, vineyards, pastures. Fresh luxury food for the top + the look.
+- Below: big LED halls for leafy greens, fish tanks, cultured meat. Most of the rim's food comes from here.
+- Markets: a covered market per neighbourhood, rim bazaars, a food hall in the core.
+
+**Water** (closed loop, ~150 L/person/day = ~150,000 m3/day)
+- The lake = the city's reservoir (days of buffer). A big cistern under the core.
+- 3-4 reclamation plants below. No rain above the weather: water comes back from the air system's condensers.
+- Small streams/waterfalls on the surface are the visible part of the loop.
+
+**Power + air**
+- 4-6 fusion plants below, near the engines at the base of the rim. Solar skin on the dome.
+- A substation per district (small, hidden in hills or under parks).
+- Air: forests make most of the oxygen; 4-6 giant fan halls in the rim move and clean the air (the wind source).
+  Pressure kept by the sealed dome (city is near the Armstrong limit outside).
+
+**Waste**
+- ~100% recycled. Pneumatic tubes under the streets carry trash to sorting plants below. Freight lifts move it.
+
+**Safety**
+- Fire stations ~18: top ~8, rim ~10 (rim is denser). Drones arrive first, crews follow.
+- Security: Dome Guard HQ in the core, a station per neighbourhood, more in the rim.
+- Checkpoints at every lift between rim and top (the class line, a big story point).
+- Pressure-loss shelters: everyone within ~5 min of an airtight shelter. Metro stations double as shelters.
+- Dome maintenance crews + depots along the rim (they climb the ribs).
+
+**Government**
+- Council hall + courts in the core. A small civic office per neighbourhood. Records = the archive.
+
+**Work**
+- Offices in the core towers. Light industry + workshops on the rim edge. Heavy industry below.
+- Robots do most heavy work; people run, fix and design things.
+
+**Culture + life**
+- Museum of Earth / the Memorial (the city's memory theme, maybe the centre structure).
+- Theatre/opera house (top), music halls and arcades (rim).
+- 1 big stadium (~40-50k seats) in a valley; sports fields + pools in every neighbourhood.
+- Places of worship spread around; one grand one.
+- The Ark: a zoo/reserve of animals saved from Earth (pastures + forest).
+- Memorial gardens instead of cemeteries (no land to spare; trees planted for the dead).
+
+**Moving around**
+- Metro ring + spokes, ~35-40 stations. Cart lanes everywhere, small e-shuttles.
+- Passenger lifts rim <-> top (with checkpoints) and freight lifts top <-> below.
+- The Gate port: airships/shuttles to Earth and other floating cities, customs + quarantine.
+- Depots for carts, shuttles, metro trains.
+
+**Open questions for Steven**
+- Is the centre structure the Museum of Earth / Memorial?
+- The Ark (saved animals): yes or no?
+- How many people from the rim make it up: almost none, or a real path (the technical institute)?
+
 ## PIN: Lore + landmark cards (Steven 2026-12-07, update for later)
 - Steven wants the plot worked hard as the foundation: places with history, e.g. a prestigious school.
 - The needs list only gives COUNTS (e.g. 2-3 universities for ~1M people). The famous ones get a card later.
@@ -179,7 +257,7 @@ research/university campus, light industry by the rim with freight lifts.
 - Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
 
 ## NEXT (handoff 2026-12-07 evening)
-1. Needs list sized to ~1M people (future-tech lens), with above/below placement.
+1. ~~Needs list~~ DRAFT v1 written (see "Needs list"), Steven to react.
 2. Surface land-use map (radius 6 km, working size).
 3. Transport network, then one card per district.
 

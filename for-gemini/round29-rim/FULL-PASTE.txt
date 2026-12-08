@@ -1,0 +1,527 @@
+# SKY CITY v2 - FOUNDATION (put this at the top of EVERY city v2 prompt)
+
+You are adding one piece to a long-running project. Everything you write must slot into the foundation below
+and still be usable months from now. Do not redesign what is locked here. If something here blocks your task,
+say so at the top of your reply instead of working around it.
+
+## The world (story, locked)
+- Year ~2200. Earth below is ruined. Sky City is a floating domed refuge and a living MEMORY of today's cities.
+- ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
+  a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
+  floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
+- The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
+  at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
+  Reference sketch: design/refs/rim-sketch-2026-12-08.webp.
+- Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
+  farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
+- The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
+  assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
+- Transport: small velomobile carts and small e-shuttles on narrow lanes, a metro on the service deck, lifts
+  between layers (checkpoint only on the way UP to the surface). No normal cars. No hover plates anywhere.
+- TWO COMPROMISES, everything else follows real numbers (needs sheet: design/city-v2.md 'NEEDS SHEET v1'):
+  (1) whatever holds the city up; (2) the dome's strength: it stays clear glass as built, NO cable net or heavy
+  ring, nothing that blocks the view. Water top-ups come from tanker drones dipping into the clouds below.
+- Look: today's cities, made a touch sharper and more futuristic; must read well up close AND from 5+ km away.
+  ~45% of the surface is nature (forest valleys, a lake, parks, farms, grow towers).
+
+## Size and coordinates (locked)
+- Dome radius R = 2500 m (5 km across). The ground is a SNOW-GLOBE MOUND: ~260 m higher in the middle, falling
+  away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
+  (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
+- We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
+  Well Tower apartment and the blue core towers stay exactly as they are.
+- Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
+- `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
+  `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).
+  Everything you build asks it where the ground is and which zone a point is in. Never copy or re-invent terrain.
+
+## Code rules (locked)
+1. NEVER hard-code a distance or height that depends on the city's size. Scale it from R (`S = R / 3750` inside
+   the terrain module) or ask the terrain module. (Lesson: resizing the lab broke every fixed number:
+   building caps, lake bounds, colour heights, the camera's far plane.)
+2. One system = one file. Keep data/logic (pure JS, testable, seeded, deterministic) apart from drawing (three.js).
+3. New systems are first proven on their own lab page (like `landscape-lab/`), then merged into the main build.
+4. Reply with SEARCH/REPLACE blocks or whole NEW files only. Never rewrite the whole city. Touch only the files
+   you were given.
+5. Same seed = same city, every time. No Math.random() in placement; use the seeded generators.
+
+## Performance gate (every round)
+- Target 60+ fps on Steven's PC (AMD RX 9070 XT 16 GB, Chrome on Windows = ANGLE D3D11: big shaders compile slowly). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
+- No new freezes: no frame over 50 ms while flying. Build heavy things in chunks, not all on one frame.
+- Use instancing and merged geometry; far things get cheaper versions (LOD). Report tris + draw calls added.
+- Every NEW asset (building, district piece, rim home, prop, vehicle) ships WITH its own cheap far-away version
+  (simple mesh / merged chunk / impostor) and the distance it swaps at. There is no separate LOD round.
+
+- Every install is checked automatically (gallery-3d/check.py, ~5 min) at Steven's real screen (4K, 125%, High),
+  on 4 routes: day flight over the sky city, night flight, street level at bike speed, drop below 5 km and back.
+  It FAILS the round if: any frame > 50 ms; any shader is built mid-route (make meshes at build time, even empty
+  and hidden, so the title-screen warm-up compiles them; set instance colours from the start; or call
+  WARMUP.compileObject when created); the number of lights changes (NEVER hide a light or a group holding one:
+  fade intensity to 0); a JS error; or the CITY BUDGET is broken. It WARNS on +20% GPU/CPU/draw calls/triangles
+  vs the baseline, and on memory that grows on a second pass over the same path (a leak).
+- CITY BUDGET (whole finished city, worst moment, 4K): GPU <= 9 ms/frame, CPU <= 6 ms/frame (slowest 5% of
+  frames: keeps 90+ fps), <= 3000 draw calls, <= 12M triangles. Used 12-08 before the mound: ~55% GPU, ~50% of
+  draw calls and triangles.
+- DISTRICT BUDGET (so 10-12 districts + rim + vehicles + people fit; 30% kept back for those): each district
+  round may add at most +100 draw calls, +400k triangles and +0.25 ms GPU at its busiest street spot, and its
+  far version (what you see of it from anywhere else) at most 10 draw calls and 40k triangles. Districts replace
+  filler boxes, so report the NET change. Over budget = say so up front and propose what to cut.
+
+## Every reply must start with
+1. The ACCEPTANCE CHECK from the prompt, with how your change meets each line.
+2. Anything in this foundation your change conflicts with or would need changed later.
+
+
+====================================================================================================
+
+Round 29: THE RIM - the wall of homes under the lip, its glass canopy, the promenade, and placeholder boosters
+
+three.js 0.187. Attached below: `excerpt.js` = the exact code sections involved (each headed with file + line range).
+IMPORTANT: our src files are CONCATENATED into one module in name order (no import/export between them; THREE and
+helpers are in scope). Answer with ONE NEW FILE `33r-rim.js` (function `buildRim(ctx)`) plus small SEARCH/REPLACE
+blocks against the excerpt lines (format at the end). No full copies of our files.
+
+Pictures attached (look at them first):
+- `rim-sketch-2026-12-08` = Steven's own sketch over a screenshot (the reference; the story section of the foundation
+  describes it). White = main dome, blue = the second glass canopy, orange = promenade, red = below it, green = plants.
+- `rim-wall-150m` = side cut to true scale: the whole city (top) and the edge zoomed in (bottom). Approved.
+- `rim-round-plan` = what this round adds, seen from outside (top) and 1 km of wall front-on (bottom). Approved.
+  Its "airlock gap" label is outdated: the pad sits ABOVE the canopy, so it is the airlock FIN in item 5 instead.
+
+## What the owner wants (his words, 2026-12-08)
+"That rim wall is going to be sitting below the edge ... where the glass hits is going to be on top of homes ...
+and then another glass dome will come out of that wall." On the boosters: "a really rough placeholder shape ...
+kind of oversized, because we know this is impossible, so have it be kind of huge." "Little details matter here."
+
+## Where things are now (see excerpt)
+- Frame: buildSkyCityG's `root` group, units = metres, y up. Deck edge (the LIP) at radius `C.RG` = 2500,
+  height `C.lipY` = -200. `S = C.R / 360` (C.R = 1500 = the old layout radius; S is the old scale factor).
+  `toXZ(u, v)` maps city (u, v) to root-local x, z. +u (angle 0) points to the AIRLOCK pad.
+- Under the lip today: the deck band (cylinder at RG, lipY-6S..lipY), a 300 m plain hull WALL at RG whose
+  `hullSkin` window pattern stands in for the rim homes, a SKIRT from the wall's foot inward/up to the old cone at
+  r 1350, and two old outer RING bands (`ringM` + `bandM`, at RG+22S and RG+6S) with light strips.
+- The airlock pad sits OUTSIDE the lip on the outer ledge: centre u = RG+60, half-size 17 (so u RG+43..RG+77),
+  top at y = lipY-6, slab down to ~lipY-14; the airlock block runs from u RG-26 to the pad. Built in buildCityPadG.
+  Do not edit it.
+- 8 glowing lift vents on the hull cone (radius ~930) and the core vent under the centre: keep them visible.
+- The Sky Well's shaft ends on the old cone (r < 1335): never touch the cone.
+
+## What to build (all in 33r-rim.js, called from buildSkyCityG like buildSkyWell is)
+Every size below scales from C.RG / C.lipY where it depends on the city size (foundation rule 1); the human-scale
+ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
+
+1. THE RIM-HOME WALL. Outer face at r = RG, from just under the deck band (lipY - 6S) down to lipY - 150, about
+   15 m deep (inward). ~40 floors of homes at 3.3 m. Every home touches the outer face (a window to Earth).
+   - Far/mid look = one shader on the wall surface (like hullSkin but better): window grid per floor, mullions,
+     balcony slabs every floor as a faint ledge line, and PLANTS (green window boxes, trailing vines on some
+     columns of homes: Steven drew green lines down the wall).
+   - LIT WINDOWS that look real: per-window hash, not every window lit; mix of warm (2700 K) and a few cool
+     (4000 K) and dark; curtains (some lit windows half-dimmed). The lit share follows the city clock
+     `cityU.uCityHour` (already in cityU): day ~5% visible glow, evening 18-23 h ~60%, after midnight falls to
+     ~15%, dawn ~25%. Changes must be smooth (fade per window over a few seconds of game time, no popping).
+   - Near detail (within ~600 m of the camera only): a camera-following pool of instanced balconies with glass
+     rails, planters and window frames on the nearest stretch of wall, rebuilt only when the camera has moved
+     > 100 m and spread over several frames (<= 4 ms per frame). Every mesh exists from build time (warm-up).
+2. THE SECOND GLASS CANOPY (blue in the sketch). A ring-shaped glass surface of revolution: springs from the
+   wall just under the deck band (lipY - 6S), bulges OUT to ~RG+45 about a third of the way down, and comes back
+   in to meet the promenade's outer edge (RG+30) at lipY - 150. Clear glass, faint pane lines (~10 m panes),
+   a soft reflection/fresnel so it reads as glass from outside at a grazing angle; you must see the homes through
+   it. It is airtight: the rim lives in air.
+3. THE PROMENADE at the wall's base, under the canopy: a ring deck from RG out to RG+30 at lipY - 150.
+   Shops in the bottom 3 floors of the wall (shop-front glow at night). Trees (instanced, simple) and benches and
+   lamp posts along it (instanced, emissive lamp heads: NO real lights). A low glass rail at the canopy foot.
+   - At every fin (below) a small PLAZA: the bottom 3 floors step back ~20 m into the wall over ~80 m either side
+     of the fin, making a covered square at the lift's foot. The canopy stays a clean surface of revolution.
+4. 32 FINS = the airtight BULKHEADS (one every 11.25 deg, ~490 m apart). Each is a radial wall ~6 m thick from
+   the wall face out to the canopy glass, following the canopy's profile and sealed to it, from the deck band
+   down to the promenade (a big door opening at promenade level so you can walk through). Pale, lighter than the
+   wall, so the ring reads as 32 neighbourhoods.
+   - A glass LIFT CORE in each fin, ~8 m wide, from the promenade up to the top of the city (lift lobby at the
+     lip). Visible CABINS: 2 per core, moving up and down, animated cheaply (one InstancedMesh for all 64 cabins,
+     moved in the vertex shader from cityU.uTime with a per-instance phase; no per-frame JS loops over instances).
+   - A big painted NUMBER on each fin, 1-32, counting counter-clockwise from the airlock (fin 1 is the airlock fin),
+     visible on both faces near the top and readable from outside through the canopy. One canvas atlas texture.
+   - A red BEACON on the lip above each fin: slow aircraft-style blink (~1.5 s on/off, fins out of phase a
+     little), emissive only (NO lights; foundation: never change the light count).
+5. THE AIRLOCK FIN (fin 1, angle 0). The pad juts out above the canopy. Make this fin wider (~60 m) and let it rise
+   into a support under the pad, carrying a lift from the promenade up to the pad level. The pad and its slab must
+   NOT cut the canopy glass; if they would, cut the canopy there and close the cut with flat glass end walls.
+   Add a row of APPROACH LIGHTS: ~12 white-gold emissive points out along +u from the pad's outer edge (as if on a
+   thin boom, or floating marker buoys), sequenced like runway lights (one pulse running outward every ~2 s).
+6. BELOW THE PROMENADE: INDUSTRY + THE COOLING RING, lipY - 150 to lipY - 200, on the hull face at RG.
+   The top part: rows of warm-red industry windows. The lower ~12-15 m: the cooling "gill ring" from the needs
+   sheet: a band of tall louvres with big fan discs behind them (dark metal, faint glow at night). It dumps the
+   city's heat, so it should look mechanical and heavy.
+7. CHANGES TO THE HULL (SEARCH/REPLACE in 33g): the 300 m hull wall is replaced by the rim (wall + industry band),
+   so set its height to 200 (C.hullWall = 200; skirt now from lipY - 200). Remove the two old outer RING bands
+   and their light strips (`ringM`/`bandM` loop) and the `C.bandM` line in update(); they would cut the canopy.
+   Keep the deck band, the skirt, the cone, the vents and the dome exactly as they are.
+8. PLACEHOLDER BOOSTERS (on purpose oversized; the real design comes much later). 6 giant pods hanging under the
+   hull, evenly round at radius ~1800, rotated 30 deg off the airlock so none hangs right under the pad. Each:
+   ~400 m across at the top, tapering to a ~320 m nozzle, ~650 m tall, its top tucked up into the skirt. Plain
+   dark metal with a few big panel lines and 3-4 thick hoop bands. A glowing bottom disc (white-hot centre to
+   orange edge, emissive) and a faint additive glow cone below it (depthWrite off). Subtle slow pulse. NO lights.
+   They must not cover the 8 lift vents or the core vent.
+9. FAR VERSION (foundation rule: ships with the asset). From > ~3 km away the whole rim (wall, canopy, promenade,
+   fins, industry band) is a few merged meshes with the wall shader only: <= 15 draw calls and 60k triangles
+   including the boosters. Near pools switch off. Use `farLayer(m, key, kU)` on every material, like the hull.
+
+## Do NOT
+- Move or change anything on the surface, the dome, the Sky Well, the apartment, the Wedge pad, the airlock pad
+  and its block, the lift vents or the core towers. Do not touch the old cone.
+- Add any THREE light, or hide/show anything holding one. Glow = emissive / additive only.
+- Use Math.random() in placement; use rng(seed). No per-frame allocations. No shader built after the title screen
+  (make every mesh at build time, even empty/hidden, or call WARMUP.compileObject when created).
+- Do the glass rail along the lip top, the real Earth view below, frost, robots, sound or the booster design.
+  (Later rounds.)
+
+## Budget (the rim is one of the big items the foundation's kept-back 30% is for)
+At the worst rim spot (standing on the promenade at a plaza, looking along the ring, day and night): at most
++250 draw calls, +1.5M triangles, +0.6 ms GPU at 4K. Far version as in item 9. Report the numbers you expect.
+
+## ACCEPTANCE CHECK (answer each line at the top of your reply)
+1. From outside (e.g. 4 km out, level with the lip) the rim reads like Steven's sketch: dome lands on the lip,
+   the canopy bulges out from under it, homes behind glass, promenade at the base, industry + cooling band below,
+   boosters underneath; at night a glowing belt of windows with blinking red beacons.
+2. The wall face is at r = RG, 150 m from the lip down to the promenade, ~15 m deep; every home has an outer window.
+3. 32 fins with numbers 1-32, lift cores with moving cabins, a plaza at each fin; fin 1 is the airlock fin and
+   nothing cuts through the canopy or the pad.
+4. Lit windows follow the city clock smoothly; nothing pops.
+5. No light added; no shader compiled mid-flight; no frame > 50 ms (check.py routes); budget numbers given.
+6. Everything else in the city looks exactly as before (balcony, Wedge pad, Sky Well rim, core towers).
+
+## Format for edits
+New file in full:
+```
+FILE: 33r-rim.js (NEW)
+(whole file)
+```
+Edits to existing files:
+```
+FILE: 33g-skycity-gemini.js
+<<<<<<< SEARCH
+(exact lines copied from the excerpt, keep the indentation)
+=======
+(replacement)
+>>>>>>> REPLACE
+```
+One block per change; keep each SEARCH small (just enough lines to be unique). SEARCH must match the excerpt
+exactly. Then a short summary: what you built, the numbers (draw calls, tris near/far), and how to look at it
+(a camera spot outside, one on the promenade). End with END OF ROUND 29.
+
+
+====================================================================================================
+
+excerpt.js
+```js
+// ===== 33g-skycity-gemini.js lines 16-60 (buildSkyCityG start: C, RG/lipY/moundY, domeH, add(), frame helpers toXZ, cityU) =====
+  function buildSkyCityG(env) {
+    const tBuild0 = performance.now();
+    const { R, farLayer, hzHeight } = env;
+    const C = (() => {
+      const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
+      const x = -19 + (bx / bl) * 15000, z = 31 + (bz / bl) * 15000;
+      let top = -Infinity;
+      for (let a = 0; a < Math.PI * 2; a += 0.3) for (const rr of [0, 800, 1600]) top = Math.max(top, hzHeight(x + Math.cos(a) * rr, z + Math.sin(a) * rr));
+      return { x, y: Math.max(4000, top + 1300), z, R: 1500 };
+    })();
+    const S = C.R / 360;
+    // (Claude 12-08, mound round stage 1) The deck grows to RG 2500 m (5 km across). C.R stays 1500 = the old
+    // layout's radius (its filler districts go in stage 2). Ground inside C.R is untouched, so Steven's district
+    // (Sky Well, Well Tower apartment, Wedge pad, core towers) does not move. Outside C.R the new land falls away
+    // MH metres to the lip (snow-globe mound, held level under the kept district).
+    C.RG = 2500; C.MH = 200; C.lipY = -C.MH;
+    const moundY = (r) => {
+      if (r <= C.R) return 0;
+      const t = Math.min(1, (r - C.R) / (C.RG - C.R));
+      return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground, ~17 deg at the lip
+    };
+    C.moundY = moundY;
+    // (Claude 12-08, stage 2) Old filler districts off (Steven: scrap them); ?filler=1 brings them back.
+    C.clear = !/[?&]filler=1/.test(location.search);
+    C.domeH = 1300; // dome height over the lip: top ~1.1 km over the centre, ~400 m clear over the 700 m spire
+    const kU = { value: 16 };
+    const root = new THREE.Group();
+    root.position.set(C.x, C.y, C.z);
+    root.userData.keep = true;
+    const parts = [];
+    const add = (mesh, order, parent = root) => {
+      mesh.frustumCulled = false;
+      mesh.userData.order = order; // 0 solid, 1 glass
+      if (C.addOff) return mesh; // (stage 2) a cleared landmark: made (its materials still update), not shown
+      parent.add(mesh);
+      parts.push(mesh);
+      return mesh;
+    };
+
+    // ---------- Coordinate Frame & Helpers ----------
+    const D = new THREE.Vector2(-19 - C.x, 31 - C.z).normalize(); // +u toward the gallery (Gate)
+    const P = new THREE.Vector2(-D.y, D.x);                       // +v 90 deg CCW across
+    const toXZ = (u, v) => [D.x * u + P.x * v, D.y * u + P.y * v];
+    C.D = D; C.P = P;
+    const cityU = { uCityHour: WX.U.cityHour, uNight: { value: 0 }, uTime: { value: 0 }, uD: { value: D }, uP: { value: P }, uYou: { value: new THREE.Vector4(0, 0, 0, 0) }, uTowerEye: { value: new THREE.Vector3(1e9, 1e9, 0) } };
+
+// ===== 33g-skycity-gemini.js lines 1986-2010 (coneY (hull cone) + how a district module (buildSkyWell) is called with a ctx) =====
+    C.lines = C.lines ?? [];
+    const coneY = (rho) => -6 * S - ((C.R - rho) / (C.R * 0.68)) * 130 * S;
+    const coneGLSL = `float coneY(float rho) { return ${(-6 * S).toFixed(2)} - ((${C.R.toFixed(1)} - rho) / ${(C.R * 0.68).toFixed(1)}) * ${(130 * S).toFixed(2)}; }`;
+    const hullClip = (m, key) => {
+      const p = m.onBeforeCompile;
+      m.onBeforeCompile = (sh, rr) => {
+        p(sh, rr);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHC;").replace("#include <begin_vertex>", `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vHC = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+          #else
+            vHC = transformed;
+          #endif`);
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vHC;\n${coneGLSL}`).replace("#include <clipping_planes_fragment>", "if (vHC.y < coneY(length(vHC.xz))) discard;\n#include <clipping_planes_fragment>");
+      };
+      m.customProgramCacheKey = () => key;
+      return m;
+    };
+    C.skyWell = buildSkyWell({
+      C, root, add, farLayer, kU, cityU, toXZ, D, P, H, e1, e2, rotFor,
+      WELL, wellR, wellRo, wellMargin, wellPtUV, wellGLSL,
+      coneY, coneGLSL, hullClip, seeThrough, put, ring, rect,
+      stoneM, metalM, whiteM, greenM, glowM, CANAL, landmarks,
+    });
+
+
+// ===== 33g-skycity-gemini.js lines 3293-3407 (Deck, hull, the 300 m stand-in wall + skirt, the two old outer RING bands (to be replaced), lift vents, dome + pad beacon) =====
+    // ---------- Deck, Hull, Rings & Lift Vents ----------
+    {
+      const hullSkin = (m, key) => {
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = (sh, rr) => {
+          prev(sh, rr);
+          sh.uniforms.uNight = cityU.uNight;
+          sh.uniforms.uO = { value: root.position };
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vSk;\nvarying vec3 vSkN;\nuniform vec3 uO;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvSk = (modelMatrix * vec4(transformed, 1.0)).xyz - uO;\nvSkN = normalize(mat3(modelMatrix) * objectNormal);");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vSk;\nvarying vec3 vSkN;\nuniform float uNight;\nfloat skH(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }")
+            .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            {
+              float col = (atan(vSk.z, vSk.x) / 6.2832 + 0.5) * 900.0;
+              float k = clamp(fwidth(col) * 1.5, 0.0, 1.0);
+              float upright = 1.0 - smoothstep(0.35, 0.6, abs(vSkN.y));
+              float seam = max(1.0 - step(0.035, fract(col)), (1.0 - step(0.05, fract(vSk.y / 6.0))) * upright);
+              seam = max(seam, (1.0 - step(0.04, fract(length(vSk.xz) / 38.0))) * (1.0 - upright));
+              diffuseColor.rgb *= mix(1.0 - seam * 0.45, 0.85, k);
+              float wy = fract(vSk.y / 4.5), wx = fract(col * 3.0);
+              float win = step(0.35, wy) * step(wy, 0.72) * step(0.2, wx) * step(wx, 0.8) * upright;
+              win = mix(win, 0.35 * upright, k);
+              float lit = step(skH(vec2(floor(col * 3.0), floor(vSk.y / 4.5))), 0.04 + 0.22 * uNight);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), win * 0.7);
+              totalEmissiveRadiance += vec3(1.0, 0.84, 0.62) * mix(win * lit, 0.35 * upright * (0.04 + 0.22 * uNight), k) * (0.05 + uNight * 0.8);
+            }`);
+        };
+        m.customProgramCacheKey = () => key;
+        return m;
+      };
+      const deckM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.5, metalness: 0.6 }), "cityDeck", kU), "cityDeckSkin");
+      // (stage 1) the deck band moved out to the new lip; the old one at C.R is buried under the new land
+      add(new THREE.Mesh(new THREE.CylinderGeometry(C.RG, C.RG, 6 * S, 360, 1, true).translate(0, C.lipY - 3 * S, 0), deckM), 0);
+      const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.35, metalness: 0.8 }), "cityHull", kU);
+      const hPrev = hullM.onBeforeCompile;
+      hullM.onBeforeCompile = (sh, rr) => {
+        hPrev(sh, rr);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vHL;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHL = position.xz;");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec2 vHL;\n${wellGLSL}`).replace("#include <clipping_planes_fragment>", `if (wellMarginXZ(vHL) < -18.5) discard;
+          #include <clipping_planes_fragment>`);
+      };
+      hullSkin(hullM, "cityHull3");
+      // (stage 2) the old cone now starts at r 1350 (same slope and segments = same surface under the Sky Well,
+      // which reaches r ~1335); the new skirt takes over from there so the valleys have room above the hull
+      const rJ = 1350, yJ = coneY(rJ), yB = -136 * S;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.R * 0.32, yJ - yB, 160, 1, true).translate(0, (yJ + yB) / 2, 0), hullM), 0);
+      add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
+      // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
+      // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
+      // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
+      {
+        const WALL = 300, yF = C.lipY - WALL;
+        C.hullWall = WALL;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(C.RG, C.RG, WALL - 6 * S, 360, 1, true).translate(0, C.lipY - 6 * S - (WALL - 6 * S) / 2, 0), hullM), 0);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+      }
+      const lightsTex = canvasTex(1024, 16, (g, w, h) => {
+        const r = rng(903);
+        g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 8) if (r() < 0.55) { const v = 170 + r() * 85; g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`; g.fillRect(x, 5, 5, 6); }
+      });
+      lightsTex.repeat.set(20, 1); // was 12 at R 1500
+      const ringM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.3, metalness: 0.85 }), "cityRing", kU), "cityRingSkin");
+      const bandM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffffff, map: lightsTex }), "cityBand", kU);
+      for (const [rr, y, hh] of [[C.RG + 22 * S, C.lipY - 8 * S, 26 * S], [C.RG + 6 * S, C.lipY - 58 * S, 18 * S]]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6 * S, hh, 360, 1, true), ringM), 0).position.y = y;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6 * S, rr - 5.4 * S, hh * 0.35, 360, 1, true), bandM), 0).position.y = y;
+        const lip = new THREE.Mesh(new THREE.RingGeometry(C.RG - 2, rr, 360).rotateX(-Math.PI / 2), ringM);
+        add(lip, 0).position.y = y + hh / 2;
+      }
+      C.bandM = bandM;
+      {
+        const ventTex = canvasTex(256, 256, (g, w, h) => {
+          const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+          gr.addColorStop(0, "rgba(235,248,255,1)"); gr.addColorStop(0.35, "rgba(150,200,255,0.85)"); gr.addColorStop(0.62, "rgba(70,130,255,0.35)"); gr.addColorStop(1, "rgba(30,60,160,0)");
+          g.fillStyle = gr; g.fillRect(0, 0, w, h);
+          g.strokeStyle = "rgba(20,30,50,0.55)"; g.lineWidth = 3;
+          for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * 30, h / 2 + Math.sin(a) * 30); g.lineTo(w / 2 + Math.cos(a) * 100, h / 2 + Math.sin(a) * 100); g.stroke(); }
+        }, { repeat: false });
+        const ventM = farLayer(new THREE.MeshBasicMaterial({ map: ventTex, transparent: true, opacity: 0.7, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide }), "cityVent", kU);
+        ventM.blending = THREE.AdditiveBlending;
+        C.ventM = ventM;
+        const kSlope = (130 * S) / (C.R * 0.68);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + 0.2, rho = C.R * 0.62;
+          const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+          const n = dir.clone().multiplyScalar(kSlope).add(new THREE.Vector3(0, -1, 0)).normalize();
+          const v = add(new THREE.Mesh(new THREE.CircleGeometry(95, 40), ventM), 1);
+          v.position.copy(dir.clone().multiplyScalar(rho)).setY(coneY(rho)).addScaledVector(n, 2);
+          v.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        }
+        const core = add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.26, 64).rotateX(Math.PI / 2), ventM), 1);
+        core.position.y = -136 * S - 2;
+      }
+    }
+
+    // ---------- Geodesic Dome & Pad Beacon ----------
+    {
+      // (stage 1) The dome spans the new lip: it reads C.R, so it gets a view of C where R = RG, and stands on the
+      // lip (domeG at lipY). Writes (C.domeM ...) still land on C.
+      const domeG = new THREE.Group();
+      domeG.position.y = C.lipY;
+      domeG.scale.y = C.domeH / (C.RG - 1.5); // (stage 2) a lower lid: room over the towers, not a 2.5 km bubble
+      root.add(domeG);
+      C.domeG = domeG;
+      const Cdome = new Proxy(C, { get: (o, k) => (k === "R" ? o.RG : o[k]), set: (o, k, v) => { o[k] = v; return true; } });
+      const addDome = (mesh, order, parent = domeG) => add(mesh, order, parent);
+      C.dome = (/[?&]dome=geo/.test(location.search) ? buildSkyDomeGeo : buildSkyDome)({ C: Cdome, add: addDome, farLayer, kU, cityU, toXZ, D, P }); // ?dome=geo = round 11 dome
+      const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
+      const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
+      bm.blending = THREE.AdditiveBlending;
+      const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(6, 1.6, 1600, 24, 1, true).translate(0, 900, 0), bm), 1);
+      const [bx2, bz2] = toXZ(C.clear ? C.RG + 60 : C.R + 118, 0);
+      beam.position.set(bx2, C.clear ? C.lipY - 6 : 0, bz2); // the pad beacon
+      C.beamM = bm;
+    }
+
+// ===== 33g-skycity-gemini.js lines 3474-3507 (far/near mode + the per-frame update() (call your rim update here)) =====
+    const setMode = (far) => {
+      kU.value = far ? 16 : 1;
+      for (const p of parts) p.renderOrder = far ? -8.7 + p.userData.order * 0.1 : p.userData.order * 5;
+    };
+    setMode(true);
+    let far = true;
+    return {
+      C,
+      root,
+      get near() { return !far; },
+      update(t, nightK, sunDir) {
+        const d = camera.position.distanceTo(root.position);
+        const want = d > C.RG + 2500; // (stage 1) was C.R + 2500
+        if (want !== far) { far = want; setMode(far); }
+        kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
+        towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900);
+        C.cityU.uNight.value = nightK;
+        C.cityU.uTime.value = t;
+        C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);
+        C.groundM.emissiveIntensity = nightK * 0.25;
+        C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
+        C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
+        C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
+        C.bandM.color.setScalar(0.5 + nightK * 1.1);
+        C.skyWell.update(t, nightK, d);
+        C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
+        C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);
+        C.dome.update(t, nightK, sunDir, d);
+        C.ventM.opacity = (0.5 + nightK * 0.35) * (0.82 + 0.18 * Math.sin(t * 1.1));
+        citySound(t, Math.min(0.1, Math.max(0, t - (C.lastT ?? t))), nightK);
+        C.lastT = t;
+        C.beamM.opacity = (0.06 + nightK * 0.3) * (0.85 + 0.15 * Math.sin(t * 0.8));
+      },
+    };
+
+// ===== 33g-skycity-gemini.js lines 3510-3527 (airlock pad facts (pad on the outer ledge at u = RG+60, half 17, y = lipY-6; airlock block u RG-26..pad). Do not edit; leave a gap for it) =====
+  // ---------- The sky city: landing pad, widened bridge & ramp, walking ----------
+  function buildCityPadG(env) {
+    const { R, SURF, skyCity, walls } = env;
+    const C = skyCity.C;
+    const D = C.D, Pv = C.P;
+    const UV = (x, z) => [(x - C.x) * D.x + (z - C.z) * D.y, (x - C.x) * Pv.x + (z - C.z) * Pv.y];
+    const XZ = (u, v) => [C.x + D.x * u + Pv.x * v, C.z + D.y * u + Pv.y * v];
+    // (Claude 12-08, stage 2, Steven: 'the bridge sucks, scrap it') With the filler cleared the pad sits on the outer
+    // ledge and a plain AIRLOCK block in the dome's foot leads in (placeholder). ?filler=1 = the old bridge + ramp.
+    const CL = C.clear;
+    const Y = CL ? C.y + C.lipY - 6 : C.y + 28;
+    const half = 17, padU = CL ? C.RG + 60 : C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
+    const AL = { u0: C.RG - 26, uR: C.RG - 4, u1: padU - half, w: 20, top: C.y + C.lipY + 24 }; // airlock block
+    const [x, z] = XZ(padU, 0);
+    const rot = Math.atan2(-D.y, D.x);
+    const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
+    const glowM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
+    const add = (m) => { m.frustumCulled = false; m.userData.keep = true; m.rotation.y = rot; R.add(m); return m; };
+
+// ===== 30-lobby.js lines 418-446 (farLayer (far/near depth trick + fog) - use it on every new material) =====
+    const FAR_K = { value: 16 };
+    const ALT_OFF_U = { value: ALT_OFF };
+    const farLayer = (m, key, kU = FAR_K, fadeOuter = false) => {
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uFarK = kU;
+        sh.uniforms.uAltOff = ALT_OFF_U;
+        sh.uniforms.uCamAlt = WX.U.alt;
+        const v = "varying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;\nuniform float uFarK;\nuniform float uAltOff;";
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${v}`).replace("#include <project_vertex>", `
+          vec4 hzL = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            hzL = instanceMatrix * hzL;
+          #endif
+          vec3 hzW = (modelMatrix * hzL).xyz;
+          vHzD = distance(hzW, cameraPosition);
+          vHzY = hzW.y + uAltOff;
+          vHzXZ = hzW.xz;
+          vec4 mvPosition = viewMatrix * vec4(cameraPosition + (hzW - cameraPosition) / uFarK, 1.0);
+          gl_Position = projectionMatrix * mvPosition;`);
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nuniform float uCamAlt;\nvarying float vHzD;\nvarying float vHzY;\nvarying vec2 vHzXZ;`).replace("#include <fog_fragment>", `
+          #ifdef FOG_EXP2
+            float hzK = 1.0 - exp(-fogDensity * vHzD * 0.95 * exp(-max(0.0, vHzY + 300.0) / 3200.0));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hzK);
+            gl_FragColor.a = 1.0 - smoothstep(0.7, 0.97, hzK);
+          #endif
+          ${fadeOuter ? "gl_FragColor.a *= (1.0 - smoothstep(36500.0, 41500.0, length(vHzXZ - vec2(0.0, 22.0)))) * (1.0 - smoothstep(3500.0, 6200.0, uCamAlt));" : ""}`);
+      };
+      m.customProgramCacheKey = () => key;
+      m.blending = THREE.CustomBlending;
+
+// ===== 10-core.js lines 331-360 (rng(seed) and canvasTex(w,h,draw) helpers) =====
+  function rng(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+    return t;
+  }
+  // Textures every room may use; never disposed with a room.
+  const shared = (t) => { t.userData.shared = true; return t; };
+  const scaleUV = (geo, su, sv) => {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    return geo;
+  };
+
+  const glowTex = shared(canvasTex(256, 256, (g) => {
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+
+```

@@ -1,0 +1,3441 @@
+# SKY CITY v2 - FOUNDATION (put this at the top of EVERY city v2 prompt)
+
+You are adding one piece to a long-running project. Everything you write must slot into the foundation below
+and still be usable months from now. Do not redesign what is locked here. If something here blocks your task,
+say so at the top of your reply instead of working around it.
+
+## The world (story, locked)
+- Year ~2200. Earth below is ruined. Sky City is a floating domed refuge and a living MEMORY of today's cities.
+- ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
+  a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
+  floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
+- The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
+  at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
+  Reference sketch: design/refs/rim-sketch-2026-12-08.webp.
+- Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
+  farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
+- The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
+  assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
+- Transport: small velomobile carts and small e-shuttles on narrow lanes, a metro on the service deck, lifts
+  between layers (checkpoint only on the way UP to the surface). No normal cars. No hover plates anywhere.
+- Look: today's cities, made a touch sharper and more futuristic; must read well up close AND from 5+ km away.
+  ~45% of the surface is nature (forest valleys, a lake, parks, farms, grow towers).
+
+## Size and coordinates (locked)
+- Dome radius R = 2500 m (5 km across). The ground is a SNOW-GLOBE MOUND: ~260 m higher in the middle, falling
+  away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
+  (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
+- We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
+  Well Tower apartment and the blue core towers stay exactly as they are.
+- Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
+- `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
+  `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).
+  Everything you build asks it where the ground is and which zone a point is in. Never copy or re-invent terrain.
+
+## Code rules (locked)
+1. NEVER hard-code a distance or height that depends on the city's size. Scale it from R (`S = R / 3750` inside
+   the terrain module) or ask the terrain module. (Lesson: resizing the lab broke every fixed number:
+   building caps, lake bounds, colour heights, the camera's far plane.)
+2. One system = one file. Keep data/logic (pure JS, testable, seeded, deterministic) apart from drawing (three.js).
+3. New systems are first proven on their own lab page (like `landscape-lab/`), then merged into the main build.
+4. Reply with SEARCH/REPLACE blocks or whole NEW files only. Never rewrite the whole city. Touch only the files
+   you were given.
+5. Same seed = same city, every time. No Math.random() in placement; use the seeded generators.
+
+## Performance gate (every round)
+- Target 60+ fps on Steven's PC (RTX-class GPU). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
+- No new freezes: no frame over 50 ms while flying. Build heavy things in chunks, not all on one frame.
+- Use instancing and merged geometry; far things get cheaper versions (LOD). Report tris + draw calls added.
+
+## Every reply must start with
+1. The ACCEPTANCE CHECK from the prompt, with how your change meets each line.
+2. Anything in this foundation your change conflicts with or would need changed later.
+
+
+---
+
+# THIS ROUND
+
+Round 28: kill the freeze spikes in the sky city (speed only, NO visual change)
+
+CONTEXT
+This is the live, detailed sky city (three.js 0.187, plain concatenated scripts: no import/export between our
+files; src/*.js are joined in name order into one page). Default city = your earlier road-network city
+(33g-skycity-gemini.js, buildSkyCityG) and car (34g-citycar-gemini.js, buildCityCarG). This round is the first
+step before the city grows onto a new 5 km mound, so it must be fast and smooth first.
+
+THE PROBLEM (measured 2026-12-08 with a scripted 70 s flight loop over the city)
+- Flying is butter smooth most of the time, then it HARD-FREEZES, then it's smooth again. Steven feels this
+  everywhere he flies.
+- One run: a single frame took 20.8 SECONDS (2 new textures appeared on that frame, no new shader programs).
+  It did not repeat on a second run, so it is a one-time first-load cost (a cold download / compile / decode).
+- Smaller freezes, 0.1-0.8 s, on frames where 2-12 NEW SHADER PROGRAMS were created (first time a material or
+  district comes into view) or new geometries were built.
+- Load: ~540-1,025 draw calls and 4.5-9 M triangles per frame; 279 shader programs, 905 geometries, 109
+  textures in total after the flight.
+- Known lazy, first-time work in the code:
+  - 34g-citycar-gemini.js: `await import("@dimforge/rapier3d-compat")` (~4 MB from jsDelivr + WASM compile)
+    only when you come within ~120 m of the car.
+  - 11-clouds.js: dynamic imports of postprocessing + @takram/three-atmosphere / three-clouds / three-geospatial
+    and their atmosphere tables.
+  - 33k-kithouses.js builds detailed houses when you're near (it already uses renderer.compileAsync: good).
+  - Shader programs compile on first sight (three.js compiles lazily at first render).
+
+WHAT I WANT (SEARCH/REPLACE blocks in the attached files only, plus at most ONE small new file)
+1. Shader warm-up: once the world is built (during the title / loading screen, before the first playable frame),
+   compile every material in the scene, including objects that are hidden or far away, with
+   `renderer.compileAsync(scene, camera)` (uses KHR_parallel_shader_compile when available). Also warm up the
+   post-processing chain and anything built later (kit houses, car, lander) the same way when they are created.
+   Show progress on the existing title/loading screen if easy; never block the page.
+2. Preload instead of lazy-load: start the Rapier import + WASM init and the cloud/atmosphere imports in the
+   background right after start-up (idle time, e.g. requestIdleCallback with a timeout), not when you first get
+   near. When you do get near, they are already ready.
+3. Texture uploads: upload big textures ahead of time with `renderer.initTexture(tex)` during loading, and
+   decode images off the main thread (ImageBitmapLoader / createImageBitmap) where we load them.
+4. Spread any remaining first-time builds (kit houses near you, anything created in update loops) over several
+   frames with a small per-frame time budget (e.g. 4 ms), never one big chunk on one frame.
+5. A built-in freeze logger, on with ?perf=1: logs to the console every frame over 50 ms with what changed on
+   that frame (renderer.info.programs length, memory.geometries / textures) and the worst frame of the last
+   10 s on screen. Off by default, zero cost when off.
+
+DO NOT
+- Change how anything looks, where anything is, or the controls. Same city, same seed, same start spot (the
+  apartment terrace).
+- Do the far-distance LOD yet (that is round 29). Don't touch 33g's building generation.
+- Rewrite whole files.
+
+ACCEPTANCE CHECK (answer each line at the top of your reply)
+1. With a warm cache, flying the whole city for 70 s produces no frame over 50 ms after the title screen.
+2. With a COLD cache (first visit ever), no frame over 100 ms while flying; first-time costs happen during
+   loading or in the background.
+3. Getting into the car the first time does not freeze (Rapier already loaded).
+4. The page looks exactly the same as before (same screenshots from the apartment terrace, day and night).
+5. Load time to the title screen grows by at most ~3 s.
+6. ?perf=1 shows the freeze log; without it nothing extra runs.
+
+ATTACHED
+- 10-core.js (renderer, post chain, regions, buildRegion/enter, the frame() loop at ~line 2109)
+- 11-clouds.js (lazy cloud imports)
+- 34g-citycar-gemini.js (lazy Rapier import)
+- 33k-kithouses.js (near-you house builds; already uses compileAsync)
+- 99-boot.js (start-up)
+- excerpt-30-lobby.js (where the city, pad and car are built at start-up, and the per-frame update calls)
+
+Write "END OF ROUND" on the last line when you are done.
+
+
+===== ATTACHED FILE: 10-core.js =====
+  import * as THREE from "three";
+  import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+  import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+  import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
+  import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+  import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+  import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+  import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+  import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+  RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
+
+  // ======================================================================
+  // Steven Guarino: a walk-through gallery.
+  //
+  // A lobby joins every room through a short vestibule. Each room is its own
+  // scene with its own lights, fog and sound, placed in the world so its
+  // entrance meets the end of its vestibule. You see into a room only
+  // through its doorway: the doorway is marked in the stencil buffer and the
+  // room is drawn there alone, so light and fog never leak between rooms.
+  // Rooms are built when you come near and taken down when you're far away.
+  // ======================================================================
+
+  const EYE = 1.62; // eye height, metres, everywhere
+  const WALK = 2.5; // metres a second; twice that with Shift
+  const BODY = 0.25; // your radius, for bumping into things
+  const PERSON = 0.3; // everyone else's
+  const DOOR_H = 2.4; // every doorway is 1.6 m wide and 2.4 m tall
+  const DOOR_HALF = 0.8;
+  // The lobby is a long hall, doors down both sides every SPACING metres;
+  // each opens onto a short vestibule leading to its room.
+  const LOBBY = { half: 6, height: 8, spacing: 7, start: 12, corridor: 5, corridorHalf: 1.2, corridorH: 3.1 };
+  // The main way outside (2026-11-30): a wide doorway in the middle of the
+  // hall's far wall, double doors and no vestibule (see 30-lobby.js and the
+  // Outside room in 75-outside.js).
+  const MAIN_DOOR = { half: 1.55, h: 3.85, open: 0 };
+  let MAIN = null; // its slot, once placed
+
+  // ---------- Settings, remembered between visits ----------
+
+  const STORE_KEY = "steven-guarino-gallery";
+  const settings = Object.assign(
+    { quality: "auto", reduceMotion: false, volume: 0.8, muted: false, sensitivity: 1, showFps: true },
+    (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })(),
+  );
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches && !("reduceMotion" in ((() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })()))) settings.reduceMotion = true;
+  function saveSettings() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* private mode: settings last this visit only */ }
+  }
+
+  // ---------- Quality ----------
+  // Auto picks a tier from the device; Low/Medium/High override it. The tier
+  // sets render resolution, shadows, how much grass and how many particles a
+  // room makes, and how many rooms stay built at once. On Auto the
+  // resolution then follows the frame rate actually measured (see govern()).
+
+  const TOUCH = matchMedia("(pointer: coarse)").matches;
+  let gpuName = "";
+  function autoQuality() {
+    const mem = navigator.deviceMemory || 8;
+    const cores = navigator.hardwareConcurrency || 8;
+    const small = Math.min(screen.width, screen.height) < 600;
+    if (TOUCH) return small || mem < 6 || cores < 8 ? "low" : "medium";
+    // High-end discrete GPUs start straight on Ultra with dynamic resolution;
+    // mid/unknown desktop GPUs start on High (and Auto can promote to Ultra).
+    if (/RX\s*(6[89]\d0|7[89]\d0|90[789]\d)|RTX\s*(30[89]0|40[789]0|50[789]0)|Radeon\s+RX\s*90/i.test(gpuName)) return "ultra";
+    if (/Intel|UHD|Iris|SwiftShader|llvmpipe|Apple\s+M1(?!\s*(Pro|Max|Ultra))/i.test(gpuName) && cores <= 8) return "medium";
+    return mem <= 4 || cores <= 4 ? "medium" : "high";
+  }
+  // `keep` is about memory, not speed: rooms out of sight cost nothing to
+  // draw, but every built room holds its textures, meshes and shadow maps.
+  // `scale` is the internal 3D render scale at 4K (>4.2M native px), upscaled
+  // to native with FSR1-style RCAS sharpening + FXAA; `scaleLo` is for <=1440p.
+  const TIERS = {
+    low: { dpr: 1, shadow: 0, density: 0.35, keep: 2, aniso: 2, scale: 1, scaleLo: 1 },
+    medium: { dpr: 1.35, shadow: 1024, density: 0.65, keep: 4, aniso: 4, scale: 1, scaleLo: 1 },
+    high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8, scale: 0.75, scaleLo: 0.9 },
+    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true, scale: 0.85, scaleLo: 1.0 },
+  };
+  const urlQ = new URLSearchParams(location.search).get("quality");
+  // (Claude 12-07, Steven: "always have it start on high") every visit starts on High; ?quality= or the settings
+  // menu can still change it for that visit.
+  settings.quality = urlQ && (urlQ === "auto" || TIERS[urlQ]) ? urlQ : "high";
+  let tierName = settings.quality === "auto" ? autoQuality() : TIERS[settings.quality] ? settings.quality : autoQuality();
+  let Q = { ...TIERS[tierName] };
+  const motion = () => (settings.reduceMotion ? 0.2 : 1);
+
+  // ---------- Renderer and camera ----------
+
+  const renderer = new THREE.WebGLRenderer({ antialias: tierName !== "low", stencil: true, powerPreference: "high-performance" });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.autoClear = false;
+  renderer.localClippingEnabled = true;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Shadow maps are redrawn when draw() says so: on demand when sun/camera/casters move.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setClearColor(0x0e0f12);
+  document.body.prepend(renderer.domElement);
+  const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+  {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "");
+    if (settings.quality === "auto") {
+      const picked = settings.autoTier && TIERS[settings.autoTier] && !TOUCH ? settings.autoTier : autoQuality();
+      if (picked !== tierName) { tierName = picked; Q = { ...TIERS[tierName] }; }
+    }
+  }
+
+  const clamp = THREE.MathUtils.clamp;
+  const smooth = THREE.MathUtils.smoothstep;
+  const lerp = THREE.MathUtils.lerp;
+  // Far enough for the mountains round the building (31-world.js); depth
+  // precision depends on the near plane, not this.
+  const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.05, 9000);
+  camera.rotation.order = "YXZ";
+  // On a tall phone screen, widen the view so you don't feel boxed in. A
+  // room can narrow it, looking through a sight (`zoom` in its api).
+  let baseFov = 62;
+  let zoomNow = 1;
+  function fitCamera() {
+    camera.aspect = innerWidth / innerHeight;
+    baseFov = camera.aspect < 1 ? lerp(62, 80, clamp((1 - camera.aspect) / 0.55, 0, 1)) : 62;
+    camera.fov = baseFov / zoomNow;
+    camera.updateProjectionMatrix();
+  }
+  addEventListener("resize", () => {
+    renderer.setSize(innerWidth, innerHeight);
+    fitCamera();
+    hush();
+  });
+
+  // ---------- GPU Timer Query (EXT_disjoint_timer_query_webgl2) ----------
+  // Non-blocking async GPU frame timing so Auto and the FPS counter see true
+  // GPU workload even when VSync caps wall-clock frame time at 16.67 ms.
+  const gpuTimer = (() => {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    const pending = [];
+    let active = null;
+    let supported = !!ext;
+    let lastMs = -1;
+    let emaMs = -1;
+    function poll() {
+      if (!supported) return;
+      if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        for (const q of pending) gl.deleteQuery(q);
+        pending.length = 0;
+        return;
+      }
+      while (pending.length) {
+        const q = pending[0];
+        if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+        pending.shift();
+        const ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
+        gl.deleteQuery(q);
+        const ms = ns / 1e6;
+        if (ms > 0.05 && ms < 500) {
+          lastMs = ms;
+          emaMs = emaMs < 0 ? ms : emaMs * 0.88 + ms * 0.12;
+        }
+      }
+    }
+    function begin() {
+      if (!supported) return;
+      poll();
+      if (pending.length >= 4 || active) return;
+      const q = gl.createQuery();
+      if (!q) { supported = false; return; }
+      gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      active = q;
+    }
+    function end() {
+      if (!active) return;
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      pending.push(active);
+      active = null;
+    }
+    return {
+      begin, end,
+      get supported() { return supported && emaMs >= 0; },
+      get last() { return lastMs; },
+      get ema() { return emaMs; },
+      consumeLast() { const v = lastMs; lastMs = -1; return v; },
+    };
+  })();
+
+  // ---------- Keeping the frame rate up (Dynamic Resolution + Auto Tier) ----------
+  // Aims for 60 fps using real GPU time when available (else frame time).
+  // Smoothly adjusts dynamic render scale between 0.60 and 1.00 of native
+  // (quantized to 2.5% steps with hysteresis & cooldowns so it never flaps)
+  // before ever touching quality tiers.
+  const SCALE_MIN = 0.6;
+  const SCALE_MAX = 1.0;
+  const quantScale = (s) => clamp(Math.round(s * 40) / 40, SCALE_MIN, SCALE_MAX);
+  function nativePixelRatio() {
+    return Math.min(devicePixelRatio, Q.dpr);
+  }
+  function defaultScaleFor(q = Q) {
+    const pr = Math.min(devicePixelRatio, q.dpr);
+    const nativePx = innerWidth * pr * innerHeight * pr;
+    return nativePx > 4200000 ? (q.scale ?? 1) : (q.scaleLo ?? q.scale ?? 1);
+  }
+  const gov = {
+    scale: defaultScaleFor(),
+    times: [], gpuTimes: [], work: [],
+    span: 0, calm: 0, pinnedSlow: 0, promoCalm: 0, quiet: 0,
+    failedScale: new Map(), failedTier: new Map(),
+  };
+  if (settings.quality === "auto" && settings.autoTier === tierName && typeof settings.autoScale === "number") {
+    gov.scale = quantScale(settings.autoScale);
+  }
+  function renderScale() {
+    return settings.quality === "auto" ? gov.scale : defaultScaleFor();
+  }
+  function pixelRatio() {
+    const base = nativePixelRatio();
+    // High/Ultra keep the canvas at native resolution and scale inside the post
+    // chain with RCAS upscaling; Low/Medium (no post chain) scale canvas DPR directly.
+    if (Q.shadow >= 2048) return base;
+    return settings.quality === "auto" ? Math.max(Math.min(base, 0.65), base * gov.scale) : base;
+  }
+  renderer.setPixelRatio(pixelRatio());
+  // Don't judge the frame rate on a moment that's slow for other reasons:
+  // a room being built, the window resizing, coming back from a pause.
+  function hush(ms = 1200) {
+    gov.quiet = Math.max(gov.quiet, performance.now() + ms);
+    gov.times.length = gov.gpuTimes.length = gov.work.length = 0;
+    gov.span = 0;
+  }
+  function setAutoScale(nextScale, now) {
+    const q = quantScale(nextScale);
+    if (Math.abs(q - gov.scale) < 0.01) return false;
+    gov.scale = q;
+    gov.calm = 0;
+    gov.pinnedSlow = 0;
+    gov.promoCalm = 0;
+    Object.assign(settings, { autoScale: q, autoTier: tierName });
+    saveSettings();
+    if (Q.shadow < 2048) renderer.setPixelRatio(pixelRatio());
+    if (menuOpen) syncMenu();
+    hush(900);
+    return true;
+  }
+  function switchAutoTier(nextTier, nextScale, now) {
+    gov.failedTier.set(tierName, now);
+    gov.calm = gov.pinnedSlow = gov.promoCalm = 0;
+    Object.assign(settings, { autoTier: nextTier, autoScale: quantScale(nextScale) });
+    saveSettings();
+    setQuality(nextTier, quantScale(nextScale));
+    if (menuOpen) syncMenu();
+    hush(2400);
+  }
+  function median(arr) {
+    const s = arr.slice().sort((a, b) => a - b);
+    return [s[s.length >> 1], s[Math.floor(s.length * 0.9)]];
+  }
+  function govern(ms, work, now) {
+    if (settings.quality !== "auto" || !running || menuOpen) return;
+    if (ms > 250) return hush();
+    if (now < gov.quiet) return;
+    gov.times.push(ms);
+    gov.work.push(work);
+    const g = gpuTimer.consumeLast();
+    if (g > 0) gov.gpuTimes.push(g);
+    gov.span += ms;
+    // Judge roughly once a second (45 frames, or 1.2s when slow).
+    if (gov.times.length < 45 && !(gov.span > 1200 && gov.times.length >= 10)) return;
+    const [medWall, p90Wall] = median(gov.times);
+    const [medWork] = median(gov.work);
+    const hasGpu = gov.gpuTimes.length >= 12;
+    const [medGpu, p90Gpu] = hasGpu ? median(gov.gpuTimes) : [medWall, p90Wall];
+    gov.times.length = gov.gpuTimes.length = gov.work.length = 0;
+    gov.span = 0;
+
+    // 60 fps target (16.67 ms). With real GPU timing we aim for 13.5 ms GPU
+    // time so VSync never drops a frame; deadband [11.2 .. 15.0 ms] stops flapping.
+    const slow = hasGpu
+      ? (medGpu > 15.0 || p90Gpu > 18.0 || medWall > 19.5)
+      : (medWall > 19.0 || p90Wall > 30.0);
+    const fast = hasGpu
+      ? (medGpu < 11.2 && p90Gpu < 13.8 && medWall < 17.5)
+      : (medWall < 17.4 && p90Wall < 20.5);
+
+    if (slow) {
+      gov.calm = 0;
+      gov.promoCalm = 0;
+      // If JS CPU time is dominating without GPU load, scaling pixels won't help.
+      if (!hasGpu && medWork > medWall * 0.78) return;
+      gov.failedScale.set(Math.round(gov.scale * 40), now);
+      if (gov.scale > SCALE_MIN + 0.005) {
+        const targetMs = hasGpu ? 13.2 : 16.0;
+        const meas = hasGpu ? medGpu : medWall;
+        const ratio = Math.sqrt(clamp(targetMs / Math.max(meas, 1), 0.45, 0.96));
+        const step = clamp(gov.scale * (1 - ratio), 0.05, 0.125);
+        setAutoScale(gov.scale - step, now);
+      } else if (++gov.pinnedSlow >= 2) {
+        // Already at 60% scale and still missing 60 fps: step down one tier.
+        if (tierName === "ultra") switchAutoTier("high", 0.85, now);
+        else if (tierName === "high" && (hasGpu ? medGpu > 18.5 : medWall > 22.5)) switchAutoTier("medium", 0.85, now);
+        else gov.pinnedSlow = 0;
+      }
+    } else if (fast) {
+      gov.pinnedSlow = 0;
+      if (gov.scale < SCALE_MAX - 0.005) {
+        if (++gov.calm >= 3) {
+          const step = hasGpu && medGpu < 8.5 ? 0.05 : 0.025;
+          const up = quantScale(gov.scale + step);
+          const key = Math.round(up * 40);
+          if (now - (gov.failedScale.get(key) ?? -1e9) > 25000) setAutoScale(up, now);
+          else gov.calm = 0;
+        }
+      } else if (tierName === "high" && hasGpu && medGpu < 9.5 && !TOUCH) {
+        // Strong GPU breezing through High at 100% native: promote to Ultra!
+        if (++gov.promoCalm >= 5 && now - (gov.failedTier.get("ultra") ?? -1e9) > 90000) {
+          switchAutoTier("ultra", defaultScaleFor(TIERS.ultra), now);
+        }
+      } else {
+        gov.calm = 0;
+      }
+    } else {
+      gov.calm = 0;
+      gov.pinnedSlow = 0;
+      gov.promoCalm = 0;
+    }
+  }
+
+  // ---------- Small helpers ----------
+
+  function rng(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function canvasTex(w, h, draw, { repeat = true, srgb = true } = {}) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d"), w, h);
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+    return t;
+  }
+  // Textures every room may use; never disposed with a room.
+  const shared = (t) => { t.userData.shared = true; return t; };
+  const scaleUV = (geo, su, sv) => {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+    return geo;
+  };
+
+  const glowTex = shared(canvasTex(256, 256, (g) => {
+    const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+    grad.addColorStop(0.5, "rgba(255, 255, 255, 0.4)");
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+  }, { repeat: false }));
+  const moonTex = shared(canvasTex(256, 256, (g) => {
+    const face = g.createRadialGradient(110, 110, 10, 128, 128, 124);
+    face.addColorStop(0, "#fbf8ee");
+    face.addColorStop(1, "#d9d6cb");
+    g.fillStyle = face;
+    g.beginPath();
+    g.arc(128, 128, 122, 0, Math.PI * 2);
+    g.fill();
+    const r = rng(3);
+    for (let i = 0; i < 9; i++) {
+      g.fillStyle = `rgba(150, 152, 165, ${0.12 + r() * 0.18})`;
+      g.beginPath();
+      g.arc(70 + r() * 120, 70 + r() * 120, 10 + r() * 26, 0, Math.PI * 2);
+      g.fill();
+    }
+  }, { repeat: false }));
+
+  // A sky dome that travels with you: a vertical gradient with a glow
+  // round the sun or moon.
+  function skyDome({ top, mid, low, sunDir, glow = [0.45, 0.5, 0.7], tight = 60, spread = 8, glowAmt = [0.4, 0.07] }) {
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(1500, 32, 16),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          top: { value: new THREE.Color(top) },
+          mid: { value: new THREE.Color(mid) },
+          low: { value: new THREE.Color(low) },
+          sun: { value: sunDir.clone().normalize() },
+          glow: { value: new THREE.Color(...glow) },
+          amt: { value: new THREE.Vector4(tight, spread, glowAmt[0], glowAmt[1]) },
+        },
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 top, mid, low, sun, glow;
+          uniform vec4 amt;
+          varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            float h = max(d.y, 0.0);
+            vec3 c = mix(low, mid, smoothstep(0.0, 0.28, h));
+            c = mix(c, top, smoothstep(0.28, 0.85, h));
+            float m = max(dot(d, sun), 0.0);
+            c += glow * (pow(m, amt.x) * amt.z + pow(m, amt.y) * amt.w);
+            gl_FragColor = vec4(c, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    dome.renderOrder = -2;
+    dome.frustumCulled = false;
+    return dome;
+  }
+
+  // ---------- The photographs ----------
+  // Data comes from the site's photos.js. A photo is drawn unlit, unfogged
+  // and untouched by tone mapping, so it shows exactly as shot.
+
+  const PHOTOS = /*PHOTOS*/[];
+  const PHOTO = Object.fromEntries(PHOTOS.map((p) => [p.stem, p]));
+  const texLoader = new THREE.TextureLoader();
+  const texCache = new Map();
+  function photoTexture(stem, reg) {
+    let e = texCache.get(stem);
+    if (!e) {
+      reg.pending++;
+      const tex = texLoader.load(`img/${stem}.jpg`, () => { reg.pending--; e.ready = true; }, undefined, () => { reg.pending--; });
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(Q.aniso, MAX_ANISO);
+      shared(tex);
+      e = { tex, refs: new Set(), ready: false };
+      texCache.set(stem, e);
+    }
+    e.refs.add(reg.id);
+    return e.tex;
+  }
+  function releaseTexture(stem, id) {
+    const e = texCache.get(stem);
+    if (!e) return;
+    e.refs.delete(id);
+    if (!e.refs.size) { e.tex.dispose(); texCache.delete(stem); }
+  }
+  function releaseTextures(id) {
+    for (const stem of [...texCache.keys()]) releaseTexture(stem, id);
+  }
+
+  // Labels in each room's own style: a gallery card, a burned wooden sign,
+  // an enamel pool tile, a transit ad card, a film card.
+  const LABEL_STYLES = {
+    card: { bg: "#ece9e2", title: "#1c1c1f", text: "#56565c" },
+    wood: { bg: "#5b4632", grain: true, title: "#f3e6c8", text: "#d8c49e" },
+    tile: { bg: "#f2f6f7", border: "#1b3a5c", title: "#13314f", text: "#46637a" },
+    ad: { bg: "#f6f4ee", stripe: "#d6402b", title: "#141414", text: "#5a5a5a" },
+    film: { bg: "#100e0b", border: "#c9a463", title: "#f3d79c", text: "#b8a37b" },
+    brass: { bg: "#1b1916", border: "#b8955a", title: "#ead9b0", text: "#b9a682" },
+    // The hall: no panel at all, just the words on the wall. A null bg leaves
+    // the canvas transparent, which labelMesh turns into a see-through plane.
+    minimal: { bg: null, title: "#ededed", text: "#7a7a7a" },
+    // The building's plaster walls (2026-12-02): dark words on a light wall.
+    ink: { bg: null, title: "#2a2620", text: "#7a7166" },
+  };
+  function drawLabel(g, W, H, lines, style) {
+    const S = LABEL_STYLES[style];
+    if (S.bg) {
+      g.fillStyle = S.bg;
+      g.fillRect(0, 0, W, H);
+    }
+    if (S.grain) {
+      const r = rng(lines[0].length * 7);
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = `rgba(0, 0, 0, ${0.05 + r() * 0.1})`;
+        g.fillRect(0, r() * H, W, 1 + r() * 3);
+      }
+      g.strokeStyle = "rgba(0, 0, 0, 0.45)";
+      g.lineWidth = 8;
+      g.strokeRect(4, 4, W - 8, H - 8);
+    }
+    if (S.border) { g.strokeStyle = S.border; g.lineWidth = 10; g.strokeRect(5, 5, W - 10, H - 10); }
+    if (S.stripe) { g.fillStyle = S.stripe; g.fillRect(0, 0, 18, H); }
+    const x = S.stripe ? 52 : 40;
+    g.fillStyle = S.title;
+    const [title, ...rest] = lines;
+    let size = 58;
+    g.font = `500 ${size}px Poppins, system-ui, sans-serif`;
+    while (g.measureText(title).width > W - x - 28 && size > 30) g.font = `500 ${(size -= 2)}px Poppins, system-ui, sans-serif`;
+    g.fillText(title, x, H * 0.36);
+    g.fillStyle = S.text;
+    g.font = "400 30px Poppins, system-ui, sans-serif";
+    rest.forEach((line, i) => g.fillText(line, x, H * 0.6 + i * 44));
+  }
+  const fontsReady = document.fonts.load("500 58px Poppins").catch(() => {});
+  function labelLines(P) { return [P.title, `Steven Guarino, ${P.year}`, P.settings]; }
+  // A label as a small panel: 32 by 16 cm unless told otherwise.
+  function labelMesh(lines, style, width = 0.32) {
+    const make = () => canvasTex(640, 320, (g, w, h) => drawLabel(g, w, h, lines, style), { repeat: false });
+    // A style with no bg leaves everything but the glyphs transparent, so the
+    // plane has to blend rather than read as a panel the colour of the wall.
+    const bare = !LABEL_STYLES[style].bg;
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(width, width / 2),
+      keepColours(new THREE.MeshBasicMaterial({ map: make(), toneMapped: false, fog: false, transparent: bare, depthWrite: !bare })),
+    );
+    fontsReady.then(() => { m.material.map.dispose(); m.material.map = make(); });
+    return m;
+  }
+
+  // A photo with its frame and label, centred on its own origin, facing +z.
+  function photoPiece(R, stem, { long = 1.4, frame = 0x0e0e10, border = 0.035, depth = 0.04, label = "card", labelSide = 1, labelDrop = null, labelWidth = 0.32, matte = null } = {}) {
+    const P = PHOTO[stem];
+    const w = P.w >= P.h ? long : (long * P.w) / P.h;
+    const h = P.w >= P.h ? (long * P.h) / P.w : long;
+    const g = new THREE.Group();
+    if (matte) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w + matte.size * 2, h + matte.size * 2), new THREE.MeshLambertMaterial({ color: matte.color }));
+      m.position.z = depth / 2 + 0.0005;
+      g.add(m);
+    }
+    if (frame !== null) {
+      const pad = border * 2 + (matte ? matte.size * 2 : 0);
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w + pad, h + pad, depth), mat(frame));
+      g.add(f);
+    }
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), keepColours(new THREE.MeshBasicMaterial({ map: photoTexture(stem, R.reg), toneMapped: false, fog: false })));
+    pic.position.z = depth / 2 + 0.002;
+    g.add(pic);
+    if (label) {
+      const lab = labelMesh(labelLines(P), label, labelWidth);
+      const edge = w / 2 + border + (matte ? matte.size : 0);
+      if (labelSide === 0) lab.position.set(0, -(h / 2 + border + labelWidth / 4 + 0.06), depth / 2 + 0.002);
+      else lab.position.set(labelSide * (edge + 0.08 + labelWidth / 2), labelDrop ?? (-h / 2 + labelWidth / 4), depth / 2 + 0.002);
+      g.add(lab);
+    }
+    R.reg.photos.push({ mesh: pic, photo: P, w, h });
+    return g;
+  }
+
+  // ---------- Rooms and the lobby ----------
+
+  const ROOMS = {}; // each room file adds its definition here
+  const regions = {}; // live state for the lobby and every room
+  let here = null; // the region you're in
+  const doors = []; // the lobby's doorways, one per room
+
+  // Down the hall from the entrance, left and right in turn, photo rooms
+  // first.
+  const SLOTS = ["gallery", "gathering", "lighthouse", "overlook", "nature", "subway", "pool", "apartments", "moor", "drivein", "range"].map((room) => ({ room }));
+
+
+  const heading = (x, z) => Math.atan2(x, z);
+  function makeRegion(id, def, pos, rot) {
+    const c = Math.cos(rot);
+    const s = Math.sin(rot);
+    return {
+      id, def, pos, rot, ref: 0,
+      loaded: false, pending: 0, scene: null, root: null, api: null, photos: [], lastHere: 0, audio: null,
+      toWorld: (x, z) => ({ x: x * c + z * s + pos.x, z: -x * s + z * c + pos.z }),
+      toLocal: (x, z) => { const dx = x - pos.x; const dz = z - pos.z; return { x: dx * c - dz * s, z: dx * s + dz * c }; },
+      dirToWorld: (x, z) => ({ x: x * c + z * s, z: -x * s + z * c }),
+    };
+  }
+
+  // Where each room goes: rotated and moved so its entrance sits at the end
+  // of its vestibule, facing back down it.
+  function placeRooms() {
+    regions.lobby = makeRegion("lobby", ROOMS.lobby, new THREE.Vector3(), 0);
+    regions.lobby.ref = 1;
+    let ref = 2;
+    SLOTS.forEach((slot, i) => {
+      const side = i % 2 ? 1 : -1;
+      slot.dir = new THREE.Vector3(side, 0, 0);
+      slot.base = new THREE.Vector3(side * LOBBY.half, 0, LOBBY.start + Math.floor(i / 2) * LOBBY.spacing);
+    });
+    LOBBY.length = LOBBY.start + Math.ceil(SLOTS.length / 2) * LOBBY.spacing;
+    for (const slot of SLOTS) {
+      if (!slot.room || !ROOMS[slot.room]) continue;
+      placeSlot(slot, slot.base.clone().addScaledVector(slot.dir, LOBBY.corridor), DOOR_HALF, DOOR_H);
+    }
+    // The main doors: straight through the far wall, no vestibule.
+    if (ROOMS.outside) {
+      MAIN = { room: "outside", main: true, dir: new THREE.Vector3(0, 0, 1), base: new THREE.Vector3(0, 0, LOBBY.length) };
+      placeSlot(MAIN, MAIN.base.clone(), MAIN_DOOR.half, MAIN_DOOR.h);
+    }
+    function placeSlot(slot, at, half, h) {
+      const def = ROOMS[slot.room];
+      const e = def.entrance;
+      const rot = heading(-slot.dir.x, -slot.dir.z) - heading(e.nx, e.nz);
+      const c = Math.cos(rot);
+      const s = Math.sin(rot);
+      const pos = new THREE.Vector3(at.x - (e.x * c + e.z * s), 0, at.z - (-e.x * s + e.z * c));
+      const reg = makeRegion(slot.room, def, pos, rot);
+      reg.ref = ref++;
+      reg.slot = slot;
+      regions[slot.room] = reg;
+      const door = {
+        room: slot.room, slot, center: at, normal: slot.dir.clone(),
+        tangent: new THREE.Vector3(slot.dir.z, 0, -slot.dir.x), half, h,
+        box: new THREE.Box3(),
+      };
+      door.box.setFromCenterAndSize(new THREE.Vector3(at.x, h / 2, at.z), new THREE.Vector3(Math.abs(door.tangent.x) * half * 2 + 0.4, h, Math.abs(door.tangent.z) * half * 2 + 0.4));
+      door.into = makePortal(door, 1, reg.ref);
+      door.out = makePortal(door, -1, 1);
+      door.clipInto = new THREE.Plane().setFromNormalAndCoplanarPoint(door.normal, at);
+      door.clipIntoC = door.clipInto.constant;
+      door.clipOut = new THREE.Plane().setFromNormalAndCoplanarPoint(door.normal.clone().negate(), at);
+      reg.door = door;
+      doors.push(door);
+    }
+  }
+
+  // A doorway as a stencil window: a short open box behind the opening
+  // marks the pixels where the far side shows (deep enough that it still
+  // works as you step through), then the depth there is pushed back so the
+  // far side draws as if the near side weren't there.
+  function makePortal(door, sign, ref) {
+    const scene = new THREE.Scene();
+    const D = 0.8;
+    const geo = new THREE.BoxGeometry(door.half * 2, door.h, D);
+    geo.translate(0, door.h / 2, D / 2);
+    const write = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide, stencilWrite: true, stencilRef: ref, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+    const none = new THREE.MeshBasicMaterial({ visible: false });
+    const box = new THREE.Mesh(geo, [write, write, write, write, write, none]);
+    box.position.copy(door.center);
+    const n = door.normal.clone().multiplyScalar(sign);
+    box.rotation.y = Math.atan2(n.x, n.z);
+    const behind = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: { color: { value: new THREE.Color(0x0e0f12) } },
+        vertexShader: "void main() { gl_Position = vec4(position.xy, 0.99999, 1.0); }",
+        fragmentShader: `
+          uniform vec3 color;
+          void main() {
+            gl_FragColor = vec4(color, 1.0);
+            #include <colorspace_fragment>
+          }`,
+        depthFunc: THREE.AlwaysDepth,
+        stencilWrite: true,
+        stencilRef: ref,
+        stencilFunc: THREE.EqualStencilFunc,
+      }),
+    );
+    behind.frustumCulled = false;
+    behind.renderOrder = 1;
+    scene.add(box, behind);
+    return { scene, box, behind };
+  }
+
+  // A room's materials draw either everywhere (you're in it) or only where
+  // its stencil mark is (you're looking at it through a doorway). Seen
+  // through a doorway, anything on your side of it is clipped away, apart
+  // from soft things like mist that may as well carry on up to the door.
+  // The planes stay attached to the materials and are switched off by
+  // pushing them out of the way, so nothing has to recompile.
+  const lobbyClip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
+  const KEEP_ALL = 1e6;
+  function setThrough(reg, on) {
+    if (!reg.loaded || reg.through === on) return;
+    reg.through = on;
+    const planes = reg === regions.lobby ? [lobbyClip] : reg.door ? [reg.door.clipInto] : null;
+    reg.scene.traverse((o) => {
+      if (!o.material) return;
+      for (const m of [].concat(o.material)) {
+        if (m.colorWrite === false && m.stencilFunc === THREE.AlwaysStencilFunc) continue;
+        m.stencilWrite = on;
+        m.stencilRef = reg.ref;
+        m.stencilFunc = THREE.EqualStencilFunc;
+        if (!m.userData.noClip && m.clippingPlanes !== planes) m.clippingPlanes = planes;
+      }
+    });
+  }
+
+  // The things a room's build gets to work with.
+  function context(reg) {
+    return {
+      reg,
+      scene: reg.scene,
+      root: reg.root,
+      Q,
+      add: (...o) => reg.root.add(...o),
+      density: (n) => Math.max(1, Math.round(n * Q.density)),
+      shadows: (light, size = 40, far = 120) => {
+        light.castShadow = Q.shadow > 0;
+        if (!light.castShadow) return;
+        const s = Math.min(Q.shadow, renderer.capabilities.maxTextureSize);
+        light.shadow.mapSize.set(s, s);
+        Object.assign(light.shadow.camera, { left: -size, right: size, top: size, bottom: -size, near: 0.5, far });
+        light.shadow.normalBias = 0.03;
+      },
+      // Where you are, in this room's own coordinates.
+      get player() { return reg.toLocal(me.x, me.z); },
+      // Carry you along with something that moves (a swinging train car).
+      nudgePlayer(dx, dz, dyaw) {
+        if (here !== reg) return;
+        const w = reg.dirToWorld(dx, dz);
+        me.x += w.x;
+        me.z += w.z;
+        me.yaw += dyaw;
+      },
+      get camLocal() {
+        const l = reg.toLocal(camera.position.x, camera.position.z);
+        return new THREE.Vector3(l.x, camera.position.y, l.z);
+      },
+      toWorld: reg.toWorld,
+      photo: (stem, opts) => photoPiece(ctxCache.get(reg), stem, opts),
+    };
+  }
+  const ctxCache = new Map();
+
+  function buildRegion(reg) {
+    const t0 = performance.now();
+    reg.scene = new THREE.Scene();
+    reg.root = new THREE.Group();
+    reg.root.position.copy(reg.pos);
+    reg.root.rotation.y = reg.rot;
+    reg.scene.add(reg.root);
+    reg.root.updateMatrixWorld(true);
+    reg.photos = [];
+    reg.pending = 0;
+    reg.through = undefined;
+    MATS = new Map();
+    const R = context(reg);
+    ctxCache.set(reg, R);
+    reg.api = reg.def.build(R) || {};
+    MATS = new Map();
+    reg.api.walls ??= [];
+    reg.api.blockers ??= [];
+    reg.api.people ??= [];
+    reg.loaded = true;
+    for (const d of doors) if (d.room === reg.id) d.into.behind.material.uniforms.color.value.set(reg.def.fogColor ?? 0x0e0f12);
+    if (reg.id === "lobby") for (const d of doors) d.out.behind.material.uniforms.color.value.set(0x0e0f12);
+    setThrough(reg, reg !== here);
+    if (audio) startRoomSound(reg);
+    reg.builtMs = Math.round(performance.now() - t0);
+    reg.shadowAt = undefined;
+    hush();
+  }
+
+  function unloadRegion(reg) {
+    if (!reg.loaded) return;
+    stopRoomSound(reg);
+    reg.api?.dispose?.();
+    reg.scene.traverse((o) => {
+      o.geometry?.dispose();
+      if (!o.material) return;
+      for (const m of [].concat(o.material)) {
+        for (const v of Object.values(m)) if (v?.isTexture && !v.userData.shared) v.dispose();
+        if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u.value?.isTexture && !u.value.userData.shared) u.value.dispose();
+        m.dispose();
+      }
+    });
+    reg.scene.traverse((o) => { if (o.isLight && o.shadow?.map) o.shadow.map.dispose(); });
+    reg.scene.environment?.dispose();
+    releaseTextures(reg.id);
+    reg.loaded = false;
+    reg.scene = null;
+    reg.api = null;
+    reg.photos = [];
+  }
+
+  // ---------- You ----------
+
+  const me = { x: 0, z: -4, y: 0, yaw: Math.PI, pitch: 0, stride: 0, vy: 0 };
+  let running = false; // false until you press Enter
+
+  // Walls near a point. A room with many walls (the sky city has thousands)
+  // gets a 40 m grid, built the first time it's asked and rebuilt if the
+  // wall list grows; each wall sits in every cell its box (plus 3 m) covers.
+  const WCELL = 40;
+  function nearWalls(api, x, z, extra) {
+    const all = api.walls;
+    if (all.length < 400) return extra?.length ? all.concat(extra) : all;
+    let g = api._wallGrid;
+    if (!g || g.n !== all.length || g.first !== all[0] || g.last !== all[all.length - 1]) {
+      g = { n: all.length, first: all[0], last: all[all.length - 1], cells: new Map() };
+      for (const w of all) {
+        const i0 = Math.floor((Math.min(w[0], w[2]) - 3) / WCELL), i1 = Math.floor((Math.max(w[0], w[2]) + 3) / WCELL);
+        const j0 = Math.floor((Math.min(w[1], w[3]) - 3) / WCELL), j1 = Math.floor((Math.max(w[1], w[3]) + 3) / WCELL);
+        if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4000) { (g.big ??= []).push(w); continue; } // huge walls: always tested
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const k = i * 100003 + j;
+          let c = g.cells.get(k);
+          if (!c) g.cells.set(k, (c = []));
+          c.push(w);
+        }
+      }
+      api._wallGrid = g;
+    }
+    const c = g.cells.get(Math.floor(x / WCELL) * 100003 + Math.floor(z / WCELL)) ?? [];
+    const out = g.big ? c.concat(g.big) : c;
+    return extra?.length ? out.concat(extra) : out;
+  }
+
+  // What's in a room for you to bump into: its walls (as lines on the floor
+  // plan), round blockers, its people, and, in the lobby, any doorway whose
+  // room isn't built yet.
+  function collide(p, r, reg, people = true) {
+    const local = reg.toLocal(p.x, p.z);
+    const api = reg.api;
+    const pad = r;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of api.blockers) {
+        const dx = local.x - b.x;
+        const dz = local.z - b.z;
+        const d = Math.hypot(dx, dz);
+        if (d < b.r + pad && d > 1e-6) { local.x = b.x + (dx / d) * (b.r + pad); local.z = b.z + (dz / d) * (b.r + pad); }
+      }
+      const lines = nearWalls(api, local.x, local.z, reg.id === "lobby" ? api.barriers?.() : null);
+      // A wall can say which heights it blocks ([x0, z0, x1, z1, yLo, yHi]);
+      // plain ones block below api.wallTop (if the region has upper levels).
+      const py = p.y ?? 0;
+      const top = api.wallTop ?? Infinity;
+      const bottom = api.wallBottom ?? -Infinity;
+      for (const wall of lines) {
+        const [x0, z0, x1, z1] = wall;
+        if (wall.length > 4 ? py < wall[4] || py > wall[5] : py > top || py < bottom) continue;
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const k = clamp(((local.x - x0) * dx + (local.z - z0) * dz) / (dx * dx + dz * dz), 0, 1);
+        const ox = local.x - (x0 + dx * k);
+        const oz = local.z - (z0 + dz * k);
+        const d = Math.hypot(ox, oz);
+        if (d < pad + 0.2 && d > 1e-6) { local.x += (ox / d) * (pad + 0.2 - d); local.z += (oz / d) * (pad + 0.2 - d); }
+      }
+    }
+    const w = reg.toWorld(local.x, local.z);
+    p.x = w.x;
+    p.z = w.z;
+  }
+
+  // Walking into people nudges them aside; they stay where they end up and
+  // turn back to whatever they were looking at.
+  function shove(reg) {
+    const people = reg.api.people;
+    if (!people.length || reg.api.noShove) return false;
+    const mine = reg.toLocal(me.x, me.z);
+    let pushing = false;
+    for (const f of people) {
+      const p = f.fig.root.position;
+      let dx = p.x - mine.x;
+      let dz = p.z - mine.z;
+      let d = Math.hypot(dx, dz);
+      if (d >= PERSON + BODY) continue;
+      if (d < 1e-6) { dx = 1; dz = 0; d = 1; }
+      const k = (PERSON + BODY - d) / d;
+      p.x += dx * k;
+      p.z += dz * k;
+      f.bump = Math.min(1, (f.bump || 0) + 0.15);
+      pushing = true;
+    }
+    if (!pushing) return false;
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < people.length; i++) {
+        for (let j = i + 1; j < people.length; j++) {
+          const a = people[i].fig.root.position;
+          const b = people[j].fig.root.position;
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const d = Math.hypot(dx, dz);
+          if (d >= PERSON * 2 || d < 1e-6) continue;
+          const k = (PERSON * 2 - d) / d / 2;
+          a.x -= dx * k; a.z -= dz * k;
+          b.x += dx * k; b.z += dz * k;
+        }
+      }
+      for (const f of people) {
+        // Keep them inside the room: test against the walls as if they were
+        // you, in world space.
+        const w = reg.toWorld(f.fig.root.position.x, f.fig.root.position.z);
+        collide(w, PERSON - 0.2, reg, false);
+        const l = reg.toLocal(w.x, w.z);
+        f.fig.root.position.x = l.x;
+        f.fig.root.position.z = l.z;
+      }
+    }
+    // Someone pinned against a wall doesn't give way.
+    for (const f of people) {
+      const p = f.fig.root.position;
+      const dx = mine.x - p.x;
+      const dz = mine.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d < PERSON + BODY && d > 1e-6) { mine.x = p.x + (dx / d) * (PERSON + BODY); mine.z = p.z + (dz / d) * (PERSON + BODY); }
+    }
+    const w = reg.toWorld(mine.x, mine.z);
+    me.x = w.x;
+    me.z = w.z;
+    return true;
+  }
+
+  // Which doorway's vestibule you're in, and how far along it (0 at the
+  // lobby, 1 at the room).
+  function corridorInfo() {
+    if (here !== regions.lobby || Math.abs(me.y) > 2.5) return null; // not from the roofs or the cliff
+    for (const slot of SLOTS) {
+      const dx = me.x - slot.base.x;
+      const dz = me.z - slot.base.z;
+      const along = dx * slot.dir.x + dz * slot.dir.z;
+      const across = dx * slot.dir.z - dz * slot.dir.x;
+      if (along > -0.4 && along < LOBBY.corridor + 0.8 && Math.abs(across) < LOBBY.corridorHalf + 0.2) {
+        return { slot, room: slot.room, progress: clamp(along / LOBBY.corridor, 0, 1) };
+      }
+    }
+    return null;
+  }
+
+  function enter(reg, { quiet = false } = {}) {
+    const prev = here;
+    here = reg;
+    for (const d of doors) d.clipInto.constant = d.clipIntoC;
+    if (reg === regions.lobby) lobbyClip.set(new THREE.Vector3(0, 1, 0), KEEP_ALL);
+    else {
+      reg.door.clipInto.constant = KEEP_ALL;
+      lobbyClip.copy(reg.door.clipOut);
+    }
+    reg.lastHere = performance.now();
+    if (prev && prev !== reg) setThrough(prev, true);
+    setThrough(reg, false);
+    for (const r of Object.values(regions)) if (r !== reg && r.loaded) setThrough(r, true);
+    if (!quiet && reg.def.name) toast(reg.def.name, reg.def.hint ?? "");
+    roomActionBtn.hidden = !reg.api?.action;
+    if (reg.api?.action) roomActionBtn.textContent = reg.api.action.label;
+    renderRoomList();
+  }
+
+  // Crossing a doorway's plane through its opening moves you between the
+  // lobby and the room.
+  function crossDoors(prev) {
+    const lobby = regions.lobby;
+    const check = (door, sign) => {
+      const s0 = (prev.x - door.center.x) * door.normal.x + (prev.z - door.center.z) * door.normal.z;
+      const s1 = (me.x - door.center.x) * door.normal.x + (me.z - door.center.z) * door.normal.z;
+      const lat = (me.x - door.center.x) * door.tangent.x + (me.z - door.center.z) * door.tangent.z;
+      return Math.abs(lat) < door.half && (sign > 0 ? s0 < 0 && s1 >= 0 : s0 > 0 && s1 <= 0);
+    };
+    if (here === lobby) {
+      if (Math.abs(me.y) > 2.5) return; // on the roofs or down the cliff, the doors are elsewhere
+      for (const door of doors) if (regions[door.room].loaded && check(door, 1)) return enter(regions[door.room]);
+    } else if (here.door && check(here.door, -1)) {
+      enter(lobby);
+    }
+  }
+
+  // ---------- Input ----------
+
+  const held = new Set();
+  const KEYS = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r", KeyQ: "tl", KeyE: "tr", Space: "brake", KeyC: "down" };
+  const stickVec = { x: 0, y: 0 };
+  let menuOpen = false;
+  let viewerOpen = false;
+  let moved = false;
+
+  addEventListener("keydown", (e) => {
+    if (e.code === "F3" && !e.repeat) {
+      e.preventDefault();
+      settings.showFps = !settings.showFps;
+      saveSettings();
+      syncFpsHud();
+      if (menuOpen) syncMenu();
+      return;
+    }
+    if (e.target.closest?.("input, select, textarea")) return;
+    if (e.code === "Escape") {
+      if (viewerOpen) closeViewer();
+      else if (running) toggleMenu();
+      return;
+    }
+    if (!running || menuOpen) return;
+    if (viewerOpen) {
+      if (e.code === "KeyF" || e.code === "Enter" || e.code === "Space") closeViewer();
+      return;
+    }
+    if (KEYS[e.code]) { held.add(KEYS[e.code]); e.preventDefault(); }
+    if (e.key === "Shift") held.add("run");
+    if (e.code === "KeyF" || e.code === "Enter") { if (focusPhoto) openViewer(focusPhoto.photo); }
+    // (12-06, Steven) H no longer jumps to the gallery building
+    if (e.code === "KeyG" && !e.repeat) {
+      me.flying = !me.flying;
+      me.landing = !me.flying;
+      toast(me.flying ? "Flying" : "Walking", me.flying ? "W A S D to fly where you look · Space up · C down · Shift for speed · G to land" : "Back on your feet");
+    }
+    if (e.code === "KeyZ" && !e.repeat) here?.api?.onAim?.(true);
+    if (e.code === "KeyM" && here !== regions.lobby) { // in the lobby M toggles the waypoint markers (30-lobby.js)
+      settings.reduceMotion = !settings.reduceMotion;
+      saveSettings();
+      syncMenu();
+      toast(settings.reduceMotion ? "Reduced motion" : "Full motion", settings.reduceMotion ? "Less sway and bob" : "Sway and bob back on");
+    }
+    here?.api?.onKey?.(e.code);
+  });
+  addEventListener("keyup", (e) => {
+    if (e.code === "KeyZ") here?.api?.onAim?.(false);
+    if (KEYS[e.code]) held.delete(KEYS[e.code]);
+    if (e.key === "Shift") held.delete("run");
+  });
+  addEventListener("blur", () => { held.clear(); here?.api?.onAim?.(false); });
+
+  // Mouse: click to capture it and look freely; if the browser won't let
+  // the page capture the mouse, drag to look instead.
+  const canvas = renderer.domElement;
+  let locked = false;
+  // The viewer's frame may refuse to capture the mouse; then you drag to look.
+  // (Steven, 12-06: "I don't want to have to click or drag".) If the mouse can't be
+  // captured (a page shown inside another page often can't), just moving it looks
+  // around: freeLook, with the view turning on by itself while the cursor is at an edge.
+  let freeLook = false, cursorX = 0.5;
+  function capture() {
+    try { canvas.requestPointerLock?.()?.catch?.(() => { freeLook = true; }); } catch { freeLook = true; }
+  }
+  document.addEventListener("pointerlockerror", () => { freeLook = true; });
+  (function edgeTurn(now) {
+    if (freeLook && !locked && running && !menuOpen && !viewerOpen && !TOUCH) {
+      const e = cursorX < 0.06 ? -1 : cursorX > 0.94 ? 1 : 0;
+      if (e) me.yaw -= e * 0.02 * settings.sensitivity;
+    }
+    requestAnimationFrame(edgeTurn);
+  })();
+  canvas.addEventListener("click", () => {
+    if (!running || menuOpen || viewerOpen || TOUCH) return;
+    if (!locked) capture();
+  });
+  document.addEventListener("pointerlockchange", () => {
+    const was = locked;
+    locked = document.pointerLockElement === canvas;
+    crosshair.hidden = !locked;
+    hint.hidden = locked || TOUCH || moved;
+    // Esc releases the mouse; treat that as asking for the menu.
+    if (was && !locked && running && !viewerOpen && !menuOpen && !releasing) toggleMenu(true);
+    releasing = false;
+  });
+  let releasing = false;
+  const release = () => { if (locked) { releasing = true; document.exitPointerLock(); } };
+  addEventListener("mousemove", (e) => {
+    cursorX = e.clientX / innerWidth;
+    const free = freeLook && running && !menuOpen && !viewerOpen && !TOUCH && !look;
+    if (!locked && !free) return;
+    const k = (0.0022 * settings.sensitivity) / zoomNow;
+    me.yaw -= e.movementX * k;
+    me.pitch = clamp(me.pitch - e.movementY * k, -1.35, 1.35);
+  });
+
+  // Dragging looks around (touch everywhere but the joystick; mouse when
+  // it isn't captured).
+  let look = null;
+  // Rooms with something to fire: a click while the mouse is captured, or a
+  // quick tap on a touch screen.
+  canvas.addEventListener("mousedown", (e) => {
+    if (running && locked && !menuOpen && !viewerOpen && e.button === 0) here?.api?.onFire?.();
+    // Rooms with a sight to look through: hold the right button (or Z).
+    if (running && !menuOpen && !viewerOpen && e.button === 2) here?.api?.onAim?.(true);
+  });
+  addEventListener("mouseup", (e) => { if (e.button === 2) here?.api?.onAim?.(false); });
+  canvas.addEventListener("contextmenu", (e) => { if (running) e.preventDefault(); });
+  let tap = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") tap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!tap || e.pointerId !== tap.id) return;
+    if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12 && performance.now() - tap.t < 300 && running && !menuOpen) here?.api?.onFire?.();
+    tap = null;
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!running || locked) return;
+    look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer already left: look still works without capture */ }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!look || e.pointerId !== look.id) return;
+    const k = ((e.pointerType === "touch" ? 0.0055 : 0.004) * settings.sensitivity) / zoomNow;
+    me.yaw -= (e.clientX - look.x) * k;
+    me.pitch = clamp(me.pitch - (e.clientY - look.y) * k, -1.35, 1.35);
+    look.x = e.clientX;
+    look.y = e.clientY;
+  });
+  const endLook = (e) => { if (look && e.pointerId === look.id) look = null; };
+  canvas.addEventListener("pointerup", endLook);
+  canvas.addEventListener("pointercancel", endLook);
+
+  // The touch joystick.
+  const stick = document.getElementById("stick");
+  const knob = stick.querySelector(".knob");
+  let stickId = null;
+  const stickMove = (e) => {
+    const r = stick.getBoundingClientRect();
+    let x = e.clientX - (r.left + r.width / 2);
+    let y = e.clientY - (r.top + r.height / 2);
+    const max = r.width / 2 - 10;
+    const d = Math.hypot(x, y);
+    if (d > max) { x *= max / d; y *= max / d; }
+    knob.style.transform = `translate(${x}px, ${y}px)`;
+    stickVec.x = x / max;
+    stickVec.y = -y / max;
+  };
+  stick.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    stickId = e.pointerId;
+    stick.setPointerCapture(e.pointerId);
+    stickMove(e);
+  });
+  stick.addEventListener("pointermove", (e) => { if (e.pointerId === stickId) stickMove(e); });
+  const stickEnd = (e) => {
+    if (e.pointerId !== stickId) return;
+    stickId = null;
+    stickVec.x = stickVec.y = 0;
+    knob.style.transform = "";
+  };
+  stick.addEventListener("pointerup", stickEnd);
+  stick.addEventListener("pointercancel", stickEnd);
+
+  // ---------- Walking ----------
+
+  function walk(dt) {
+    const reg = here;
+    if (!reg?.loaded) return;
+    // Fly mode (G; Steven, 2026-12-03: "make me fly around so I can see"):
+    // no walls, no floor; you go where you look, Space up, C down, Shift
+    // ten times faster (and faster still the longer it's held).
+    if (me.flying) {
+      me.yaw += ((held.has("tl") ? 1 : 0) - (held.has("tr") ? 1 : 0)) * 1.8 * dt;
+      const mx = (held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x;
+      const mz = (held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y;
+      const my = (held.has("brake") ? 1 : 0) - (held.has("down") ? 1 : 0);
+      me.flyBoost = held.has("run") ? Math.min(4, (me.flyBoost ?? 0) + dt * 0.5) : 0;
+      const speed = 25 * (held.has("run") ? 10 * (1 + me.flyBoost) : 1);
+      const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), sp = Math.sin(me.pitch), cp = Math.cos(me.pitch);
+      me.x += (mx * cy - mz * sy * cp) * speed * dt;
+      me.z += (-mx * sy - mz * cy * cp) * speed * dt;
+      me.y += (mz * sp + my) * speed * dt;
+      if (mx || mz || my) { moved = true; hint.hidden = true; }
+      return;
+    }
+    me.yaw += ((held.has("tl") ? 1 : 0) - (held.has("tr") ? 1 : 0)) * 1.8 * dt;
+    let mx = (held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x;
+    let mz = (held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    const prev = { x: me.x, z: me.z };
+    if (len > 0.05) {
+      moved = true;
+      hint.hidden = true;
+      const pushing = shove(reg);
+      const speed = WALK * (held.has("run") ? 2 : 1) * (pushing ? 0.6 : 1) * (reg.api.pace?.(reg.toLocal(me.x, me.z)) ?? 1);
+      const sin = Math.sin(me.yaw);
+      const cos = Math.cos(me.yaw);
+      const dx = (mx * cos - mz * sin) * speed * dt;
+      const dz = (-mx * sin - mz * cos) * speed * dt;
+      // In small steps, so a slow frame can't carry you through a wall.
+      const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15));
+      for (let i = 0; i < n; i++) {
+        const before = { x: me.x, z: me.z };
+        me.x += dx / n;
+        me.z += dz / n;
+        collide(me, BODY, here);
+        crossDoors(before);
+      }
+      const stepBefore = Math.floor(me.stride / 0.9);
+      me.stride += Math.min(1, len) * speed * dt;
+      if (Math.floor(me.stride / 0.9) !== stepBefore) footstep();
+    }
+    const l = here.toLocal(me.x, me.z);
+    // A region with several levels picks the one under your feet (by me.y).
+    const floor = here.api.floor ? here.api.floor(l.x, l.z, me.y) : 0;
+    // Just out of fly mode: drift down instead of dropping in one frame.
+    if (me.landing && me.y - floor > 0.5) me.y = Math.max(floor, me.y - Math.max(8, (me.y - floor) * 1.5) * dt);
+    else { me.landing = false; me.y += (floor - me.y) * Math.min(1, dt * 9); }
+  }
+
+  // A room can take the controls (the truck outside, 76-truck.js): its
+  // `drive(dt, input)` returns true while it has them, and its `view()`
+  // says where the camera goes, in the room's own coordinates.
+  function controls() {
+    return {
+      steer: clamp((held.has("r") ? 1 : 0) - (held.has("l") ? 1 : 0) + stickVec.x, -1, 1),
+      pedal: clamp((held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y, -1, 1),
+      brake: held.has("brake"),
+      boost: held.has("run"),
+      roll: (held.has("tr") ? 1 : 0) - (held.has("tl") ? 1 : 0), // Q / E (the lander)
+      down: held.has("down"), // C (the Wedge: descend; Space = brake = climb)
+      analog: stickVec.x !== 0 || stickVec.y !== 0,
+    };
+  }
+  let viewFov = false;
+  let camOverride = null; // test builds only: a fixed camera for screenshots
+  function placeCamera(t) {
+    if (camOverride) {
+      camera.position.set(camOverride.x, camOverride.y, camOverride.z);
+      camera.rotation.set(camOverride.pitch ?? 0, camOverride.yaw ?? 0, 0);
+      camera.updateMatrixWorld();
+      return;
+    }
+    const v = here?.api?.view?.();
+    if (v) {
+      const w = here.toWorld(v.x, v.z);
+      camera.position.set(w.x, v.y, w.z);
+      camera.rotation.set(v.pitch, v.yaw + here.rot, v.roll ?? 0);
+      const fov = baseFov * (v.fov ?? 1);
+      if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      viewFov = true;
+      camera.updateMatrixWorld();
+      return;
+    }
+    if (viewFov) { viewFov = false; camera.fov = baseFov / zoomNow; camera.updateProjectionMatrix(); }
+    const m = motion();
+    const bob = Math.sin(me.stride * 5.5) * 0.018 * m;
+    const fx = here?.api?.cameraFx?.(t) ?? null;
+    camera.position.set(me.x + (fx?.x ?? 0) * m, me.y + EYE + bob + (fx?.y ?? 0) * m, me.z);
+    camera.rotation.set(me.pitch, me.yaw, (fx?.roll ?? 0) * m);
+    const zoom = here?.api?.zoom?.() ?? 1;
+    if (zoom !== zoomNow) {
+      zoomNow = zoom;
+      camera.fov = baseFov / zoom;
+      camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
+  }
+
+  // Teleport: a quick fade, and you're at a room's best viewing spot.
+  const fadeEl = document.getElementById("fade");
+  async function goTo(id, spotName = "spawn") {
+    const reg = regions[id];
+    if (!reg) return;
+    fadeEl.classList.add("is-on");
+    await new Promise((r) => setTimeout(r, 270));
+    if (!reg.loaded) {
+      showLoading(reg.def.name);
+      await new Promise((r) => setTimeout(r, 30));
+      buildRegion(reg);
+    }
+    const spot = reg.def.spots?.[spotName] ?? reg.def.spawn;
+    const w = reg.toWorld(spot.x, spot.z);
+    me.x = w.x;
+    me.z = w.z;
+    me.yaw = spot.yaw + reg.rot;
+    me.pitch = spot.pitch ?? 0;
+    const l = reg.toLocal(me.x, me.z);
+    me.y = reg.api.floor ? reg.api.floor(l.x, l.z, spot.y ?? 0) : 0;
+    enter(reg);
+    setTimeout(() => fadeEl.classList.remove("is-on"), 120);
+  }
+
+  // ---------- Building and taking down rooms ----------
+  // Wanted: the room you're in, the room whose vestibule you're in, and on
+  // better devices the rooms whose doors are nearest you in the lobby, so
+  // they show through their doorways. Others come down after a while.
+
+  let lastLoadCheck = 0;
+  let roomsOnHold = false; // set while the site's window hands over (95-site.js)
+  let roomProg = 0; // share of the wanted rooms that are built (the start screen's progress bar)
+  function manageRooms(now) {
+    if (roomsOnHold || now - lastLoadCheck < 400) return;
+    lastLoadCheck = now;
+    const want = [];
+    if (here && here !== regions.lobby) want.push(here.id);
+    const cor = corridorInfo();
+    if (cor?.room && regions[cor.room]) want.push(cor.room);
+    if (here === regions.lobby) {
+      const byDistance = doors.map((d) => ({ id: d.room, d: Math.hypot(me.x - d.center.x, me.z - d.center.z) })).sort((a, b) => a.d - b.d);
+      for (const { id } of byDistance) if (want.length < Q.keep && !want.includes(id)) want.push(id);
+    }
+    roomProg = want.length ? want.filter((id) => regions[id].loaded && !(regions[id].pending > 0)).length / want.length : 1;
+    const missing = want.find((id) => !regions[id].loaded);
+    if (missing) {
+      const reg = regions[missing];
+      showLoading(reg.def.name);
+      setTimeout(() => { if (!reg.loaded) buildRegion(reg); }, 30);
+      return;
+    }
+    const loaded = Object.values(regions).filter((r) => r.loaded && r.id !== "lobby");
+    if (loaded.length > Q.keep) {
+      const spare = loaded.filter((r) => !want.includes(r.id)).sort((a, b) => a.lastHere - b.lastHere);
+      for (const r of spare.slice(0, loaded.length - Q.keep)) unloadRegion(r);
+    }
+    const busy = Object.values(regions).find((r) => r.loaded && r.pending > 0 && (r === here || want.includes(r.id)));
+    if (!busy) hideLoading();
+    else showLoading(busy.def.name);
+  }
+
+  // ---------- Drawing ----------
+
+  // A room seen through a doorway is drawn only inside the rectangle of
+  // the screen where it can show: its own doorway, cut down to the hall
+  // doorway in front of it while you're out in the hall. From down the
+  // hall the two never line up, so most rooms aren't drawn at all.
+
+  const corner = new THREE.Vector3();
+  const screenSize = new THREE.Vector2();
+  // The screen rectangle of a doorway opening ([x0, y0, x1, y1] in CSS
+  // pixels, from the bottom left as WebGL counts): null if it's out of
+  // sight, the whole screen if you're too close for it to project.
+  function openingRect(center, tangent, half, h) {
+    renderer.getSize(screenSize);
+    const W = screenSize.x;
+    const H = screenSize.y;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, behind = 0;
+    for (let i = 0; i < 4; i++) {
+      const s = i & 1 ? half : -half;
+      corner.set(center.x + tangent.x * s, i & 2 ? h : 0, center.z + tangent.z * s).applyMatrix4(camera.matrixWorldInverse);
+      if (corner.z > -camera.near) { behind++; continue; }
+      corner.applyMatrix4(camera.projectionMatrix);
+      x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x);
+      y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y);
+    }
+    if (behind === 4) return null;
+    if (behind) return [0, 0, W, H];
+    const r = [Math.max(0, (x0 + 1) / 2 * W), Math.max(0, (y0 + 1) / 2 * H), Math.min(W, (x1 + 1) / 2 * W), Math.min(H, (y1 + 1) / 2 * H)];
+    return r[2] - r[0] < 1 || r[3] - r[1] < 1 ? null : r;
+  }
+  const meet = (a, b) => {
+    if (!a || !b) return null;
+    const r = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+    return r[2] - r[0] < 1 || r[3] - r[1] < 1 ? null : r;
+  };
+  const sideOf = (door) => (camera.position.x - door.center.x) * door.normal.x + (camera.position.z - door.center.z) * door.normal.z;
+
+  // What's on screen this frame through doorways: [{ reg, door, portal, rect }].
+  let views = [];
+  function cull() {
+    views = [];
+    if (here === regions.lobby) {
+      for (const door of doors) {
+        const reg = regions[door.room];
+        if (!reg.loaded || sideOf(door) > 0.5) continue;
+        let rect = openingRect(door.center, door.tangent, door.half, door.h);
+        // Out in the hall, the vestibule's own doorway hides most of it.
+        const s = door.slot;
+        const along = (camera.position.x - s.base.x) * s.dir.x + (camera.position.z - s.base.z) * s.dir.z;
+        if (along < 0 && !s.main) rect = meet(rect, openingRect(s.base, door.tangent, DOOR_HALF, DOOR_H));
+        if (rect) views.push({ reg, door, portal: door.into, rect });
+      }
+    } else if (here.door && sideOf(here.door) > -0.5) {
+      const rect = openingRect(here.door.center, here.door.tangent, here.door.half, here.door.h);
+      if (rect) views.push({ reg: regions.lobby, door: here.door, portal: here.door.out, rect });
+    }
+  }
+
+  renderer.info.autoReset = false;
+  // A scene can ask for filmic tone mapping (the building, 30-lobby.js):
+  // userData.toneMapping and .exposure. Photos opt out per material, so
+  // they still show exactly as shot. Each scene keeps one setting, so no
+  // material ever has to recompile for it.
+  function toneFor(scene) {
+    renderer.toneMapping = scene.userData.toneMapping ?? THREE.NoToneMapping;
+    // round 23: the eye-adaptation multiplier (12-adapt.js) on top of the scene's base exposure
+    renderer.toneMappingExposure = eyeAdapt.apply(scene.userData.exposure ?? 1);
+  }
+  // ---------- Post-processing (graphics pass, 2026-12-03) ----------
+  // Only where a region asks for it (the sky city, via api.post) and no
+  // doorway is in view: soft shading where things meet and in corners
+  // (GTAO, worked out from the depth of the frame itself), a glow round
+  // bright lights (bloom), then tone mapping. Made the first time it's
+  // needed; follows the window's size and the resolution governor.
+  // (Then the clouds, 2026-12-03, Steven: "Do the clouds": the whole
+  // frame, doorways and all, is drawn into the chain by DrawPass, so the
+  // sky's Takram clouds (11-clouds.js) can go in after it, in the lobby too.
+  // Photos mark themselves (keepColours) so the chain's tone mapping
+  // leaves them exactly as shot, as before.)
+  let post = null;
+  class DrawPass extends Pass {
+    constructor() { super(); this.needsSwap = false; this.now = 0; }
+    render(r, writeBuffer, readBuffer) {
+      r.setRenderTarget(readBuffer);
+      r.setScissorTest(false);
+      readBuffer.scissorTest = false;
+      r.clear();
+      CLOUDS.grabTarget = readBuffer; // (the far layer's depth is copied from here)
+      drawScenes(this.now, readBuffer);
+      CLOUDS.grabTarget = null;
+      toneFor(here.scene);
+    }
+  }
+  // Merged final pass: ACES Filmic tone mapping (skipping alpha>2 photos),
+  // sRGB conversion, FXAA edge AA, and FSR1-style RCAS sharpening upscale
+  // straight to the native 4K canvas in a single fast pass (no 8x MSAA!).
+  class FinalUpscaleAAPass extends Pass {
+    constructor() {
+      super();
+      this.needsSwap = false;
+      this.material = new THREE.ShaderMaterial({
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          tDiffuse: { value: null },
+          uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
+          uToneMap: { value: 1 },
+          uExposure: { value: 1 },
+          uSharp: { value: 0.25 },
+          uAA: { value: 1 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = vec4(position.xy, 0.0, 1.0);
+          }`,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform vec2 uTexel;
+          uniform float uToneMap, uExposure, uSharp, uAA;
+          varying vec2 vUv;
+          vec3 galRRTFit(vec3 v) {
+            vec3 a = v * (v + 0.0245786) - 0.000090537;
+            vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+            return a / b;
+          }
+          vec3 acesFilmic(vec3 c) {
+            const mat3 mIn = mat3(
+              vec3(0.59719, 0.07600, 0.02840),
+              vec3(0.35458, 0.90834, 0.13383),
+              vec3(0.04823, 0.01566, 0.83777)
+            );
+            const mat3 mOut = mat3(
+              vec3(1.60475, -0.10208, -0.00327),
+              vec3(-0.53108, 1.10813, -0.07276),
+              vec3(-0.07367, -0.00605, 1.07602)
+            );
+            c *= uExposure / 0.6;
+            c = mIn * c;
+            c = galRRTFit(c);
+            return clamp(mOut * c, 0.0, 1.0);
+          }
+          vec3 linToSRGB(vec3 c) {
+            c = max(c, vec3(0.0));
+            return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+          }
+          vec3 fetchSrgb(vec2 uv, out bool keepC) {
+            vec4 s = texture2D(tDiffuse, uv);
+            keepC = s.a > 2.0;
+            vec3 c = (!keepC && uToneMap > 0.5) ? acesFilmic(s.rgb) : clamp(s.rgb, 0.0, 1.0);
+            return linToSRGB(c);
+          }
+          vec3 fetchSrgbFast(vec2 uv) {
+            bool dummy;
+            return fetchSrgb(uv, dummy);
+          }
+          float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+          void main() {
+            bool keepC;
+            vec3 cM = fetchSrgb(vUv, keepC);
+            if (uAA < 0.5 && uSharp < 0.005) {
+              gl_FragColor = vec4(cM, 1.0);
+              return;
+            }
+            vec2 t = uTexel;
+            vec3 cN = fetchSrgbFast(vUv + vec2(0.0, t.y));
+            vec3 cS = fetchSrgbFast(vUv - vec2(0.0, t.y));
+            vec3 cE = fetchSrgbFast(vUv + vec2(t.x, 0.0));
+            vec3 cW = fetchSrgbFast(vUv - vec2(t.x, 0.0));
+            float lM = luma(cM), lN = luma(cN), lS = luma(cS), lE = luma(cE), lW = luma(cW);
+            float lMin = min(lM, min(min(lN, lS), min(lE, lW)));
+            float lMax = max(lM, max(max(lN, lS), max(lE, lW)));
+            float lRange = lMax - lMin;
+            vec3 outC = cM;
+            float edgeK = 0.0;
+            if (uAA > 0.5 && lRange >= max(0.0312, lMax * 0.125)) {
+              float lNW = luma(fetchSrgbFast(vUv + vec2(-t.x, t.y)));
+              float lNE = luma(fetchSrgbFast(vUv + vec2(t.x, t.y)));
+              float lSW = luma(fetchSrgbFast(vUv + vec2(-t.x, -t.y)));
+              float lSE = luma(fetchSrgbFast(vUv + vec2(t.x, -t.y)));
+              vec2 dir;
+              dir.x = -((lNW + lNE) - (lSW + lSE));
+              dir.y = ((lNW + lSW) - (lNE + lSE));
+              float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+              float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+              dir = clamp(dir * rcpDirMin, vec2(-5.0), vec2(5.0)) * t;
+              vec3 rgbA = 0.5 * (fetchSrgbFast(vUv + dir * (1.0 / 3.0 - 0.5)) + fetchSrgbFast(vUv + dir * (2.0 / 3.0 - 0.5)));
+              vec3 rgbB = rgbA * 0.5 + 0.25 * (fetchSrgbFast(vUv + dir * -0.5) + fetchSrgbFast(vUv + dir * 0.5));
+              float lB = luma(rgbB);
+              outC = (lB < lMin || lB > lMax) ? rgbA : rgbB;
+              edgeK = smoothstep(0.04, 0.22, lRange);
+            }
+            // FSR1-style RCAS contrast-adaptive sharpening (clamped so edges never ring)
+            if (uSharp > 0.005 && !keepC) {
+              vec3 mn = min(outC, min(min(cN, cS), min(cE, cW)));
+              vec3 mx = max(outC, max(max(cN, cS), max(cE, cW)));
+              vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0);
+              amp = sqrt(amp);
+              float peak = -1.0 / mix(8.0, 4.6, clamp(uSharp, 0.0, 1.0));
+              vec3 w = amp * peak * (1.0 - edgeK * 0.45);
+              vec3 sharpC = (cN + cS + cE + cW) * w + outC;
+              outC = clamp(sharpC / (1.0 + 4.0 * w), 0.0, 1.0);
+            }
+            gl_FragColor = vec4(outC, 1.0);
+          }`,
+      });
+      this.fsQuad = new FullScreenQuad(this.material);
+    }
+    render(r, writeBuffer, readBuffer) {
+      const U = this.material.uniforms;
+      U.tDiffuse.value = readBuffer.texture;
+      U.uTexel.value.set(1 / Math.max(1, readBuffer.width), 1 / Math.max(1, readBuffer.height));
+      U.uToneMap.value = r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
+      U.uExposure.value = r.toneMappingExposure;
+      // round 23 eye adaptation: measure this HDR frame; the new multiplier is applied from the next frame (toneFor)
+      { const now = performance.now(), dt = this._adaptT ? (now - this._adaptT) / 1000 : 0.016; this._adaptT = now;
+        eyeAdapt.sample(r, readBuffer.texture, dt, r.toneMappingExposure / Math.max(1e-3, eyeAdapt.mult)); }
+      r.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+      if (this.clear) r.clear();
+      this.fsQuad.render(r);
+    }
+    dispose() {
+      this.material.dispose();
+      this.fsQuad.dispose();
+    }
+  }
+  function postFor() {
+    const pr = nativePixelRatio(), sc = renderScale(), w = innerWidth, h = innerHeight;
+    const effPr = pr * sc;
+    if (!post) {
+      const rw = Math.max(1, Math.round(w * effPr)), rh = Math.max(1, Math.round(h * effPr));
+      // No 8x MSAA at 4K: FinalUpscaleAAPass does FXAA + FSR1 RCAS sharpening in one pass.
+      const rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, samples: 0, stencilBuffer: true });
+      rt.depthTexture = new THREE.DepthTexture(rw, rh, THREE.UnsignedInt248Type);
+      rt.depthTexture.format = THREE.DepthStencilFormat;
+      const composer = new EffectComposer(renderer, rt);
+      const dp = new DrawPass();
+      const ao = new GTAOPass(here.scene, camera, rw, rh, { depthTexture: rt.depthTexture });
+      // Half-res GTAO on both High and Ultra (huge 4K win with bilateral Poisson denoise).
+      const aoSize = ao.setSize.bind(ao);
+      ao.setSize = (sw, sh) => aoSize(Math.max(1, Math.round(sw / 2)), Math.max(1, Math.round(sh / 2)));
+      const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.5, 1.0);
+      const out = new FinalUpscaleAAPass();
+      composer.addPass(dp);
+      composer.addPass(ao);
+      composer.addPass(bloom);
+      composer.addPass(out);
+      post = { composer, dp, ao, bloom, out, clouds: null, w: 0, h: 0, effPr: 0, depth: null };
+    }
+    if (post.w !== w || post.h !== h || Math.abs(post.effPr - effPr) > 1e-4) {
+      Object.assign(post, { w, h, effPr });
+      post.composer.setPixelRatio(effPr);
+      post.composer.setSize(w, h);
+    }
+    post.out.material.uniforms.uSharp.value = sc < 0.99 ? clamp((1 - sc) * 1.45 + 0.18, 0.18, 0.65) : 0.12;
+    post.out.material.uniforms.uAA.value = 1;
+    post.ao.scene = here.scene;
+    // the clouds join the chain once they've loaded
+    if (!post.clouds && CLOUDS.pass) {
+      post.clouds = CLOUDS.pass;
+      post.composer.insertPass(post.clouds, 2);
+      post.depth = null;
+    }
+    const d = post.composer.readBuffer.depthTexture;
+    if (d !== post.depth) {
+      post.depth = d;
+      post.ao.setGBuffer(d);
+      CLOUDS.setDepth(d);
+    }
+    return post;
+  }
+  // A material that shows a photo: marked in the alpha channel so the post
+  // chain's tone mapping passes it by (opaque ones only; the direct render
+  // ignores alpha).
+  function keepColours(m) {
+    if (m.transparent) return m;
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.a = 4.0;");
+    };
+    m.customProgramCacheKey = () => "keepColours";
+    return m;
+  }
+  function draw(now) {
+    renderer.info.reset();
+    renderer.setScissorTest(false);
+    renderer.clear();
+    // Ask the active region if its shadow map actually needs re-rendering
+    // (avoids redrawing huge static shadow maps every frame).
+    const due = here.api?.shadowDue
+      ? here.api.shadowDue(now)
+      : !(now - (here.shadowAt ?? -1e9) < (Q.ultra ? 50 : 65));
+    if (due) here.shadowAt = now;
+    renderer.shadowMap.needsUpdate = due;
+    toneFor(here.scene);
+    if (here.api?.post?.on(views.length > 0)) {
+      const p = postFor();
+      here.api.post.tune(p);
+      // Respect CLOUDS.fade so Takram never runs at 18 km when faded out!
+      if (p.clouds) p.clouds.enabled = CLOUDS.ready && CLOUDS.fade > 0.002 && here.api.post.clouds !== false;
+      p.dp.now = now;
+      p.composer.render();
+      return;
+    }
+    drawScenes(now, null);
+  }
+  // The room you're in, then each room seen through a doorway, limited to
+  // the doorway's rectangle (target: the post chain's buffer, or the screen).
+  function drawScenes(now, target) {
+    renderer.render(here.scene, camera);
+    for (const v of views) {
+      const [x0, y0, x1, y1] = v.rect;
+      const sx = Math.floor(x0), sy = Math.floor(y0), sw = Math.ceil(x1 - x0) + 1, sh = Math.ceil(y1 - y0) + 1;
+      if (target) {
+        const kx = target.width / innerWidth, ky = target.height / innerHeight;
+        target.scissor.set(sx * kx, sy * ky, sw * kx, sh * ky).round();
+        target.scissorTest = true;
+        const pr = renderer.getPixelRatio();
+        renderer.setScissor((sx * kx) / pr, (sy * ky) / pr, (sw * kx) / pr, (sh * ky) / pr);
+        renderer.setScissorTest(true);
+      } else {
+        renderer.setScissor(sx, sy, sw, sh);
+        renderer.setScissorTest(true);
+      }
+      v.portal.box.scale.z = Math.abs(sideOf(v.door)) < 1 ? 1 : 0.02;
+      toneFor(v.portal.scene);
+      renderer.render(v.portal.scene, camera);
+      // A room seen through a doorway redraws its shadows a few times a
+      // second, not every frame: nobody can tell from out here.
+      const seen = !(now - (v.reg.shadowAt ?? -1e9) < (Q.ultra ? 160 : 250));
+      if (seen) v.reg.shadowAt = now;
+      renderer.shadowMap.needsUpdate = seen;
+      toneFor(v.reg.scene);
+      renderer.render(v.reg.scene, camera);
+    }
+    renderer.setScissorTest(false);
+    if (target) target.scissorTest = false;
+  }
+  function visibleNow(reg) {
+    return reg === here || views.some((v) => v.reg === reg);
+  }
+
+  // ---------- The people in a room: breathing, glancing, settling ----------
+
+  function animatePeople(reg, t, dt) {
+    const still = settings.reduceMotion;
+    for (const f of reg.api.people) {
+      const fig = f.fig;
+      if (f.focus) {
+        const p = fig.root.position;
+        const want = Math.atan2(f.focus.x - p.x, f.focus.z - p.z) + (f.lean ?? 0);
+        const turn = Math.atan2(Math.sin(want - fig.root.rotation.y), Math.cos(want - fig.root.rotation.y));
+        fig.root.rotation.y += turn * Math.min(1, dt * 5);
+      }
+      f.bump = (f.bump || 0) * Math.exp(-dt * 2.5);
+      const sb = fig.J.spine.userData.base;
+      fig.J.spine.rotation.set(sb[0], sb[1], sb[2] + (still ? 0 : Math.sin(t * 13 + (f.phase ?? 0)) * 0.1 * f.bump), "ZXY");
+      if (still || f.frozen) continue;
+      const breathe = Math.sin(t * 1.6 + (f.phase ?? 0));
+      const drift = Math.sin(t * 0.4 + (f.phase ?? 0)) + 0.5 * Math.sin(t * 0.23 + (f.phase ?? 0) * 2);
+      for (const name of IDLE) {
+        const [x, y, z] = fig.J[name].userData.base;
+        const k = name === "chest" ? 0.018 : 0.03;
+        fig.J[name].rotation.set(x + breathe * k, y + drift * (f.glance ?? 0.07), z, "ZXY");
+      }
+    }
+  }
+
+  // Put someone in a room, posed and facing what they're looking at.
+  function placePerson(R, look, at, poseName, focus, { lean = 0, phase = Math.random() * 10, glance = 0.07, bake: doBake = true } = {}) {
+    const fig = person(look);
+    fig.root.position.set(at.x, at.y ?? 0, at.z);
+    if (focus) fig.root.rotation.y = Math.atan2(focus.x - at.x, focus.z - at.z) + lean;
+    R.add(fig.root);
+    pose(fig, typeof poseName === "string" ? POSES.find((q) => q.name === poseName) : poseName);
+    if (doBake) bakeLimbs(bake(fig));
+    fig.root.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadow > 0; });
+    const entry = { fig, focus, lean, phase, glance, bump: 0 };
+    R.reg.people ??= [];
+    return entry;
+  }
+
+  // ---------- Sound ----------
+  // One context, one master volume and limiter. Each room has its own bus;
+  // its level follows where you are, so rooms crossfade through their
+  // vestibules and leak a little through their doors.
+
+  let audio = null;
+  function startAudio() {
+    if (audio) return audio.ctx.resume();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const master = ctx.createGain();
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -16;
+    limiter.knee.value = 10;
+    limiter.ratio.value = 4;
+    master.connect(limiter).connect(ctx.destination);
+    const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    noise.getChannelData(0).forEach((_, i, d) => (d[i] = Math.random() * 2 - 1));
+    audio = { ctx, master, noise };
+    applyVolume();
+    for (const reg of Object.values(regions)) if (reg.loaded) startRoomSound(reg);
+    setInterval(() => {
+      if (audio.ctx.state !== "running") return;
+      const until = audio.ctx.currentTime + 1;
+      for (const reg of Object.values(regions)) reg.audio?.extras.forEach((x) => x(until));
+    }, 250);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) audio.ctx.suspend();
+      else if (running) audio.ctx.resume();
+    });
+    return ctx.resume();
+  }
+  function applyVolume() {
+    if (!audio) return;
+    audio.master.gain.setTargetAtTime(settings.muted ? 0 : settings.volume, audio.ctx.currentTime, 0.1);
+    muteBtn.querySelector(".wave").toggleAttribute("hidden", settings.muted);
+    muteBtn.querySelector(".cross").toggleAttribute("hidden", !settings.muted);
+  }
+
+  // Footsteps, soft, in whatever's underfoot: [band, sharpness, level].
+  const STEPS = { wood: [650, 1.3, 0.05], grass: [2600, 0.7, 0.028], concrete: [1500, 1, 0.04], gravel: [3300, 0.6, 0.045], tile: [1800, 1.6, 0.035], floor: [900, 1, 0.035] };
+  function footstep() {
+    if (!audio || audio.ctx.state !== "running" || !here?.api) return;
+    const l = here.toLocal(me.x, me.z);
+    const S = STEPS[here.api.ground?.(l.x, l.z) ?? here.def.ground ?? "wood"];
+    const ctx = audio.ctx;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = audio.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = S[0] * (0.85 + Math.random() * 0.3);
+    f.Q.value = S[1];
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(S[2], t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    src.connect(f).connect(g).connect(audio.master);
+    src.start(t, Math.random() * 1.5, 0.16);
+  }
+
+  // What a room's sound gets to work with.
+  function soundKit(reg) {
+    const { ctx, noise } = audio;
+    const bus = ctx.createGain();
+    bus.gain.value = 0;
+    bus.connect(audio.master);
+    const chance = rng(reg.ref * 101);
+    const nodes = [];
+    const kit = {
+      ctx, bus, chance, nodes, extras: [],
+      hiss() {
+        const src = ctx.createBufferSource();
+        src.buffer = noise;
+        src.loop = true;
+        src.loopStart = chance() * 1.5;
+        src.start(0, src.loopStart);
+        nodes.push(src);
+        return src;
+      },
+      osc(type, freq) {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.value = freq;
+        o.start();
+        nodes.push(o);
+        return o;
+      },
+      gain(v) { const g = ctx.createGain(); g.gain.value = v; return g; },
+      filter(type, freq, q = 1) { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; return f; },
+      // A source placed in the room, at local (x, y, z).
+      placed(x, y, z, ref = 2, rolloff = 1.2) {
+        const pan = ctx.createPanner();
+        pan.panningModel = "HRTF";
+        pan.distanceModel = "inverse";
+        pan.refDistance = ref;
+        pan.rolloffFactor = rolloff;
+        const w = reg.toWorld(x, z);
+        setXYZ(pan, "position", { x: w.x, y, z: w.z });
+        pan.connect(bus);
+        return pan;
+      },
+      move(pan, x, y, z) { const w = reg.toWorld(x, z); setXYZ(pan, "position", { x: w.x, y, z: w.z }); },
+      stop() {
+        for (const n of nodes) { try { n.stop(); } catch { /* already stopped */ } }
+        bus.disconnect();
+      },
+    };
+    return kit;
+  }
+  function setXYZ(node, name, v) {
+    if (node[`${name}X`]) {
+      node[`${name}X`].value = v.x;
+      node[`${name}Y`].value = v.y;
+      node[`${name}Z`].value = v.z;
+    } else if (name === "position") node.setPosition(v.x, v.y, v.z);
+  }
+  function startRoomSound(reg) {
+    if (!audio || reg.audio || !reg.def.sound) return;
+    reg.audio = soundKit(reg);
+    reg.audio.api = reg.def.sound(reg.audio, ctxCache.get(reg), reg.api) || {};
+  }
+  function stopRoomSound(reg) {
+    if (!reg.audio) return;
+    reg.audio.stop();
+    reg.audio = null;
+  }
+
+  const facing = new THREE.Vector3();
+  function mixSound(t, dt) {
+    if (!audio || audio.ctx.state !== "running") return;
+    const L = audio.ctx.listener;
+    setXYZ(L, "position", camera.position);
+    camera.getWorldDirection(facing);
+    if (L.forwardX) { setXYZ(L, "forward", facing); setXYZ(L, "up", { x: 0, y: 1, z: 0 }); }
+    else L.setOrientation(facing.x, facing.y, facing.z, 0, 1, 0);
+    const now = audio.ctx.currentTime;
+    const cor = corridorInfo();
+    for (const reg of Object.values(regions)) {
+      if (!reg.audio) continue;
+      let w = 0;
+      if (reg === here) {
+        w = 1;
+        if (reg === regions.lobby && cor?.room) w = 1 - 0.75 * smooth(cor.progress, 0.1, 1);
+        if (reg !== regions.lobby && reg.door) {
+          // Near the way out, the lobby's hush comes back in a little.
+          const d = Math.hypot(me.x - reg.door.center.x, me.z - reg.door.center.z);
+          w = 1 - 0.2 * (1 - smooth(d, 0, 4));
+        }
+      } else if (here === regions.lobby && reg.door) {
+        const d = Math.hypot(me.x - reg.door.center.x, me.z - reg.door.center.z);
+        w = cor?.room === reg.id ? 0.15 + 0.75 * smooth(cor.progress, 0.05, 1) : 0.1 * (1 - smooth(d, 3, 12));
+      } else if (reg === regions.lobby && here.door) {
+        const d = Math.hypot(me.x - here.door.center.x, me.z - here.door.center.z);
+        w = 0.35 * (1 - smooth(d, 0, 5));
+      }
+      reg.audio.bus.gain.setTargetAtTime(w * (reg.def.loudness ?? 1), now, 0.3);
+      reg.audio.api.update?.(t, dt, w);
+    }
+  }
+
+  // ---------- Interface ----------
+
+  const $ = (id) => document.getElementById(id);
+  const titleEl = $("title");
+  const hudTop = $("hudTop");
+  const hint = $("hint");
+  const crosshair = $("crosshair");
+  const muteBtn = $("muteBtn");
+  const roomActionBtn = $("roomAction");
+  const toastEl = $("toast");
+  const loadingEl = $("loading");
+  const photoCard = $("photoCard");
+  const menuEl = $("menu");
+  const viewer = $("viewer");
+  const fpsHud = $("fpsHud");
+  const fpsToggle = $("fpsToggle");
+
+  const fpsStat = { emaMs: 16.67, lastDraw: 0 };
+  function syncFpsHud() {
+    if (fpsHud) fpsHud.hidden = !settings.showFps;
+    if (fpsToggle) fpsToggle.checked = !!settings.showFps;
+  }
+  syncFpsHud();
+  fpsToggle?.addEventListener("change", () => {
+    settings.showFps = !!fpsToggle.checked;
+    saveSettings();
+    syncFpsHud();
+  });
+  function updateFpsHud(rawMs, now) {
+    if (rawMs > 0 && rawMs < 500) fpsStat.emaMs = fpsStat.emaMs * 0.9 + rawMs * 0.1;
+    if (!settings.showFps || !fpsHud || now - fpsStat.lastDraw < 250) return;
+    fpsStat.lastDraw = now;
+    const ms = Math.max(0.1, fpsStat.emaMs);
+    const fps = Math.round(1000 / ms);
+    const sc = Math.round(renderScale() * 100);
+    const tierTag = settings.quality === "auto" ? `AUTO:${tierName.toUpperCase()}` : tierName.toUpperCase();
+    const gpuPart = gpuTimer.supported ? ` · GPU ${gpuTimer.ema.toFixed(1)}ms` : "";
+    const calls = renderer.info.render.calls;
+    const tris = renderer.info.render.triangles;
+    const triStr = tris >= 1e6 ? `${(tris / 1e6).toFixed(2)}M` : tris >= 1e3 ? `${(tris / 1e3).toFixed(0)}k` : `${tris}`;
+    fpsHud.textContent = `${fps} FPS · ${ms.toFixed(1)}ms${gpuPart}\n${tierTag} · ${sc}% · ${calls} dc · ${triStr} tri`;
+  }
+
+  let toastTimer = 0;
+  function toast(title, line = "") {
+    toastEl.querySelector("b").textContent = title;
+    toastEl.querySelector("span").textContent = line;
+    toastEl.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-on"), 2600);
+  }
+  function showLoading(name) { if (!running) return; loadingEl.textContent = `Loading ${name}`; loadingEl.hidden = false; } // not on the start screen
+  function hideLoading() { loadingEl.hidden = true; }
+
+  $("tierNote").textContent = `Quality: ${settings.quality === "auto" ? `Auto (${tierName})` : tierName}. Change it any time in settings.`;
+
+  // Warm-up (Steven, 12-06: "it needs to be totally warmed up before you can spin the
+  // camera around"): the Enter button says "Getting ready" until the background builds
+  // are done, the city's kit is uploaded and compiled, and 45 frames in a row came in
+  // steadily (none over 1.5x the recent median, or 25 ms). Gives up waiting after 40 s.
+  {
+    const btn = $("enter"), label = btn.textContent, t0 = performance.now(), win = [];
+    btn.disabled = true; btn.textContent = "Getting ready";
+    // Progress bar: rooms built (half), the city's kit (30%), steady frames (20%); it never goes back.
+    const bar = $("loadbar"), fill = bar.firstElementChild;
+    let last = 0, good = 0, shown = 0;
+    (function warm(now) {
+      const kit = regions.lobby?.api?.city?.kit;
+      if (last) {
+        const dt = now - last;
+        win.push(dt); if (win.length > 90) win.shift();
+        const med = [...win].sort((a, b) => a - b)[win.length >> 1];
+        const kitOk = kit?.settled ?? true;
+        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && kitOk && !document.hidden ? good + 1 : 0;
+      }
+      last = now;
+      shown = Math.max(shown, 0.5 * roomProg + 0.3 * (kit ? kit.progress : regions.lobby?.loaded ? 1 : 0) + 0.2 * Math.min(1, good / 45));
+      fill.style.width = `${(shown * 100).toFixed(1)}%`;
+      if ((good >= 45 && now - t0 > 1500) || now - t0 > 40000) {
+        btn.disabled = false; btn.textContent = label;
+        fill.style.width = "100%"; setTimeout(() => bar.classList.add("is-done"), 350);
+        return;
+      }
+      requestAnimationFrame(warm);
+    })(performance.now());
+  }
+  $("enter").addEventListener("click", async () => {
+    if ($("enter").disabled) return;
+    titleEl.classList.add("is-leaving");
+    setTimeout(() => (titleEl.hidden = true), 650);
+    hudTop.hidden = false;
+    $("todBar").hidden = false;
+    if (TOUCH) stick.hidden = false;
+    else {
+      hint.hidden = false;
+      hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · F to interact · Esc for settings";
+    }
+    running = true;
+    startAudio();
+    if (!TOUCH) capture();
+    toast(here.def.name, here.def.hint ?? "");
+  });
+
+  $("homeBtn").addEventListener("click", () => goTo("lobby"));
+  muteBtn.addEventListener("click", () => {
+    settings.muted = !settings.muted;
+    saveSettings();
+    if (!settings.muted) startAudio();
+    applyVolume();
+    syncMenu();
+  });
+  // blur after the click: a focused button would be "clicked" again by Space (= climb in the Wedge)
+  roomActionBtn.addEventListener("click", () => { roomActionBtn.blur(); here?.api?.action?.run(); });
+  $("gearBtn").addEventListener("click", () => toggleMenu(true));
+  $("menuClose").addEventListener("click", () => toggleMenu(false));
+  $("resume").addEventListener("click", () => {
+    toggleMenu(false);
+    if (!TOUCH) capture();
+  });
+  menuEl.addEventListener("click", (e) => { if (e.target === menuEl) toggleMenu(false); });
+
+  function toggleMenu(open = !menuOpen) {
+    menuOpen = open;
+    menuEl.hidden = !open;
+    if (open) { release(); held.clear(); syncMenu(); }
+    hush();
+  }
+
+  for (const b of $("qualitySeg").querySelectorAll("button")) {
+    b.addEventListener("click", () => {
+      settings.quality = b.dataset.q;
+      saveSettings();
+      setQuality(settings.quality === "auto" ? autoQuality() : settings.quality);
+      syncMenu();
+    });
+  }
+  $("motionToggle").addEventListener("click", () => {
+    settings.reduceMotion = !settings.reduceMotion;
+    saveSettings();
+    syncMenu();
+  });
+  $("muteToggle").addEventListener("click", () => muteBtn.click());
+  $("volume").addEventListener("input", (e) => {
+    settings.volume = e.target.value / 100;
+    settings.muted = false;
+    saveSettings();
+    startAudio();
+    applyVolume();
+    syncMenu();
+  });
+  $("sensitivity").addEventListener("input", (e) => {
+    settings.sensitivity = e.target.value / 100;
+    saveSettings();
+  });
+
+  function syncMenu() {
+    for (const b of $("qualitySeg").querySelectorAll("button")) b.classList.toggle("is-on", b.dataset.q === settings.quality);
+    const sc = Math.round(renderScale() * 100);
+    const scaled = sc < 100 ? ` at ${sc}% dynamic scale (RCAS upscale)` : " at 100% native";
+    $("qualityNote").textContent = settings.quality === "auto" ? `Auto picked ${tierName}${scaled}.` : `${tierName[0].toUpperCase() + tierName.slice(1)}${sc < 100 ? ` (${sc}% + RCAS upscale)` : ""}.`;
+    if (fpsToggle) fpsToggle.checked = !!settings.showFps;
+    $("motionToggle").setAttribute("aria-pressed", String(settings.reduceMotion));
+    $("muteToggle").setAttribute("aria-pressed", String(settings.muted));
+    $("volume").value = Math.round(settings.volume * 100);
+    $("sensitivity").value = Math.round(settings.sensitivity * 100);
+    renderRoomList();
+  }
+  function renderRoomList() {
+    const list = $("roomList");
+    const items = [["lobby", "spawn", regions.lobby?.def]];
+    for (const slot of MAIN ? [MAIN, ...SLOTS] : SLOTS) if (slot.room && regions[slot.room]) {
+      items.push([slot.room, "spawn", regions[slot.room].def]);
+      for (const [spot, s] of Object.entries(regions[slot.room].def.spots ?? {})) items.push([slot.room, spot, { name: s.name, color: regions[slot.room].def.color }]);
+    }
+    list.replaceChildren(...items.filter(([, , def]) => def).map(([id, spot, def]) => {
+      const b = document.createElement("button");
+      const dot = document.createElement("i");
+      dot.style.background = `#${new THREE.Color(def.color ?? 0xe7c27d).getHexString()}`;
+      b.append(dot, def.name);
+      if (here?.id === id && spot === "spawn") b.classList.add("is-here");
+      b.addEventListener("click", () => { toggleMenu(false); goTo(id, spot); });
+      return b;
+    }));
+  }
+
+  // Changing quality: new resolution and shadows at once, and every built
+  // room is rebuilt so its grass and particles match.
+  function setQuality(name, initScale = null) {
+    tierName = name;
+    Q = { ...TIERS[name] };
+    gov.scale = initScale != null
+      ? quantScale(initScale)
+      : settings.quality === "auto" && settings.autoTier === name && typeof settings.autoScale === "number"
+        ? quantScale(settings.autoScale)
+        : defaultScaleFor(Q);
+    gov.failedScale.clear();
+    gov.calm = gov.pinnedSlow = gov.promoCalm = 0;
+    renderer.setPixelRatio(pixelRatio());
+    renderer.setSize(innerWidth, innerHeight);
+    if (post) { post.w = 0; post.tuned = false; }
+    CLOUDS.applyQuality?.();
+    const keep = here;
+    for (const reg of Object.values(regions)) if (reg.loaded) { unloadRegion(reg); buildRegion(reg); }
+    enter(keep, { quiet: true });
+  }
+
+  // The photo card, when you stop in front of one, and the full-screen view.
+  let focusPhoto = null;
+  let cardCheck = 0;
+  const tmpV = new THREE.Vector3();
+  const tmpN = new THREE.Vector3();
+  const camDir = new THREE.Vector3();
+  function findPhoto() {
+    let best = null;
+    let bestD = Infinity;
+    camera.getWorldDirection(camDir);
+    for (const reg of [here]) {
+      for (const p of reg.photos) {
+        if (!p.mesh.visible || p.hidden) continue;
+        p.mesh.getWorldPosition(tmpV);
+        tmpN.set(0, 0, 1).transformDirection(p.mesh.matrixWorld);
+        const dx = camera.position.x - tmpV.x;
+        const dy = camera.position.y - tmpV.y;
+        const dz = camera.position.z - tmpV.z;
+        const d = Math.hypot(dx, dy, dz);
+        const reach = p.reach ?? Math.max(3, Math.max(p.w, p.h) * 2.4);
+        if (d > reach || (dx * tmpN.x + dy * tmpN.y + dz * tmpN.z) / d < 0.25) continue;
+        const ang = -(dx * camDir.x + dy * camDir.y + dz * camDir.z) / d;
+        // A far photo has to be near the middle of the view, and the one
+        // nearest the middle wins; up close it's the nearest one in view.
+        const cone = p.reach ? 4 + THREE.MathUtils.radToDeg(Math.atan(Math.max(p.w, p.h) / 2 / d)) : 24 + Math.max(p.w, p.h) * 4 / d;
+        if (ang < Math.cos(THREE.MathUtils.degToRad(cone))) continue;
+        const score = p.reach ? 1 - ang : d;
+        if (score < bestD) { best = p; bestD = score; }
+      }
+    }
+    return best;
+  }
+  let shownPhoto = null;
+  function showCard(p) {
+    if (p === focusPhoto && p?.photo === shownPhoto) return;
+    focusPhoto = p;
+    shownPhoto = p?.photo ?? null;
+    photoCard.hidden = !p;
+    if (!p) return;
+    const P = p.photo;
+    photoCard.querySelector("h2").textContent = P.title;
+    photoCard.querySelector(".by").textContent = `Steven Guarino · ${P.category} · ${P.year}`;
+    photoCard.querySelector(".settings").textContent = P.settings;
+    const cap = photoCard.querySelector(".caption");
+    cap.textContent = P.caption || "";
+    cap.hidden = !P.caption;
+  }
+  photoCard.addEventListener("click", () => { if (focusPhoto) openViewer(focusPhoto.photo); });
+
+  function openViewer(P) {
+    viewerOpen = true;
+    release();
+    held.clear();
+    const img = $("viewerImg");
+    img.src = `full/${P.stem}.jpg`;
+    img.alt = P.alt || P.title;
+    viewer.querySelector("b").textContent = P.title;
+    viewer.querySelector(".viewer-cap span").textContent = `Steven Guarino · ${P.settings}${P.caption ? ` · ${P.caption}` : ""}`;
+    viewer.hidden = false;
+  }
+  function closeViewer() {
+    viewerOpen = false;
+    viewer.hidden = true;
+    hush();
+    if (!TOUCH) capture();
+  }
+  viewer.addEventListener("click", closeViewer);
+
+  // ---------- The loop ----------
+
+  const clock = new THREE.Clock();
+  function frame() {
+    const raw = clock.getDelta();
+    const dt = Math.min(raw, 0.1);
+    const t = clock.elapsedTime;
+    const now = performance.now();
+    // A photo shown full screen covers everything: nothing to draw.
+    if (viewerOpen) return;
+    govern(raw * 1000, lastWork, now);
+    if (running && !menuOpen && !here?.api?.drive?.(dt, controls())) walk(dt);
+    placeCamera(t);
+    cull();
+    const cor = corridorInfo();
+    for (const reg of Object.values(regions)) {
+      if (!reg.loaded || !visibleNow(reg)) continue;
+      reg.api.update?.(t, dt, { cor, here: reg === here });
+      animatePeople(reg, t, dt);
+    }
+    crosshair.hidden = !(locked || (running && here?.api?.crosshair));
+    if (++cardCheck % 5 === 0) showCard(running && !menuOpen ? findPhoto() : null);
+    mixSound(t, dt);
+    gpuTimer.begin();
+    draw(now);
+    gpuTimer.end();
+    manageRooms(now);
+    lastWork = performance.now() - now;
+    updateFpsHud(raw * 1000, now);
+  }
+  let lastWork = 0;
+
+===== END OF 10-core.js =====
+
+===== ATTACHED FILE: 11-clouds.js =====
+  // ---------- Volumetric clouds (Takram three-clouds) ----------
+  // Real cloud layers, raymarched over WGS84, lit by the sun through a
+  // precomputed atmosphere, casting their own shadows and light shafts.
+  //
+  // The gallery sits at 46.6 N 8.0 E, 500 m above the ellipsoid; default
+  // cloud layers sit around 750 m - 2.2 km (cumulus) and 7.5 km (cirrus),
+  // so from the Sky City at ~18 km you look far DOWN across billowing
+  // cloud seas curving over the Earth to the ~480 km horizon.
+  //
+  // Depth joining across three scale layers:
+  //   1) Earth layer (r = 0..560 km, shrunk 128x toward the eye) -> earthRT
+  //      captured by grabEarth() just before the first depth clear.
+  //   2) Far layer (42 km ranges, dragon, far Sky City, shrunk 16x) -> farRT
+  //      captured by grabFar() just before the second depth clear.
+  //   3) Main scene (1x, up to camera.far = 9 km) -> readBuffer.depthTexture.
+  // Before Takram runs, combM joins all three into one float depth buffer
+  // at true distances for a stand-in camera reaching 700 km (with a dynamic
+  // near plane so 32-bit float precision stays crisp out to the horizon).
+  const CLOUDS_GAIN = 10;
+  const CLOUDS = (() => {
+    const st = {
+      ready: false, failed: false, loading: false, pass: null, effect: null, ep: null,
+      frame: new THREE.Matrix4(), rot: new THREE.Matrix4(),
+      off: /[?&]clouds=0/.test(location.search), fade: 1,
+    };
+    const sunE = new THREE.Vector3();
+    const FAR_K = 16, EARTH_K = 128, PROXY_FAR = 700000;
+    st.proxy = new THREE.PerspectiveCamera(62, 1, 2.0, PROXY_FAR);
+    st.grabTarget = null; // set by DrawPass while drawing into the post chain's buffer
+    let farRT = null, farOK = false, earthRT = null, earthOK = false, combRT = null;
+    // ?island=1: the scene sits ~17.8 km lower than the real altitude (GALLERY_ISLAND.alt), so the
+    // clouds' stand-in camera adds it back and the cloud layer stays far below the floating rock.
+    let altOffset = 0;
+
+    const combM = new THREE.ShaderMaterial({
+      uniforms: {
+        tMain: { value: null }, tFar: { value: null }, tEarth: { value: null },
+        hasFar: { value: 0 }, hasEarth: { value: 0 },
+        cN: { value: 0.05 }, cF: { value: 9000 },
+        pN: { value: 2.0 }, pF: { value: PROXY_FAR },
+        kFar: { value: FAR_K }, kEarth: { value: EARTH_K },
+      },
+      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+      fragmentShader: `
+        #include <packing>
+        uniform sampler2D tMain, tFar, tEarth;
+        uniform float hasFar, hasEarth, cN, cF, pN, pF, kFar, kEarth;
+        varying vec2 vUv;
+        void main() {
+          float dm = texture2D(tMain, vUv).r;
+          float z;
+          if (dm < 1.0) {
+            z = perspectiveDepthToViewZ(dm, cN, cF);
+            // Things closer than the proxy's near plane still fully occlude clouds
+            if (-z <= pN) { gl_FragDepth = 0.0; return; }
+          } else {
+            float df = hasFar > 0.5 ? texture2D(tFar, vUv).r : 1.0;
+            if (df < 1.0) {
+              z = perspectiveDepthToViewZ(df, cN, cF) * kFar;
+            } else {
+              float de = hasEarth > 0.5 ? texture2D(tEarth, vUv).r : 1.0;
+              if (de >= 1.0) { gl_FragDepth = 1.0; return; }
+              z = perspectiveDepthToViewZ(de, cN, cF) * kEarth;
+            }
+          }
+          gl_FragDepth = clamp(viewZToPerspectiveDepth(z, pN, pF), 0.0, 1.0);
+        }`,
+      depthFunc: THREE.AlwaysDepth,
+      depthWrite: true,
+      colorWrite: false,
+    });
+    const fsq = new FullScreenQuad(combM);
+
+    const depthRT = (w, h, type, format) => {
+      const t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, stencilBuffer: format === THREE.DepthStencilFormat });
+      t.depthTexture = new THREE.DepthTexture(w, h, type);
+      t.depthTexture.format = format;
+      return t;
+    };
+
+    const blitDepth = (r, dst) => {
+      const src = r.getRenderTarget();
+      if (!st.ready || !st.pass?.enabled || !dst || !src || src !== st.grabTarget || src.width !== dst.width || src.height !== dst.height) return false;
+      const gl = r.getContext(), ps = r.properties.get(src), pd = r.properties.get(dst);
+      const from = ps.__webglMultisampledFramebuffer || ps.__webglFramebuffer, to = pd.__webglFramebuffer;
+      if (!from || !to) return false;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+      gl.blitFramebuffer(0, 0, src.width, src.height, 0, 0, src.width, src.height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, from);
+      return true;
+    };
+
+    // Called by earthClearer (after the 128x Earth layer) and clearer (after the 16x ranges).
+    st.grabEarth = (r) => { if (blitDepth(r, earthRT)) earthOK = true; };
+    st.grabFar = (r) => { if (blitDepth(r, farRT)) farOK = true; };
+    st.setAltOffset = (y) => { altOffset = y || 0; };
+    st.setDepth = () => {};
+
+    st.setSun = (dir) => {
+      if (!st.effect) return;
+      st.effect.sunDirection.copy(sunE.copy(dir).applyMatrix4(st.rot).normalize());
+    };
+
+    const applyPreset = (fx) => {
+      // Half-res temporal volumetric raymarch: keeps the full Takram look at 4K
+      // while cutting raymarch pixel cost by ~4x on Ultra and ~5x on High.
+      fx.qualityPreset = Q.ultra ? "high" : "low";
+      if ("resolutionScale" in fx) fx.resolutionScale = Q.ultra ? 0.5 : 0.42;
+      if ("temporalUpscale" in fx) fx.temporalUpscale = true;
+      if (fx.clouds) {
+        if ("multiScatteringOctaves" in fx.clouds) fx.clouds.multiScatteringOctaves = Q.ultra ? 5 : 3;
+        if ("accurateSunSkyLight" in fx.clouds) fx.clouds.accurateSunSkyLight = false;
+        if ("maxIterationCount" in fx.clouds) fx.clouds.maxIterationCount = Q.ultra ? 64 : 40;
+        if ("maxSunIterationCount" in fx.clouds) fx.clouds.maxSunIterationCount = Q.ultra ? 5 : 3;
+      }
+    };
+    st.applyQuality = () => { if (st.effect) applyPreset(st.effect); };
+
+    st.tune = (coverage, gain, amb, fade = 1) => {
+      st.fade = fade;
+      if (st.pass) st.pass.enabled = fade > 0.002;
+      if (!st.effect) return;
+      st.effect.coverage = coverage * fade;
+      st.gain.value = gain * fade;
+      if (amb) st.amb.value.copy(amb).multiplyScalar(fade);
+    };
+
+    class PPPass extends Pass {
+      constructor(ep) { super(); this.ep = ep; this.needsSwap = true; }
+      setSize(w, h) { this.ep.setSize(w, h); }
+      render(r, writeBuffer, readBuffer, dt) {
+        if (st.fade <= 0.002) return;
+        const w = readBuffer.width, h = readBuffer.height;
+        if (!combRT || combRT.width !== w || combRT.height !== h) {
+          combRT?.dispose();
+          farRT?.dispose();
+          earthRT?.dispose();
+          combRT = depthRT(w, h, THREE.FloatType, THREE.DepthFormat);
+          farRT = depthRT(w, h, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
+          earthRT = depthRT(w, h, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
+          r.setRenderTarget(farRT);
+          r.setRenderTarget(earthRT);
+          farOK = earthOK = false;
+          this.ep.setDepthTexture(combRT.depthTexture);
+        }
+        // Stand-in camera: reaches 700 km, with a dynamic near plane so float
+        // depth stays accurate both down at the gallery and looking 480 km across
+        // the Earth from 18-25 km up.
+        const p = st.proxy;
+        const trueAlt = Math.max(0, camera.position.y + altOffset);
+        const pNear = Math.max(2.0, Math.min(200.0, trueAlt * 0.012));
+        if (p.fov !== camera.fov || p.aspect !== camera.aspect || Math.abs(p.near - pNear) > 0.25) {
+          Object.assign(p, { fov: camera.fov, aspect: camera.aspect, near: pNear, far: PROXY_FAR });
+          p.updateProjectionMatrix();
+        }
+        // Extend cloud raymarch out to the curved horizon when high up
+        if (st.effect.clouds && "maxRayDistance" in st.effect.clouds) {
+          st.effect.clouds.maxRayDistance = (Q.ultra ? 2.6e5 : 2e5) + Math.min(1, trueAlt / 12000) * (Q.ultra ? 4.4e5 : 3.8e5);
+        }
+        p.position.set(camera.position.x, camera.position.y + altOffset, camera.position.z);
+        p.quaternion.copy(camera.quaternion);
+        p.updateMatrixWorld();
+
+        const U = combM.uniforms;
+        U.tMain.value = readBuffer.depthTexture;
+        U.tFar.value = farRT.depthTexture;
+        U.tEarth.value = earthRT.depthTexture;
+        U.hasFar.value = farOK ? 1 : 0;
+        U.hasEarth.value = earthOK ? 1 : 0;
+        U.cN.value = camera.near;
+        U.cF.value = camera.far;
+        U.pN.value = p.near;
+        U.pF.value = p.far;
+        r.setRenderTarget(combRT);
+        fsq.render(r);
+        farOK = earthOK = false;
+        this.ep.render(r, readBuffer, writeBuffer, dt, false);
+      }
+    }
+
+    st.load = async () => {
+      if (st.loading || st.off) return;
+      st.loading = true;
+      try {
+        const [pp, atm, cl, geo] = await Promise.all([
+          import("postprocessing"),
+          import("@takram/three-atmosphere"),
+          import("@takram/three-clouds"),
+          import("@takram/three-geospatial"),
+        ]);
+        const origin = new geo.Geodetic(geo.radians(8.0), geo.radians(46.6), 500).toECEF();
+        st.frame.copy(geo.Ellipsoid.WGS84.getNorthUpEastFrame(origin));
+        st.rot.extractRotation(st.frame);
+        const fx = new cl.CloudsEffect(st.proxy);
+        fx.worldToECEFMatrix.copy(st.frame);
+        applyPreset(fx);
+        fx.skipRendering = false;
+        fx.coverage = 0.35;
+        fx.localWeatherVelocity.set(0.0014, 0.00045);
+        st.gain = new THREE.Uniform(10);
+        st.amb = new THREE.Uniform(new THREE.Color(0, 0, 0));
+        fx.uniforms.set("cloudsGain", st.gain);
+        fx.uniforms.set("cloudsAmb", st.amb);
+        fx.setFragmentShader(fx.getFragmentShader()
+          .replace("uniform sampler2D cloudsBuffer;", "uniform sampler2D cloudsBuffer;\nuniform float cloudsGain;\nuniform vec3 cloudsAmb;")
+          .replace("+ clouds.rgb;", "+ clouds.rgb * cloudsGain + cloudsAmb * clouds.a;"));
+        const tex2D = (t) => { t.minFilter = THREE.LinearMipMapLinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
+        const tex3D = (t) => { t.format = THREE.RedFormat; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
+        new THREE.TextureLoader().load(cl.DEFAULT_LOCAL_WEATHER_URL, (t) => { fx.localWeatherTexture = tex2D(t); });
+        new THREE.TextureLoader().load(cl.DEFAULT_TURBULENCE_URL, (t) => { fx.turbulenceTexture = tex2D(t); });
+        const S1 = cl.CLOUD_SHAPE_TEXTURE_SIZE, S2 = cl.CLOUD_SHAPE_DETAIL_TEXTURE_SIZE;
+        new geo.DataTextureLoader(THREE.Data3DTexture, geo.parseUint8Array, { width: S1, height: S1, depth: S1 }).load(cl.DEFAULT_SHAPE_URL, (t) => { fx.shapeTexture = tex3D(t); });
+        new geo.DataTextureLoader(THREE.Data3DTexture, geo.parseUint8Array, { width: S2, height: S2, depth: S2 }).load(cl.DEFAULT_SHAPE_DETAIL_URL, (t) => { fx.shapeDetailTexture = tex3D(t); });
+        new geo.STBNLoader().load(geo.DEFAULT_STBN_URL, (t) => { fx.stbnTexture = t; });
+        await new Promise((ok, fail) => {
+          const t = new atm.PrecomputedTexturesLoader().setType(renderer).load(atm.DEFAULT_PRECOMPUTED_TEXTURES_URL, (d) => { Object.assign(fx, d); ok(); }, undefined, fail);
+          Object.assign(fx, t);
+        });
+        const ep = new pp.EffectPass(st.proxy, fx);
+        ep.initialize(renderer, false, THREE.HalfFloatType);
+        st.effect = fx;
+        st.ep = ep;
+        st.pass = new PPPass(ep);
+        st.pass.enabled = st.fade > 0.002;
+        st.ready = true;
+      } catch (e) {
+        st.failed = true;
+        console.warn("Clouds unavailable:", e && e.message);
+      }
+    };
+    return st;
+  })();
+
+===== END OF 11-clouds.js =====
+
+===== ATTACHED FILE: 34g-citycar-gemini.js =====
+  // Gemini's city car, round 2 (drives on C.roads). AI Studio 2026-12-05, part 4; ?city=gemini.
+// ---------- A car for the sky city ----------
+  // A red coupe parked at the foot of the Gate ramp on Grand Avenue.
+  // Walk up to it and press F (or tap Drive): W S drive and brake/reverse,
+  // A D steer, Space handbrake, V inside or behind, R puts it back on its
+  // wheels, F gets out when it's slow.
+  //
+  // Rapier physics synced to the procedural C.roads city in 33-skycity.js:
+  // - 480x480 heightfield on the road-graded C.H(u, v) ground (sunk slightly
+  //   under the Rim Tunnel trench so tyres ride cleanly on C.rimRoadGeo);
+  // - exact perimeter walls for irregular/triangular C.solid footprints
+  //   (cuboids for orthogonal 4-gons, cylinders for 12+ sided round landmarks);
+  // - flush canal bridge decks (+0.06 m top);
+  // - widened Gate bridge & smooth ramp synced from PAD.
+  function buildCityCarG(env) {
+    const { R, C, PAD } = env;
+    const D = C.D, Pv = C.P;
+    const toXZ = (u, v) => [D.x * u + Pv.x * v, D.y * u + Pv.y * v];
+    const toUV = (x, z) => [x * D.x + z * D.y, x * Pv.x + z * Pv.y];
+    const O = new THREE.Vector3(C.x, C.y, C.z);
+    const L = C.layout;
+    const st = { ready: false, loading: false, failed: false, driving: false, near: false, view: 0, speed: 0, steer: 0, pos: new THREE.Vector3(), q: new THREE.Quaternion(), upsideT: 0 };
+    const CAR = { M: 1300, F: 4800, VMAX: 58, LOCK: 0.55, HX: 0.95, HY: 0.38, HZ: 2.15, WX: 0.84, WZF: 1.38, WZR: -1.32, WR: 0.36, REST: 0.32 };
+
+    const dials = { cv: document.createElement("canvas"), at: -1, tex: null };
+    const wheelRig = new THREE.Group(), wheelSpin = new THREE.Group();
+    const root = new THREE.Group();
+    root.userData.keep = true;
+    R.add(root);
+    const paint = new THREE.MeshStandardMaterial({ color: 0xb8321f, roughness: 0.35, metalness: 0.55 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.08, metalness: 0.6 });
+    const black = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8 });
+    const tyreM = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+    const rimM = new THREE.MeshStandardMaterial({ color: 0xb9bcc0, roughness: 0.3, metalness: 0.9 });
+    const headM = new THREE.MeshBasicMaterial({ color: 0xfff3d8 });
+    const tailM = new THREE.MeshBasicMaterial({ color: 0xff2a14 });
+    const part = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
+    const extrudeX = (shape, width, bevel) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 10 });
+      g.translate(0, 0, -width / 2);
+      g.rotateY(-Math.PI / 2);
+      g.computeVertexNormals();
+      return g;
+    };
+    {
+      const sh = new THREE.Shape();
+      sh.moveTo(-2.18, 0.02);
+      sh.lineTo(-1.76, 0.02);
+      sh.absarc(-1.32, 0.03, 0.44, Math.PI, 0, true);
+      sh.lineTo(0.94, 0.03);
+      sh.absarc(1.38, 0.03, 0.44, Math.PI, 0, true);
+      sh.lineTo(2.2, 0.03);
+      sh.lineTo(2.27, 0.24);
+      sh.quadraticCurveTo(2.26, 0.42, 2.04, 0.47);
+      sh.lineTo(0.86, 0.6);
+      sh.lineTo(-1.52, 0.6);
+      sh.lineTo(-2.14, 0.56);
+      sh.quadraticCurveTo(-2.26, 0.52, -2.25, 0.3);
+      sh.lineTo(-2.18, 0.02);
+      part(extrudeX(sh, 1.74, 0.07), paint, 0, 0, 0);
+      const gl = new THREE.Shape();
+      gl.moveTo(0.88, 0.58);
+      gl.lineTo(0.16, 0.96);
+      gl.quadraticCurveTo(-0.35, 1.02, -0.86, 0.95);
+      gl.lineTo(-1.55, 0.58);
+      gl.lineTo(0.88, 0.58);
+      part(extrudeX(gl, 1.56, 0.05), glass, 0, 0, 0);
+      const rf = new THREE.Shape();
+      rf.moveTo(0.1, 0.975);
+      rf.quadraticCurveTo(-0.35, 1.05, -0.8, 0.975);
+      rf.lineTo(-0.78, 0.94);
+      rf.quadraticCurveTo(-0.35, 1.0, 0.08, 0.94);
+      rf.lineTo(0.1, 0.975);
+      part(extrudeX(rf, 1.6, 0.03), paint, 0, 0.01, 0);
+      for (const z of [CAR.WZF, CAR.WZR]) part(new THREE.BoxGeometry(1.2, 0.5, 0.95), black, 0, 0.22, z);
+      part(new THREE.BoxGeometry(1.8, 0.1, 0.16), black, 0, 0.06, 2.2);
+      part(new THREE.BoxGeometry(1.8, 0.1, 0.16), black, 0, 0.06, -2.2);
+      for (const s2 of [-1, 1]) part(new THREE.BoxGeometry(0.1, 0.09, 0.2), paint, s2 * 0.98, 0.68, 0.72);
+      const plate = new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.6 });
+      part(new THREE.BoxGeometry(0.5, 0.12, 0.02), plate, 0, 0.2, -2.29);
+      part(new THREE.BoxGeometry(0.5, 0.12, 0.02), plate, 0, 0.17, 2.3);
+      for (const s2 of [-1, 1]) {
+        const h = part(new THREE.BoxGeometry(0.44, 0.12, 0.08), headM, s2 * 0.6, 0.37, 2.22);
+        h.rotation.y = s2 * 0.12;
+      }
+      part(new THREE.BoxGeometry(1.5, 0.07, 0.04), tailM, 0, 0.47, -2.24);
+      const trim = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.85 });
+      const seatM = new THREE.MeshStandardMaterial({ color: 0x2a2523, roughness: 0.9 });
+      part(new THREE.BoxGeometry(1.74, 0.03, 2.3), trim, 0, 0.69, -0.35).castShadow = false;
+      for (const x of [0.38, -0.38]) {
+        part(new THREE.BoxGeometry(0.5, 0.12, 0.5), seatM, x, 0.68, -0.25).castShadow = false;
+        const back = part(new THREE.BoxGeometry(0.5, 0.6, 0.12), seatM, x, 0.95, -0.55);
+        back.rotation.x = -0.2;
+        back.castShadow = false;
+      }
+      const dash = part(new THREE.BoxGeometry(1.62, 0.16, 0.42), trim, 0, 0.7, 0.62);
+      dash.castShadow = false;
+      for (const x of [0.76, -0.76]) {
+        const pl = part(new THREE.BoxGeometry(0.06, 0.48, 0.07), trim, x, 0.79, 0.52);
+        pl.rotation.x = -0.92;
+        pl.castShadow = false;
+        part(new THREE.BoxGeometry(0.05, 0.05, 1.0), trim, x, 0.95, -0.35).castShadow = false;
+      }
+      part(new THREE.BoxGeometry(0.22, 0.06, 0.03), trim, 0, 0.92, 0.2).castShadow = false;
+      dials.cv.width = 256; dials.cv.height = 96;
+      dials.tex = new THREE.CanvasTexture(dials.cv);
+      dials.tex.colorSpace = THREE.SRGBColorSpace;
+      const face = part(new THREE.PlaneGeometry(0.42, 0.16), new THREE.MeshBasicMaterial({ map: dials.tex, toneMapped: false }), 0.38, 0.79, 0.46);
+      face.rotation.set(-0.35, Math.PI, 0);
+      face.rotation.order = "YXZ";
+      face.castShadow = false;
+      const hood = part(new THREE.BoxGeometry(0.5, 0.05, 0.16), trim, 0.38, 0.88, 0.48);
+      hood.castShadow = false;
+      wheelRig.position.set(0.38, 0.64, 0.34);
+      wheelRig.rotation.x = -0.35;
+      root.add(wheelRig);
+      const rimG = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.02, 8, 28), trim);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 12).rotateX(Math.PI / 2), trim);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.025, 0.02), trim);
+      wheelSpin.add(rimG, hub, spoke);
+      wheelRig.add(wheelSpin);
+    }
+    const wheels = [];
+    for (const [x, z] of [[CAR.WX, CAR.WZF], [-CAR.WX, CAR.WZF], [CAR.WX, CAR.WZR], [-CAR.WX, CAR.WZR]]) {
+      const w = new THREE.Group();
+      const tyre = new THREE.Mesh(new THREE.CylinderGeometry(CAR.WR, CAR.WR, 0.26, 20).rotateZ(Math.PI / 2), tyreM);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(CAR.WR * 0.62, CAR.WR * 0.62, 0.27, 10).rotateZ(Math.PI / 2), rimM);
+      tyre.castShadow = true;
+      w.add(tyre, rim);
+      w.position.set(x, 0, z);
+      root.add(w);
+      wheels.push(w);
+    }
+
+    // Ground height in the city's frame, matching the visible graded ground.
+    // Inside the Rim Tunnel trench (h < -0.3), sit 15 cm below C.rimRoadGeo
+    // so the wheels track the smooth trimesh instead of heightfield cells.
+    const groundAt = (x, z) => {
+      const [u, v] = toUV(x, z);
+      const r = Math.hypot(u, v);
+      if (r > C.R) return 0;
+      if (C.inRim(u, v)) { const h = C.hR(Math.atan2(v, u)); if (h < -0.3) return h - 0.15; }
+      if (C.canalD(u, v) < C.canalW) return -2.6;
+      return C.H(u, v) + 0.04;
+    };
+    const spawnUV = C.carSpawn || [C.R - 352, -9];
+    const spawn = () => {
+      const [x, z] = toXZ(...spawnUV);
+      st.pos.set(x, groundAt(x, z) + 0.75, z);
+      st.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-D.x, -D.y));
+    };
+    spawn();
+
+    let RAPIER = null, world = null, body = null, vc = null, acc = 0;
+    const lastGood = { pos: new THREE.Vector3(), q: new THREE.Quaternion(), t: 0 };
+    async function init() {
+      if (st.loading) return;
+      st.loading = true;
+      try {
+        const mod = await import("@dimforge/rapier3d-compat");
+        RAPIER = mod.default ?? mod;
+        await (mod.init ?? RAPIER.init)();
+        world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+        world.timestep = 1 / 60;
+        const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+        const put = (desc) => world.createCollider(desc.setFriction(0.9), fixed);
+        const qY = (a) => { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), a); return { x: q.x, y: q.y, z: q.z, w: q.w }; };
+        const wall = (x0, z0, x1, z1, lo, hi, th = 0.3) => {
+          const len = Math.hypot(x1 - x0, z1 - z0);
+          if (len < 0.05 || hi - lo < 0.05) return;
+          put(RAPIER.ColliderDesc.cuboid(len / 2, (hi - lo) / 2, th / 2).setTranslation((x0 + x1) / 2, (lo + hi) / 2, (z0 + z1) / 2).setRotation(qY(Math.atan2(-(z1 - z0), x1 - x0))));
+        };
+
+        // Ground heightfield on the visible 480x480 grid
+        const SEG = 480, N1 = SEG + 1, S = 2 * C.R;
+        const fill = (rowsAlongZ) => {
+          const h = new Float32Array(N1 * N1);
+          for (let i = 0; i < N1; i++) for (let j = 0; j < N1; j++) {
+            const x = -C.R + (j / SEG) * S, z = -C.R + (i / SEG) * S;
+            h[rowsAlongZ ? i + j * N1 : j + i * N1] = groundAt(x, z);
+          }
+          return h;
+        };
+        const ray = new RAPIER.Ray({ x: 0, y: 500, z: 0 }, { x: 0, y: -1, z: 0 });
+        const probe = (x, z) => { ray.origin = { x, y: 500, z }; const hit = world.castRay(ray, 1000, true); return hit ? 500 - hit.timeOfImpact : null; };
+        const [hx, hz] = toXZ(L.HILL.c[0] + 120, L.HILL.c[1] - 60);
+        let groundC = null;
+        for (const order of [true, false]) {
+          groundC = put(RAPIER.ColliderDesc.heightfield(SEG, SEG, fill(order), { x: S, y: 1, z: S }));
+          world.step();
+          const got = probe(hx, hz), want = groundAt(hx, hz);
+          console.info(`city car: ground grid ${order ? "rows along z" : "rows along x"}: ${got} vs ${want.toFixed(2)}`);
+          if (got !== null && Math.abs(got - want) < 0.5) break;
+          world.removeCollider(groundC, false);
+          groundC = null;
+        }
+        if (!groundC) throw new Error("the ground grid didn't line up");
+
+        // Buildings from C.solid:
+        // - Orthogonal 4-gons -> single cuboid
+        // - Round landmarks (12+ vertices) -> single cylinder
+        // - Irregular polygons (triangles, curved wedges, trapezoids) -> exact perimeter walls
+        for (const o of C.solid) {
+          const pts = o.c.map(([u, v]) => toXZ(u, v));
+          const hy = Math.max(0.5, (o.t - o.b) / 2), cy = (o.t + o.b) / 2;
+          const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+          if (pts.length === 4) {
+            const ex = pts[1][0] - pts[0][0], ez = pts[1][1] - pts[0][1];
+            const fx = pts[3][0] - pts[0][0], fz = pts[3][1] - pts[0][1];
+            const el = Math.hypot(ex, ez), fl = Math.hypot(fx, fz);
+            const oppX = pts[2][0] - pts[3][0], oppZ = pts[2][1] - pts[3][1];
+            const ortho = el > 0.2 && fl > 0.2 && Math.abs((ex * fx + ez * fz) / (el * fl)) < 0.06 && Math.hypot(oppX - ex, oppZ - ez) < 0.3;
+            if (ortho) {
+              put(RAPIER.ColliderDesc.cuboid(el / 2, hy, fl / 2).setTranslation(cx, cy, cz).setRotation(qY(Math.atan2(-ez, ex))));
+              continue;
+            }
+          }
+          if (pts.length >= 12) {
+            const rad = pts.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cz), 0) / pts.length;
+            put(RAPIER.ColliderDesc.cylinder(hy, rad).setTranslation(cx, cy, cz));
+          } else {
+            for (let k = 0; k < pts.length; k++) {
+              const a = pts[k], b = pts[(k + 1) % pts.length];
+              wall(a[0], a[1], b[0], b[1], o.b, o.t, 0.35);
+            }
+          }
+        }
+
+        // Wall lines (parapets, tunnel walls, canal railings, Engine Core Overlook barrier)
+        for (const [u0, v0, u1, v1, lo, hi] of C.lines) wall(...toXZ(u0, v0), ...toXZ(u1, v1), lo, hi);
+        // Dome edge, open at the Gate
+        for (let k = 0; k < 96; k++) {
+          const a0 = (k / 96) * Math.PI * 2, a1 = ((k + 1) / 96) * Math.PI * 2, rr = C.R - 6;
+          if (Math.cos((a0 + a1) / 2) > 0.995) continue;
+          wall(...toXZ(Math.cos(a0) * rr, Math.sin(a0) * rr), ...toXZ(Math.cos(a1) * rr, Math.sin(a1) * rr), -2, 40, 1);
+        }
+        // Rim Skyway surface & tunnel lid
+        for (const g of [C.rimRoadGeo, C.rimLidGeo]) if (g) put(RAPIER.ColliderDesc.trimesh(new Float32Array(g.attributes.position.array), new Uint32Array(g.index.array)));
+        // Street lamps & tree trunks
+        for (const [u, v] of C.lampPts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(4, 0.16).setTranslation(x, groundAt(x, z) + 4, z)); }
+        for (const [u, v] of C.treePts || []) { const [x, z] = toXZ(u, v); put(RAPIER.ColliderDesc.cylinder(2.5, 0.3).setTranslation(x, groundAt(x, z) + 2.5, z)); }
+        // Flush canal bridge decks (top at +0.06 m, zero curb step)
+        for (const b of C.bridges) {
+          const [x, z] = toXZ(b.u, b.v), [ex, ez] = toXZ(Math.cos(b.a), Math.sin(b.a));
+          put(RAPIER.ColliderDesc.cuboid(b.hx, 0.4, b.hy).setTranslation(x, -0.34, z).setRotation(qY(Math.atan2(-ez, ex))));
+        }
+        // Gate pad, widened bridge, smooth ramp, and Gate portal (synced from PAD)
+        {
+          const Y = PAD.y - C.y, half = PAD.half, BW = PAD.BW ?? 5.5, padU = PAD.padU ?? C.R + 118, r0 = PAD.rampU0 ?? C.R - 315, r1 = PAD.rampU1 ?? C.R - 30, rot = Math.atan2(-D.y, D.x);
+          const box = (u0, u1, v0, v1, y0, y1) => { const [x, z] = toXZ((u0 + u1) / 2, (v0 + v1) / 2); put(RAPIER.ColliderDesc.cuboid((u1 - u0) / 2, (y1 - y0) / 2, (v1 - v0) / 2).setTranslation(x, (y0 + y1) / 2, z).setRotation(qY(rot))); };
+          box(padU - half, padU + half, -half, half, Y - 1.2, Y);
+          box(r1, padU - half, -BW, BW, Y - 0.8, Y);
+          const len = r1 - r0, q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rot, Math.atan2(Y, len)));
+          const [rx, rz] = toXZ((r0 + r1) / 2, 0);
+          put(RAPIER.ColliderDesc.cuboid(Math.hypot(len, Y) / 2, 0.4, BW).setTranslation(rx, Y / 2 - 0.36, rz).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
+          for (const s of [-1, 1]) box(r1, padU - half, s * BW - 0.1, s * BW + 0.1, Y, Y + 1);
+          for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.2, -half], [padU - half, padU + half, half, half + 0.2], [padU + half, padU + half + 0.2, -half, half], [padU - half - 0.2, padU - half, -half, -BW], [padU - half - 0.2, padU - half, BW, half]]) box(u0, u1, v0, v1, Y, Y + 1.2);
+          const PU = C.R - 7, PV = 21;
+          for (const s of [-1, 1]) box(PU - 3.6, PU + 3.6, s * PV - 3.6, s * PV + 3.6, -14, 58);
+          box(PU - 2, PU + 2, -PV, PV, 38, 45);
+          box(C.R - 16, C.R + 2, -PV + 2, PV - 2, -2, Y - 1.4);
+        }
+
+        // The car rigid body & ray-cast vehicle controller
+        body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(st.pos.x, st.pos.y, st.pos.z).setRotation({ x: st.q.x, y: st.q.y, z: st.q.z, w: st.q.w }).setCanSleep(false).setLinearDamping(0.05).setAngularDamping(0.4));
+        const I = (a, b) => (CAR.M / 12) * (a * a + b * b);
+        world.createCollider(RAPIER.ColliderDesc.cuboid(CAR.HX, CAR.HY, CAR.HZ).setTranslation(0, 0.45, 0).setFriction(0.3).setRestitution(0.05)
+          .setMassProperties(CAR.M, { x: 0, y: 0.05, z: 0.05 }, { x: I(0.8, 4.3), y: I(1.9, 4.3), z: I(1.9, 0.8) }, { x: 0, y: 0, z: 0, w: 1 }), body);
+        vc = world.createVehicleController(body);
+        vc.indexUpAxis = 1;
+        vc.setIndexForwardAxis = 2;
+        for (const [x, z] of [[CAR.WX, CAR.WZF], [-CAR.WX, CAR.WZF], [CAR.WX, CAR.WZR], [-CAR.WX, CAR.WZR]]) {
+          const i = vc.numWheels();
+          vc.addWheel({ x, y: 0.35, z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, CAR.REST, CAR.WR);
+          vc.setWheelSuspensionStiffness(i, 32);
+          vc.setWheelSuspensionCompression(i, 3.2);
+          vc.setWheelSuspensionRelaxation(i, 4.0);
+          vc.setWheelMaxSuspensionForce(i, 40000);
+          vc.setWheelMaxSuspensionTravel(i, 0.3);
+          vc.setWheelFrictionSlip(i, i < 2 ? 2.6 : 2.3);
+          vc.setWheelSideFrictionStiffness(i, 1.0);
+        }
+        st.ready = true;
+      } catch (e) {
+        st.failed = true;
+        console.warn("City car unavailable:", e && e.message);
+      }
+    }
+
+    const fwd = new THREE.Vector3(), up = new THREE.Vector3();
+    function physics(dt, input) {
+      const v = vc.currentVehicleSpeed();
+      st.speed = v;
+      const pedal = input ? input.pedal : 0;
+      const lock = CAR.LOCK / (1 + Math.abs(v) / 14);
+      const want = -(input ? input.steer : 0) * lock;
+      st.steer += (want - st.steer) * Math.min(1, dt * 7);
+      vc.setWheelSteering(0, st.steer);
+      vc.setWheelSteering(1, st.steer);
+      const braking = pedal !== 0 && v * pedal < -0.5;
+      const top = pedal > 0 ? CAR.VMAX : 12;
+      const pull = braking ? 0 : pedal * CAR.F * Math.max(0, 1 - Math.abs(v) / top);
+      for (const i of [2, 3]) vc.setWheelEngineForce(i, pull);
+      const hand = input && input.brake;
+      for (let i = 0; i < 4; i++) vc.setWheelBrake(i, braking ? 28 : hand && i >= 2 ? 60 : pedal === 0 ? 1.2 : 0);
+      vc.updateVehicle(dt);
+      world.step();
+      const lv = body.linvel();
+      tmp.set(1, 0, 0).applyQuaternion(body.rotation());
+      st.slide = Math.abs(lv.x * tmp.x + lv.y * tmp.y + lv.z * tmp.z);
+      st.throttle = Math.abs(pedal) * (braking ? 0 : 1);
+      st.skid = braking && Math.abs(v) > 6 ? 1 : hand && Math.abs(v) > 4 ? 0.8 : 0;
+      const sp = Math.hypot(lv.x, lv.y, lv.z);
+      if (st.lastSp - sp > 4) st.knock = Math.max(st.knock || 0, Math.min(1, (st.lastSp - sp) / 14));
+      st.lastSp = sp;
+    }
+
+    function readPose() {
+      const t = body.translation(), r = body.rotation();
+      st.pos.set(t.x, t.y, t.z);
+      st.q.set(r.x, r.y, r.z, r.w);
+    }
+    function place(pos, q) {
+      body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);
+      body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    function reset(useLast) {
+      if (!body) return;
+      readPose();
+      fwd.set(0, 0, 1).applyQuaternion(st.q);
+      const yaw = Math.atan2(fwd.x, fwd.z);
+      const p = useLast && lastGood.t ? lastGood.pos.clone() : st.pos.clone();
+      p.y = groundAt(p.x, p.z) + 1.2;
+      place(p, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
+    }
+
+    function board() {
+      if (st.driving) {
+        if (Math.abs(st.speed) > 2.5) { toast("Slow down first", "Stop, then F to get out"); return; }
+        st.driving = false;
+        const side = new THREE.Vector3(1.9, 0, 0).applyQuaternion(st.q).add(st.pos);
+        me.x = side.x + O.x;
+        me.z = side.z + O.z;
+        me.y = groundAt(side.x, side.z) + O.y;
+        fwd.set(0, 0, 1).applyQuaternion(st.q);
+        me.yaw = Math.atan2(-fwd.x, -fwd.z);
+        me.pitch = 0;
+        hud(false);
+        return;
+      }
+      if (!st.near) return;
+      if (!st.ready) { toast("Starting it up", st.failed ? "The car couldn't load (no connection?)" : "One moment…"); init(); return; }
+      st.driving = true;
+      st.view = 0;
+      camInit = false;
+      toast("City car", TOUCH ? "Stick to drive · Brake button" : "W S drive · A D steer · Space handbrake · V view · R reset · F get out");
+    }
+
+    const camPos = new THREE.Vector3(), tmp = new THREE.Vector3();
+    let camInit = false;
+    function view() {
+      fwd.set(0, 0, 1).applyQuaternion(st.q);
+      up.set(0, 1, 0).applyQuaternion(st.q);
+      const world = tmp.copy(st.pos).add(O);
+      if (st.view === 1) {
+        const seat = new THREE.Vector3(0.38, 0.86, -0.12).applyQuaternion(st.q).add(world);
+        return { x: seat.x, y: seat.y, z: seat.z, yaw: Math.atan2(-fwd.x, -fwd.z), pitch: Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)) - 0.05, roll: 0, fov: 1 + Math.min(0.15, Math.abs(st.speed) * 3.6 / 1100) };
+      }
+      const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
+      const want = world.clone().addScaledVector(flat, -7.5).add(new THREE.Vector3(0, 2.7, 0));
+      const g = groundAt(want.x - O.x, want.z - O.z) + O.y + 1;
+      if (want.y < g) want.y = g;
+      if (!camInit) { camPos.copy(want); camInit = true; }
+      camPos.lerp(want, 0.14);
+      const look = world.clone().addScaledVector(flat, 3).add(new THREE.Vector3(0, 1.1, 0)).sub(camPos);
+      const kmh = Math.abs(st.speed) * 3.6, sh = Math.max(0, kmh - 90) / 3000 + (st.knock || 0) * 0.05;
+      return { x: camPos.x + (Math.random() - 0.5) * sh, y: camPos.y + (Math.random() - 0.5) * sh, z: camPos.z, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, fov: 1 + Math.min(0.2, kmh / 900) };
+    }
+
+    const hudEl = document.createElement("div");
+    hudEl.style.cssText = "position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font:600 22px/1 system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000a;pointer-events:none;display:none;letter-spacing:0.02em";
+    document.body.appendChild(hudEl);
+    let hudOn = false;
+    function hud(on) {
+      if (on !== hudOn) { hudOn = on; hudEl.style.display = on ? "block" : "none"; }
+      if (on) hudEl.textContent = `${Math.round(Math.abs(st.speed) * 3.6)} km/h  ·  ${st.speed < -0.5 ? "R" : gear + 1}`;
+    }
+
+    const wq = new THREE.Quaternion(), wv = new THREE.Vector3();
+    function pose() {
+      root.position.copy(st.pos).add(O);
+      root.quaternion.copy(st.q);
+      for (let i = 0; i < 4; i++) {
+        const w = wheels[i];
+        if (vc) {
+          const len = vc.wheelSuspensionLength(i) ?? CAR.REST;
+          w.position.y = 0.35 - len;
+          w.quaternion.setFromAxisAngle(wv.set(0, 1, 0), i < 2 ? st.steer : 0).multiply(wq.setFromAxisAngle(wv.set(1, 0, 0), vc.wheelRotation(i) ?? 0));
+        } else w.position.y = 0.35 - CAR.REST;
+      }
+      wheelSpin.rotation.z = -st.steer * 6;
+      if (st.driving && st.view === 1 && performance.now() / 1000 - dials.at > 0.1) {
+        dials.at = performance.now() / 1000;
+        const g = dials.cv.getContext("2d"), kmh = Math.abs(st.speed) * 3.6;
+        g.fillStyle = "#08090b"; g.fillRect(0, 0, 256, 96);
+        const dial = (cx, val, max, label, red) => {
+          g.strokeStyle = "#3a3d44"; g.lineWidth = 6; g.beginPath(); g.arc(cx, 54, 34, Math.PI * 0.8, Math.PI * 2.2); g.stroke();
+          if (red) { g.strokeStyle = "#a83224"; g.beginPath(); g.arc(cx, 54, 34, Math.PI * (0.8 + 1.4 * red), Math.PI * 2.2); g.stroke(); }
+          const a = Math.PI * (0.8 + 1.4 * Math.min(1, val / max));
+          g.strokeStyle = "#ff8a3a"; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, 54); g.lineTo(cx + Math.cos(a) * 30, 54 + Math.sin(a) * 30); g.stroke();
+          g.fillStyle = "#cfd3d8"; g.font = "bold 10px system-ui, sans-serif"; g.textAlign = "center"; g.fillText(label, cx, 88);
+        };
+        dial(52, kmh, 220, "km/h");
+        dial(204, rpm, 7000, "rpm x1000", 6200 / 7000);
+        g.fillStyle = "#f0f2f4"; g.font = "bold 22px system-ui, sans-serif"; g.textAlign = "center";
+        g.fillText(`${Math.round(kmh)}`, 128, 46);
+        g.fillStyle = "#ffb070"; g.font = "bold 16px system-ui, sans-serif";
+        g.fillText(st.speed < -0.5 ? "R" : `${gear + 1}`, 128, 70);
+        dials.tex.needsUpdate = true;
+      }
+      const night = C.cityU.uNight.value;
+      headM.color.setRGB(1, 0.95, 0.85).multiplyScalar(0.6 + night * 2.2);
+      tailM.color.setRGB(1, 0.16, 0.08).multiplyScalar((0.5 + night * 1.5) * (st.skid > 0 || (st.throttle === 0 && st.driving && Math.abs(st.speed) > 1) ? 2.2 : 1));
+      fwd.set(0, 0, 1).applyQuaternion(st.q);
+      const ax = st.pos.x + fwd.x * 9, az = st.pos.z + fwd.z * 9;
+      beam.position.set(ax + O.x, groundAt(ax, az) + O.y + 0.06, az + O.z);
+      beam.rotation.y = Math.atan2(fwd.x, fwd.z);
+      beamM.opacity = night * 0.4;
+      beam.visible = night > 0.02;
+    }
+    const beamM = new THREE.MeshBasicMaterial({ map: glowTex, color: 0xfff1d6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 15).rotateX(-Math.PI / 2), beamM);
+    beam.frustumCulled = false;
+    R.add(beam);
+
+    const GEARS = [13, 23, 34, 46, 60];
+    let snd = null, gear = 0, rpm = 900;
+    function sound(dt) {
+      if (!audio || audio.ctx.state !== "running") return;
+      const ctx = audio.ctx, now = ctx.currentTime;
+      if (!snd) {
+        const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(audio.master);
+        const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900; lp.Q.value = 2;
+        const o1 = ctx.createOscillator(); o1.type = "sawtooth";
+        const o2 = ctx.createOscillator(); o2.type = "square";
+        const g1 = ctx.createGain(); g1.gain.value = 0.5;
+        const g2 = ctx.createGain(); g2.gain.value = 0.18;
+        o1.connect(g1).connect(lp); o2.connect(g2).connect(lp);
+        const eng = ctx.createGain(); eng.gain.value = 0;
+        lp.connect(eng).connect(bus);
+        const noise = (type, f, q) => { const n = ctx.createBufferSource(); n.buffer = audio.noise; n.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; n.connect(fl).connect(g).connect(bus); n.start(); return g; };
+        const tyres = noise("bandpass", 1100, 6), wind = noise("lowpass", 450, 0.7), thud = noise("lowpass", 180, 0.8);
+        o1.start(); o2.start();
+        snd = { bus, lp, o1, o2, eng, tyres, wind, thud };
+      }
+      const on = st.driving ? 1 : 0, v = Math.abs(st.speed);
+      if (gear < GEARS.length - 1 && v > GEARS[gear] * 0.95) gear++;
+      if (gear > 0 && v < GEARS[gear - 1] * 0.6) gear--;
+      const lo = gear ? GEARS[gear - 1] * 0.55 : 0;
+      const target = 900 + Math.max(0, Math.min(1, (v - lo) / (GEARS[gear] - lo))) * 5600 + (st.throttle || 0) * (v < 2 ? 1800 : 300);
+      rpm += (target - rpm) * Math.min(1, dt * 7);
+      const f = rpm / 30;
+      snd.bus.gain.setTargetAtTime(on * 0.55, now, 0.2);
+      snd.o1.frequency.setTargetAtTime(f, now, 0.03);
+      snd.o2.frequency.setTargetAtTime(f * 0.5, now, 0.03);
+      snd.lp.frequency.setTargetAtTime(500 + (st.throttle || 0) * 1700 + rpm * 0.12, now, 0.05);
+      snd.eng.gain.setTargetAtTime(0.1 + (st.throttle || 0) * 0.16, now, 0.05);
+      const slide = Math.max(Math.min(1, Math.max(0, (st.slide || 0) - 3) / 6), st.skid || 0) * Math.min(1, v / 5);
+      snd.tyres.gain.setTargetAtTime(slide * 0.22, now, 0.04);
+      snd.wind.gain.setTargetAtTime(Math.min(0.35, (v / 55) ** 2 * 0.35), now, 0.2);
+      if (st.knock > 0.05) {
+        snd.thud.gain.cancelScheduledValues(now);
+        snd.thud.gain.setValueAtTime(st.knock * 1.2, now);
+        snd.thud.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        st.knock = 0;
+      }
+    }
+
+    function teleport(u, v, a = 0) {
+      if (!body) return;
+      const [x, z] = toXZ(u, v), [fx, fz] = toXZ(Math.cos(a), Math.sin(a));
+      place(new THREE.Vector3(x, groundAt(x, z) + 1.0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(fx, fz)));
+      readPose();
+    }
+    return {
+      st, root, board, view, reset, init, teleport,
+      get label() { return st.driving ? "Get out" : st.near ? "Drive" : ""; },
+      drive(dt, input) {
+        if (!st.driving || !st.ready) return false;
+        acc = Math.min(acc + dt, 4 / 60);
+        while (acc >= 1 / 60) { physics(1 / 60, input); acc -= 1 / 60; }
+        readPose();
+        me.x = st.pos.x + O.x;
+        me.z = st.pos.z + O.z;
+        me.y = st.pos.y + O.y;
+        return true;
+      },
+      update(t, dt, here) {
+        const dx = me.x - (st.pos.x + O.x), dz = me.z - (st.pos.z + O.z), dy = me.y - (st.pos.y + O.y);
+        const d = Math.hypot(dx, dz);
+        if (!st.ready && !st.loading && d < 120 && Math.abs(dy) < 60) init();
+        const was = st.near;
+        st.near = !st.driving && here && d < 4 && Math.abs(dy) < 3;
+        if (st.near && !was) toast("City car", TOUCH ? "Tap Drive to get in" : "Press F to drive");
+        if (st.ready && !st.driving) {
+          physics(Math.min(dt, 1 / 30), null);
+          readPose();
+        }
+        if (st.ready) {
+          up.set(0, 1, 0).applyQuaternion(st.q);
+          st.upsideT = up.y < 0.3 ? st.upsideT + dt : 0;
+          const g = groundAt(st.pos.x, st.pos.z);
+          if (st.pos.y < g - 6 && st.pos.y < PAD.y - C.y - 6) reset(true);
+          else if (st.upsideT > 2.5) { st.upsideT = 0; reset(false); }
+          else if (up.y > 0.8 && t - lastGood.t > 1) { lastGood.pos.copy(st.pos); lastGood.q.copy(st.q); lastGood.t = t; }
+        }
+        if (st.driving) {
+          const [u] = toUV(st.pos.x, st.pos.z), side = u < C.R - 7;
+          if (st.inside === false && side) toast("Sky City", "Through the Gate · the avenue runs straight to the plaza and the Seven Spires");
+          st.inside = side;
+        }
+        pose();
+        sound(dt);
+        hud(st.driving && here);
+      },
+    };
+  }
+
+===== END OF 34g-citycar-gemini.js =====
+
+===== ATTACHED FILE: 33k-kithouses.js =====
+  // ---------- Kit houses: real half-timbered homes for the Old Quarter ----------
+  // (2026-12-06, Steven: Qwen's houses "seem really AI generated ... the wooden
+  // framing doesn't finish or connect"; then "try the quaternius pack for the old
+  // quarter".) Houses snapped together from the Quaternius Medieval Village
+  // MegaKit (CC0, kit/medieval/, packed by kit_pack.py): a 2 m grid, 3.12 m
+  // storeys, wall pieces span x -1..1 with their outside facing +z. Stone ground
+  // floor, timber-framed plaster above, often a jettied top storey (1 m out over
+  // the street), a tiled gable roof, chimney, shutters, vines.
+  // The whole quarter would be ~3,000 houses (far too many triangles), so they're
+  // streamed: only lots within ~170 m of you get kit houses (one InstancedMesh per
+  // piece, so ~150 draw calls however many houses), the rest keep their boxes.
+  // asset-lab/street.html uses kitHousePlan too (it reads this file).
+  const KIT_M = 2, KIT_STOREY = 3.12, KIT_OH = 1;
+  const KIT_ROOFS = { 4: [4, 6, 8], 6: [4, 6, 8, 10, 12, 14], 8: [8, 10, 12, 14] }; // roof footprints (w x d, m)
+
+  function kitRng(seed) {
+    let s = seed >>> 0 || 1;
+    return () => ((s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0) / 4294967296);
+  }
+
+  // One house as a list of pieces [name, x, y, z, ry, sy?] in its own frame: the
+  // footprint centred on the origin, the front (door) facing +z, ground at y 0.
+  // o: { seed, w, d (modules of 2 m), floors, jetty }. Returns { parts, W, D, top, ridge }
+  // (D includes the jetty; ridge = top of the roof).
+  function kitHousePlan(o = {}) {
+    const R = kitRng(o.seed ?? 1), pick = (a) => a[Math.floor(R() * a.length)];
+    const w = o.w ?? pick([2, 3, 3, 4]);
+    const d = o.d ?? pick(KIT_ROOFS[w * KIT_M].filter((x) => x <= 10)) / KIT_M;
+    const floors = o.floors ?? 2 + (R() < 0.45 ? 1 : 0);
+    const W = w * KIT_M, D = d * KIT_M, parts = [];
+    const put = (name, x, y, z, ry = 0, sy) => parts.push(sy ? [name, x, y, z, ry, sy] : [name, x, y, z, ry]);
+    const sides = [  // [modules, first module's x, z, step x, step z, rotation]
+      [w, -W / 2 + 1, D / 2, 1, 0, 0],             // front (+z)
+      [w, W / 2 - 1, -D / 2, -1, 0, Math.PI],      // back
+      [d, W / 2, D / 2 - 1, 0, -1, Math.PI / 2],   // right (+x)
+      [d, -W / 2, -D / 2 + 1, 0, 1, -Math.PI / 2], // left
+    ];
+    const doorAt = Math.floor(w / 2 - (w % 2 ? 0 : R() < 0.5 ? 1 : 0)), roundy = R() < 0.5;
+    const shutters = R() < 0.6, vines = R() < 0.4;
+    const jetty = o.jetty ?? (R() < 0.65 && (KIT_ROOFS[W] || []).includes(D + 2));
+    const jf = jetty ? floors - 1 : -1; // the storey that sticks out
+    for (let f = 0; f < floors; f++) {
+      const y = f * KIT_STOREY, ground = f === 0, mat = ground ? "UnevenBrick" : "Plaster";
+      sides.forEach(([n, x0, z0, ax, az, ry], si) => {
+        for (let i = 0; i < n; i++) {
+          const x = x0 + ax * i * KIT_M, z = z0 + az * i * KIT_M + (si === 0 && f === jf ? KIT_OH : 0);
+          if (si === 0 && f === jf - 1) { // under the jetty: a curved cove, or beams over a plain wall
+            const door = ground && i === doorAt;
+            if (!door && R() < 0.5) { put(`Overhang_${mat}_Short`, x, y, z, ry); continue; }
+            put(`Overhang_Roof_${ground ? "UnevenBricks" : "Plaster"}`, x, y + KIT_STOREY, z + KIT_OH / 2, ry);
+          }
+          let wall, insert = null;
+          if (ground) {
+            const door = si === 0 && i === doorAt;
+            wall = door ? `Wall_UnevenBrick_Door_${roundy ? "Round" : "Flat"}`
+              : R() < 0.55 ? `Wall_UnevenBrick_Window_${roundy ? "Wide_Round" : "Wide_Flat"}` : "Wall_UnevenBrick_Straight";
+            if (door) insert = `Door_1_${roundy ? "Round" : "Flat"}`;
+            else if (wall.includes("Window")) insert = roundy ? "Window_Wide_Round1" : "Window_Wide_Flat1";
+          } else {
+            const r = R();
+            wall = r < 0.45 ? "Wall_Plaster_Window_Wide_Flat" : r < 0.6 ? "Wall_Plaster_Window_Thin_Round" : r < 0.85 ? "Wall_Plaster_WoodGrid" : "Wall_Plaster_Straight";
+            if (wall.includes("Wide_Flat")) insert = "Window_Wide_Flat1";
+            if (wall.includes("Thin_Round")) insert = "Window_Thin_Round1";
+          }
+          put(wall, x, y, z, ry);
+          if (insert?.startsWith("Door_")) { // doors hinge at their left edge: shift half a door; a timber frame
+            put(insert, x - 0.5 * ax, y, z - 0.5 * az, ry);
+            put(`DoorFrame_${roundy ? "Round" : "Flat"}_WoodDark`, x, y, z, ry);
+          } else if (insert) put(insert, x, y, z, ry);
+          if (shutters && insert === "Window_Wide_Flat1") put("WindowShutters_Wide_Flat_Open", x, y, z, ry);
+        }
+      });
+      if (f === jf - 1) { // side pieces close the corners under the jetty (they span two storeys)
+        put(`Overhang_Side_${mat}_Short_L`, -W / 2 + 1, y, D / 2);
+        put(`Overhang_Side_${mat}_Short_R`, W / 2 - 1, y, D / 2);
+      }
+      // timber posts on the corners (light: the kit's stone corners are ~3,000 triangles each)
+      for (const [cx, cz] of [[W / 2, D / 2], [-W / 2, D / 2], [W / 2, -D / 2], [-W / 2, -D / 2]])
+        if (!(cz > 0 && (f === jf || f === jf - 1))) put(ground ? "Corner_ExteriorWide_Wood" : "Corner_Exterior_Wood", cx, y, cz);
+    }
+    // the roof: tiled gable along z over the top storey, brick gable ends
+    const top = floors * KIT_STOREY, front = D / 2 + (jetty ? KIT_OH : 0), RD = jetty ? D + 2 : D;
+    put(`Roof_RoundTiles_${W}x${RD}`, 0, top, (front - D / 2) / 2); // (centred by kitHouses, see ROOF_FIX)
+    put(`Roof_Front_Brick${W}`, 0, top, front);
+    put(`Roof_Front_Brick${W}`, 0, top, -D / 2, Math.PI);
+    if (R() < 0.8) put(R() < 0.5 ? "Prop_Chimney" : "Prop_Chimney2", (R() < 0.5 ? -1 : 1) * (W / 2 - 1), top + 1.2, -D / 2 + 1.5);
+    if (vines) put(pick(["Prop_Vine1", "Prop_Vine2", "Prop_Vine4"]), -W / 2 + 1, 0.6, D / 2 + 0.12);
+    // (the solid part, for bumping into, stops at the eaves: the roof is a little over 0.7 W tall)
+    return { parts, W, D: D + (jetty ? KIT_OH : 0), top, ridge: top + W * 0.72, back: -D / 2 };
+  }
+
+  // Lay a lot (centre u, v; axes e1(a), e2(a); half sizes hx, hy) out as rows of
+  // houses whose fronts face out of the lot. Returns [{ plan, u, v, fu, fv }]
+  // (fu, fv: the way the front faces, in the city's frame).
+  function kitLotPlan(l, e1, e2, seed) {
+    const R = kitRng(seed), [f1, f2] = [e1(l.a), e2(l.a)];
+    const alongX = l.hx >= l.hy, L = 2 * (alongX ? l.hx : l.hy), depth = 2 * (alongX ? l.hy : l.hx);
+    const ax = alongX ? f1 : f2, nx = alongX ? f2 : f1; // along the row, and out of the lot
+    const rows = depth >= 17 ? [1, -1] : [R() < 0.5 ? 1 : -1];
+    const maxD = (rows.length === 2 ? depth / 2 : depth) - 1.2; // room for the house (jetty included)
+    const out = [];
+    for (const side of rows) {
+      let c = -L / 2 + 0.4;
+      while (true) {
+        const ws = [3, 4, 3, 2].filter((w) => c + w * KIT_M <= L / 2 - 0.4);
+        if (!ws.length) break;
+        const w = ws[Math.floor(R() * ws.length)];
+        const ds = KIT_ROOFS[w * KIT_M].filter((d) => d + 1 <= maxD && d <= 10);
+        if (!ds.length) { c += w * KIT_M; continue; }
+        const d = ds[Math.floor(R() * ds.length)] / KIT_M;
+        const plan = kitHousePlan({ seed: Math.floor(R() * 1e9), w, d, floors: 2 + (R() < 0.5 ? 1 : 0) });
+        const along = c + plan.W / 2, out0 = side * (depth / 2 - 0.5 - plan.D / 2);
+        // the plan's middle (between back wall and front) sits at out0
+        const mid = (plan.back + (plan.back + plan.D)) / 2;
+        const s = out0 - side * mid;
+        out.push({ plan, u: l.u + ax[0] * along + nx[0] * s, v: l.v + ax[1] * along + nx[1] * s, fu: nx[0] * side, fv: nx[1] * side });
+        c += plan.W + (R() < 0.6 ? 0.15 : 0.6 + R() * 1.4);
+      }
+    }
+    return out;
+  }
+
+  // Stream kit houses into the city round you. env: { lots (the Old Quarter's), e1, e2,
+  // H(u, v), toXZ, D, P (the city frame), add, farLayer, kU, setLotBoxes(lot, visible) }.
+  // Returns { update(x, z, near) } (x, z: you, in the city's frame).
+  function kitHouses(env) {
+    const { lots, e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes } = env;
+    // Polygon lots (Gemini's city: wedges, corners): lay houses out in the polygon's own
+    // box (along its angle a) and keep only the houses that stand fully inside it.
+    const inPoly = (pt, poly) => {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    for (const l of lots) if (l.poly && l.hx == null) {
+      const [f1, f2] = [e1(l.a), e2(l.a)];
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [pu, pv] of l.poly) {
+        const s = pu * f1[0] + pv * f1[1], t = pu * f2[0] + pv * f2[1];
+        a0 = Math.min(a0, s); a1 = Math.max(a1, s); b0 = Math.min(b0, t); b1 = Math.max(b1, t);
+      }
+      const s = (a0 + a1) / 2, t = (b0 + b1) / 2;
+      l.box = { u: f1[0] * s + f2[0] * t, v: f1[1] * s + f2[1] * t, a: l.a, hx: (a1 - a0) / 2, hy: (b1 - b0) / 2 };
+    }
+    // (170 m showed ~400 houses, +6 M triangles, 30% slower in the test pane: 120 m)
+    const SHOW = 120, DROP = 150, BASE = "kit/medieval/";
+    const loader = new GLTFLoader();
+    const pieces = new Map(); // name -> [{ geo, mat, local }] (each mesh in the piece's scene)
+    const mats = new Map();   // material name -> the one material all pieces share
+    const ROOF_FIX = new Map(); // roof pieces not centred on their origin: their centre offset (x, z)
+    let ready = false, failed = false;
+    const needed = new Set(["Overhang_UnevenBrick_Short", "Overhang_Plaster_Short", "Overhang_Roof_UnevenBricks", "Overhang_Roof_Plaster",
+      "Overhang_Side_UnevenBrick_Short_L", "Overhang_Side_UnevenBrick_Short_R", "Overhang_Side_Plaster_Short_L", "Overhang_Side_Plaster_Short_R",
+      "Wall_UnevenBrick_Door_Round", "Wall_UnevenBrick_Door_Flat", "Wall_UnevenBrick_Window_Wide_Round", "Wall_UnevenBrick_Window_Wide_Flat",
+      "Wall_UnevenBrick_Straight", "Door_1_Round", "Door_1_Flat", "Window_Wide_Round1", "Window_Wide_Flat1", "Window_Thin_Round1",
+      "Wall_Plaster_Window_Wide_Flat", "Wall_Plaster_Window_Thin_Round", "Wall_Plaster_WoodGrid", "Wall_Plaster_Straight",
+      "DoorFrame_Round_WoodDark", "DoorFrame_Flat_WoodDark", "WindowShutters_Wide_Flat_Open", "Corner_ExteriorWide_Wood", "Corner_Exterior_Wood",
+      "Roof_Front_Brick4", "Roof_Front_Brick6", "Roof_Front_Brick8", "Prop_Chimney", "Prop_Chimney2", "Prop_Vine1", "Prop_Vine2", "Prop_Vine4",
+      ...Object.entries(KIT_ROOFS).flatMap(([w, ds]) => ds.map((d) => `Roof_RoundTiles_${w}x${d}`))]);
+    Promise.all([...needed].map(async (name) => {
+      const sc = (await loader.loadAsync(BASE + name + ".gltf")).scene;
+      sc.updateMatrixWorld(true);
+      const list = [];
+      sc.traverse((m) => {
+        if (!m.isMesh) return;
+        const key = m.material.name || name;
+        if (!mats.has(key)) {
+          const mm = m.material; mm.side = THREE.FrontSide;
+          mats.set(key, farLayer(mm, "cityKit_" + key, kU));
+        }
+        list.push({ geo: m.geometry, mat: mats.get(key), local: m.matrixWorld.clone() });
+      });
+      pieces.set(name, list);
+      if (name.startsWith("Roof_RoundTiles_")) {
+        const b = new THREE.Box3().setFromObject(sc);
+        ROOF_FIX.set(name, [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2]);
+      }
+    })).then(async () => {
+      // Warm up now, not when you first walk in: upload every texture, compile every shader.
+      try {
+        const sc = new THREE.Scene();
+        for (const list of pieces.values()) for (const p of list) sc.add(new THREE.Mesh(p.geo, p.mat));
+        for (const m of mats.values()) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) if (m[k]) renderer.initTexture(m[k]);
+        await renderer.compileAsync(sc, camera);
+      } catch (e) { console.warn("kit houses: warm-up", e); }
+      ready = true;
+    }, (e) => { failed = true; console.warn("kit houses: could not load the kit", e); });
+
+    // Each lot's houses, worked out once: [{ m (house -> city matrix), parts }]
+    const lotHouses = new Map();
+    const fromXZ = (x, z) => [D.x * x + D.y * z, P.x * x + P.y * z];
+    const m4 = new THREE.Matrix4(), pm = new THREE.Matrix4(), q = new THREE.Quaternion(), Y1 = new THREE.Vector3(0, 1, 0);
+    const v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
+    const housesOf = (l, i) => {
+      if (lotHouses.has(l)) return lotHouses.get(l);
+      const list = kitLotPlan(l.box || l, e1, e2, 7919 * (i + 1)).map(({ plan, u, v, fu, fv }) => {
+        const [fx, fz] = toXZ(fu, fv), th = Math.atan2(fx, fz); // local +z -> the front
+        const [cx, cz] = toXZ(u, v);
+        // stand it on the highest ground under it, a stone plinth down to the lowest
+        const [ax, az] = [Math.cos(th), -Math.sin(th)]; // local +x, in the city's x, z
+        let lo = Infinity, hi = -Infinity;
+        for (const sx of [-1, 1]) for (const sz of [plan.back, plan.back + plan.D]) {
+          const px = cx + ax * sx * plan.W / 2 + fx * sz, pz = cz + az * sx * plan.W / 2 + fz * sz;
+          const uv = fromXZ(px, pz);
+          if (l.poly && !inPoly(uv, l.poly)) return null; // pokes out of a polygon lot
+          const g = H(...uv); lo = Math.min(lo, g); hi = Math.max(hi, g);
+        }
+        const parts = plan.parts.slice(), drop = hi - lo + 0.4;
+        const n = plan.W / KIT_M, dd = (plan.D - (plan.parts.some((p) => p[0].startsWith("Overhang_Side")) ? KIT_OH : 0)) / KIT_M;
+        for (let i = 0; i < n; i++) {
+          parts.push(["Wall_UnevenBrick_Straight", -plan.W / 2 + 1 + i * KIT_M, -drop, plan.back + dd * KIT_M, 0, drop / KIT_STOREY]);
+          parts.push(["Wall_UnevenBrick_Straight", plan.W / 2 - 1 - i * KIT_M, -drop, plan.back, Math.PI, drop / KIT_STOREY]);
+        }
+        for (let i = 0; i < dd; i++) {
+          parts.push(["Wall_UnevenBrick_Straight", plan.W / 2, -drop, plan.back + dd * KIT_M - 1 - i * KIT_M, Math.PI / 2, drop / KIT_STOREY]);
+          parts.push(["Wall_UnevenBrick_Straight", -plan.W / 2, -drop, plan.back + 1 + i * KIT_M, -Math.PI / 2, drop / KIT_STOREY]);
+        }
+        const m = new THREE.Matrix4().compose(v3.set(cx, hi, cz), q.setFromAxisAngle(Y1, th), s3.set(1, 1, 1));
+        return { m, parts, top: hi + plan.ridge };
+      }).filter(Boolean);
+      lotHouses.set(l, list);
+      return list;
+    };
+
+    // One InstancedMesh per piece mesh, refilled when the set of lots round you changes.
+    const inst = new Map(); // "name#k" -> InstancedMesh
+    const shown = new Set();
+    const fill = () => {
+      const mats4 = new Map();
+      for (const l of shown) for (const h of housesOf(l, lots.indexOf(l))) for (const [name, x, y, z, ry, sy] of h.parts) {
+        const list = pieces.get(name); if (!list) continue;
+        const fix = ROOF_FIX.get(name);
+        pm.compose(v3.set(x - (fix ? fix[0] : 0), y, z - (fix ? fix[1] : 0)), q.setFromAxisAngle(Y1, ry), s3.set(1, sy || 1, 1));
+        pm.premultiply(h.m);
+        list.forEach((p, k) => {
+          const key = name + "#" + k;
+          if (!mats4.has(key)) mats4.set(key, []);
+          mats4.get(key).push(m4.multiplyMatrices(pm, p.local).clone());
+        });
+      }
+      for (const [key, im] of inst) if (!mats4.has(key)) im.count = 0;
+      for (const [key, ms] of mats4) {
+        let im = inst.get(key);
+        if (!im || im.instanceMatrix.count < ms.length) {
+          const [name, k] = key.split("#"), p = pieces.get(name)[+k];
+          if (im) { im.removeFromParent(); im.dispose(); }
+          im = new THREE.InstancedMesh(p.geo, p.mat, Math.ceil(ms.length * 1.5) + 8);
+          im.receiveShadow = true;
+          add(im, 0);
+          inst.set(key, im);
+        }
+        ms.forEach((mm, i) => im.setMatrixAt(i, mm));
+        im.count = ms.length;
+        im.instanceMatrix.needsUpdate = true;
+      }
+    };
+    let lastX = Infinity, lastZ = Infinity;
+    return {
+      get settled() { return ready || failed; }, // (the title screen waits for this)
+      get progress() { return ready || failed ? 1 : (pieces.size / needed.size) * 0.85; },
+      get count() { let n = 0; for (const l of shown) n += housesOf(l, lots.indexOf(l)).length; return n; },
+      update(x, z, near) {
+        if (!ready || failed) return;
+        if (!near) { // far away: everything back to boxes
+          if (shown.size) { for (const l of shown) setLotBoxes(l, true); shown.clear(); fill(); }
+          lastX = Infinity;
+          return;
+        }
+        if (Math.hypot(x - lastX, z - lastZ) < 12) return;
+        lastX = x; lastZ = z;
+        const [u, v] = fromXZ(x, z);
+        let changed = false;
+        for (const [i, l] of lots.entries()) {
+          const bx = l.box || l, d = Math.hypot(bx.u - u, bx.v - v) - Math.max(bx.hx, bx.hy);
+          if (!shown.has(l) && d < SHOW) {
+            if (!housesOf(l, i).length) continue; // nothing fits: keep its box
+            shown.add(l); setLotBoxes(l, false); changed = true;
+          }
+          else if (shown.has(l) && d > DROP) { shown.delete(l); setLotBoxes(l, true); changed = true; }
+        }
+        if (changed) fill();
+      },
+    };
+  }
+
+===== END OF 33k-kithouses.js =====
+
+===== ATTACHED FILE: 99-boot.js =====
+  // ---------- Start ----------
+
+  fitCamera();
+  placeRooms();
+  buildRegion(regions.lobby);
+  {
+    const s = ROOMS.lobby.spawn;
+    me.x = s.x;
+    me.z = s.z;
+    me.yaw = s.yaw;
+    me.pitch = s.pitch;
+  }
+  enter(regions.lobby, { quiet: true });
+  if (EMBED) {
+    // Opened from the site: no title screen; wait in the lobby, facing the
+    // window, until the site hands over (95-site.js). Nothing is drawn till
+    // then: the frame may sit loaded and unseen for a long while.
+    titleEl.hidden = true;
+    syncMenu();
+    parent.postMessage({ type: "gallery:ready" }, "*");
+  } else {
+    // On its own, the lobby's window shows a sketch of the site instead.
+    siteSketch().then((snap) => SITE.paint(snap));
+    // You start in the sky city, on its avenue, looking in (Steven,
+    // 2026-12-03: "start me over there so I can see it"; before that by the
+    // lander, the lookout, outside by the truck, the lobby, the lighthouse).
+    const lob = regions.lobby;
+    // ?island=1 starts on the gallery deck of the floating rock
+    const sp = /[?&]island=1/.test(location.search) ? lob.def.spots.deck : (lob.api.cityStart ?? lob.def.spots.lander);
+    const w = lob.toWorld(sp.x, sp.z);
+    me.x = w.x;
+    me.z = w.z;
+    me.yaw = sp.yaw + lob.rot;
+    me.pitch = sp.pitch ?? 0;
+    const l = lob.toLocal(me.x, me.z);
+    me.y = lob.api.floor ? lob.api.floor(l.x, l.z, sp.y ?? 0) : 0;
+    syncMenu();
+    renderer.setAnimationLoop(frame);
+  }
+
+===== END OF 99-boot.js =====
+
+===== ATTACHED FILE: excerpt-30-lobby.js =====
+// ===== 30-lobby.js lines 1672-1684: where the sky city is built at startup =====
+      };
+    };
+
+    // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
+    // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
+    // the default now (real streets, same landmarks); ?city=classic brings the grid city back.
+    const GEMINI_CITY = new URLSearchParams(location.search).get("city") !== "classic";
+    const skyCity = (GEMINI_CITY ? buildSkyCityG : buildSkyCity)({ R, farLayer, hzHeight });
+    {
+      const C = skyCity.C;
+      if (ISLAND) {
+        // Keep the exact same bearing west from the lookout so C.D / C.P stay identical!
+        const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
+// ===== 30-lobby.js lines 2826-2836: pad + car built =====
+
+    // ---------- Walkable surfaces, City Pad, Car & Ground Landing Pads ----------
+    const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
+    const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
+    const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
+    const PAD = (GEMINI_CITY ? buildCityPadG : buildCityPad)({ R, SURF, skyCity, walls });
+    const car = (GEMINI_CITY ? buildCityCarG : buildCityCar)({ R, C: skyCity.C, PAD });
+
+    // Ground-world landing pads (reachable by diving through the clouds in the lander!)
+    const makeGroundPad = (px, py, pz, colHex, rad = 18) => {
+      const pg = new THREE.Group(); pg.position.set(px, py, pz); pg.userData.keep = true;
+// ===== 30-lobby.js lines 3628-3668: per-frame updates (car, sky city) =====
+      earthU.uDark.value = N.dark;
+      cloudDeck.visible = hiCloudK > 0.004;
+      cloudDeck.userData.renderOffscreen?.();
+      groundDetail.visible = alt < 6500;
+      horizon.visible = alt < 6200;
+
+      skyLight.color.copy(look.zen).lerp(look.hor, 0.4);
+      skyLight.intensity = (2.6 * smooth(e, -0.05, 0.25) + 1.4 * moonVis) * (1 - darkHere * 0.5);
+      const lampK = Math.max(night, darkHere * 0.6, smooth(-e, -0.12, 0.05) * 0.8);
+      const you = R.player;
+      lamps.forEach((l, k) => { l.intensity = 7 * lampK; l.position.set(k < 2 ? -2.5 : 2.5, H - 1.4, clamp(Math.round(you.z / 7) * 7 + (k % 2 ? 4 : -3), 2, LEN - 2)); });
+      poolMat.opacity = 0.08 + 0.32 * lampK; stripMat.color.setRGB(1, 0.72, 0.47).multiplyScalar(0.06 + 1.6 * lampK); washMat.opacity = 0.55 * lampK;
+      fire.update(t, lampK, clamp(rainHere, 0, 1));
+      dock.update(t, lampK, N.wind);
+      dragon.update(t, dt, lampK);
+      cityHaze?.update(t, sd, L.sun, look.hor, lampK);
+      islandFx?.update(t);
+      lander.pose(t, dt);
+      car.update(t, dt, here === R.reg);
+      {
+        const ls = lander.st, atLadder = lander.ladder(), was = ls.near;
+        ls.near = !ls.flying && here === R.reg && Math.hypot(me.x - atLadder.x, me.z - atLadder.z) < 3.2 && Math.abs(me.y - ls.pos.y) < 2.5;
+        if (ls.near && !was) toast("Lander", TOUCH ? "Tap Climb in" : "Press F to climb the ladder in");
+        const label = ls.flying || ls.near ? lander.label() : car.label;
+        if (here === R.reg && (roomActionBtn.hidden !== !label || (label && roomActionBtn.textContent !== label))) { roomActionBtn.hidden = !label; if (label) roomActionBtn.textContent = label; }
+        lander.hud(ls.flying && ls.climb <= 0 && ls.seated && here === R.reg && (lander.isWedge || ls.view === 1));
+        const onPad = ls.flying && ls.grounded && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) < PAD.half + 2 && Math.abs(ls.pos.y - PAD.y) < 3;
+        if (onPad && !ls.welcomed) { ls.welcomed = true; toast("Sky City", "Welcome. F to climb out; the bridge leads through the Gate, the red car is parked at the foot of the ramp"); }
+        if (!onPad && Math.hypot(ls.pos.x - PAD.x, ls.pos.z - PAD.z) > 400) ls.welcomed = false;
+        const padD = Math.hypot(ls.pos.x - PAD.x, ls.pos.y - PAD.y, ls.pos.z - PAD.z);
+        PAD.approach(ls.flying ? Math.max(0, Math.min(1, (650 - padD) / 450)) : 0, onPad);
+      }
+      lightDirV.copy(sun.position).sub(CENTER).normalize();
+      skyCity.update(t, lampK, lightDirV);
+      updateWaypoints(t, lampK, !!isHere && running && !menuOpen);
+
+      if (Q.shadow) {
+        const inCity = skyCity.near;
+        if (inCity !== sunCity) {
+          sunCity = inCity;
+          const s = inCity ? (Q.ultra ? 520 : 380) : (Q.ultra ? 92 : 64);
+
+===== END OF excerpt-30-lobby.js =====

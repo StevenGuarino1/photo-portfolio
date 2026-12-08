@@ -303,7 +303,7 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
      homes and parks along it. The canopy comes down to meet its outer edge.
   5. Below the promenade (red): another row of homes, or windows of the INDUSTRIAL section.
   6. Then the boosters (later, Steven picking designs).
-  - Green lines in the sketch: vertical links on the wall (lifts / stairs / hanging gardens?) - ASK Steven.
+  - Green lines in the sketch = plants: planters and window boxes on the rim homes (Steven 12-08).
 - This goes in Gemini round 3 (the edge), split if big: 3a rim shell (canopy, wall rows, promenade, industrial
   windows as placeholders), 3b lip glass rail + real Earth view below.
 

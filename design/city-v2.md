@@ -541,3 +541,9 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - DECIDED (Steven): EVERYTHING can change now, incl. the apartment, core towers and Sky Well (old KEEP rule lifted).
 - LAND PLAN v1 drawn: design/drawings/land-plan-v1-2026-12-08.svg (generator land-plan-v1.py = a real height map;
   zones come from it). Areas: city 11.3 km2, forest+parks 4.3, farms+grow 2.2, lake+streams 1.3. Steven to react.
+
+## ROUND 29 RIM INSTALLED (2026-12-08 late)
+- New gallery-3d/src/33r-rim.js (Gemini) + hook in 33g (old 300 m wall + outer ring bands removed). Claude fixed 3 small bugs: canopy shader (basic material has no objectNormal), fins two-sided, fin wall covered the promenade doorway.
+- Kept district unchanged (keep_shots r29before/r29after). check.py PASS, GPU 46% of budget (same as before).
+- Look notes for later: fins pale grey read as sky in daylight; wall a bit sparkly from far away.
+- NEXT: round 30 boosters excerpt (incl. 33r-rim.js) -> Steven sends it.

@@ -639,7 +639,7 @@
 
   const STORE_KEY = "steven-guarino-gallery";
   const settings = Object.assign(
-    { quality: "auto", reduceMotion: false, volume: 0.8, muted: false, sensitivity: 1, showFps: true },
+    { quality: "auto", reduceMotion: false, volume: 0.8, muted: true, sensitivity: 1, showFps: true },
     (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })(),
   );
   if (matchMedia("(prefers-reduced-motion: reduce)").matches && !("reduceMotion" in ((() => { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } })()))) settings.reduceMotion = true;

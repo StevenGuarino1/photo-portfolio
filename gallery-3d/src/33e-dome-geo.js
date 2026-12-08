@@ -275,7 +275,7 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
           #else
             vec3 dLocalP = transformed;
           #endif
-          vElev = clamp(dLocalP.y / 1500.0, 0.0, 1.0);
+          vElev = clamp(dLocalP.y / ${(R_GLASS + 1.5).toFixed(1)}, 0.0, 1.0);
           vLight = aLight;`
         );
       sh.fragmentShader = sh.fragmentShader
@@ -508,24 +508,24 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
   {
     const gapHalf = Math.atan2(19.5, R_GLASS);
     const ringProfile = [
-      [1494.2, -2.5],
-      [1502.8, -3.8],
-      [1502.8, 8.8],
-      [1499.8, 10.6],
-      [1499.6, 4.5], // Exterior wall of glazing pocket (glass sits cleanly at 1498.5)
-      [1497.4, 4.5], // Interior wall of glazing pocket
-      [1497.4, 11.4],
-      [1494.8, 10.2],
-      [1494.2, 3.2],
+      [R_GLASS + (1494.2 - 1498.5), -2.5],
+      [R_GLASS + (1502.8 - 1498.5), -3.8],
+      [R_GLASS + (1502.8 - 1498.5), 8.8],
+      [R_GLASS + (1499.8 - 1498.5), 10.6],
+      [R_GLASS + (1499.6 - 1498.5), 4.5], // Exterior wall of glazing pocket (glass sits cleanly at 1498.5)
+      [R_GLASS + (1497.4 - 1498.5), 4.5], // Interior wall of glazing pocket
+      [R_GLASS + (1497.4 - 1498.5), 11.4],
+      [R_GLASS + (1494.8 - 1498.5), 10.2],
+      [R_GLASS + (1494.2 - 1498.5), 3.2],
     ];
     staticParts.push(sweepRing(ringProfile, 160, gateAz + gapHalf, gateAz + Math.PI * 2 - gapHalf, 0x4b535d, 0, true));
 
     // Recessed perimeter uplight trim along inner ring beam cornice
     const trimProfile = [
-      [1494.0, 2.55],
-      [1494.3, 2.55],
-      [1494.3, 3.05],
-      [1494.0, 3.05],
+      [R_GLASS + (1494.0 - 1498.5), 2.55],
+      [R_GLASS + (1494.3 - 1498.5), 2.55],
+      [R_GLASS + (1494.3 - 1498.5), 3.05],
+      [R_GLASS + (1494.0 - 1498.5), 3.05],
     ];
     staticParts.push(sweepRing(trimProfile, 160, gateAz + gapHalf, gateAz + Math.PI * 2 - gapHalf, 0x3b4048, 1.0, false));
 
@@ -560,7 +560,7 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
       const g = new THREE.BoxGeometry(u1 - u0, y1 - y0, v1 - v0).translate((u0 + u1) * 0.5, (y0 + y1) * 0.5, (v0 + v1) * 0.5);
       return toSteelPart(toPortalWorld(g), hex, light);
     };
-    const uIn = 1495.3, uOut = 1502.2;
+    const uIn = R_GLASS - 3.2, uOut = R_GLASS + 3.7; // was 1495.3 / 1502.2 at R 1500
     // Heavy portal jamb piers flanking the Gate opening
     for (const sgn of [-1, 1]) {
       const vA = sgn * 19.2, vB = sgn * 25.0;
@@ -614,12 +614,12 @@ function buildSkyDomeGeo(opts) { // round 11 geodesic dome, kept for ?dome=geo (
 
     // Diagonal structural transfer braces tying the Gate Portal arch into the geodesic frame
     const braceDefs = [
-      [[1496.5, 48.0, 0], [1491.0, 92.0, -34]],
-      [[1496.5, 48.0, 0], [1491.0, 92.0, 34]],
-      [[1496.5, 43.0, -17], [1491.5, 86.0, -56]],
-      [[1496.5, 43.0, 17], [1491.5, 86.0, 56]],
-      [[1496.5, 29.0, -23.5], [1493.0, 52.0, -58]],
-      [[1496.5, 29.0, 23.5], [1493.0, 52.0, 58]],
+      [[R_GLASS + (1496.5 - 1498.5), 48.0, 0], [R_GLASS + (1491.0 - 1498.5), 92.0, -34]],
+      [[R_GLASS + (1496.5 - 1498.5), 48.0, 0], [R_GLASS + (1491.0 - 1498.5), 92.0, 34]],
+      [[R_GLASS + (1496.5 - 1498.5), 43.0, -17], [R_GLASS + (1491.5 - 1498.5), 86.0, -56]],
+      [[R_GLASS + (1496.5 - 1498.5), 43.0, 17], [R_GLASS + (1491.5 - 1498.5), 86.0, 56]],
+      [[R_GLASS + (1496.5 - 1498.5), 29.0, -23.5], [R_GLASS + (1493.0 - 1498.5), 52.0, -58]],
+      [[R_GLASS + (1496.5 - 1498.5), 29.0, 23.5], [R_GLASS + (1493.0 - 1498.5), 52.0, 58]],
     ];
     for (const [p0, p1] of braceDefs) {
       const [x0, z0] = toXZ(p0[0], p0[2]), [x1, z1] = toXZ(p1[0], p1[2]);

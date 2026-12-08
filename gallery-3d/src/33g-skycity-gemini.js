@@ -24,6 +24,17 @@
       return { x, y: Math.max(4000, top + 1300), z, R: 1500 };
     })();
     const S = C.R / 360;
+    // (Claude 12-08, mound round stage 1) The deck grows to RG 2500 m (5 km across). C.R stays 1500 = the old
+    // layout's radius (its filler districts go in stage 2). Ground inside C.R is untouched, so Steven's district
+    // (Sky Well, Well Tower apartment, Wedge pad, core towers) does not move. Outside C.R the new land falls away
+    // MH metres to the lip (snow-globe mound, held level under the kept district).
+    C.RG = 2500; C.MH = 200; C.lipY = -C.MH;
+    const moundY = (r) => {
+      if (r <= C.R) return 0;
+      const t = Math.min(1, (r - C.R) / (C.RG - C.R));
+      return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground, ~17 deg at the lip
+    };
+    C.moundY = moundY;
     const kU = { value: 16 };
     const root = new THREE.Group();
     root.position.set(C.x, C.y, C.z);
@@ -201,7 +212,7 @@
       h *= sm((wellMargin(u, v) - 52) / 70);
       if (u > 900 && Math.abs(v) < 60) h *= sm((Math.abs(v) - 30) / 30);
       h *= 1 - sm((r - 1255) / 155);
-      return h;
+      return h + moundY(r);
     };
     const gradH = (u, v) => {
       const e = 8;
@@ -3179,6 +3190,28 @@
       add(new THREE.Mesh(gg, gM), 0);
     }
 
+    // ---------- New land: the mound ring from the old edge (C.R) out to the lip (C.RG) ----------
+    // (Claude 12-08, stage 1) Plain placeholder ground (Steven's rule: placeholders until he describes it).
+    // Starts 0.2 m inside the old sheet's edge (it discards past C.R - 1), so no crack along the seam.
+    {
+      const RS = 720, RR = 100;
+      const og = new THREE.RingGeometry(C.R - 1.2, C.RG, RS, RR).rotateX(-Math.PI / 2);
+      const pa = og.attributes.position, col = new Float32Array(pa.count * 3);
+      const base = new THREE.Color(0x6f7c55), dirt = new THREE.Color(0x857a5e), c = new THREE.Color();
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), z = pa.getZ(i), r = Math.hypot(x, z);
+        pa.setY(i, moundY(r) + 0.04);
+        const n = fbm2(x / 140 + 7.1, z / 140 - 3.3);
+        c.copy(base).lerp(dirt, Math.min(1, Math.max(0, (n - 0.35) * 1.6))).multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
+        col.set([c.r, c.g, c.b], i * 3);
+      }
+      og.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      og.computeVertexNormals();
+      const oM = farLayer(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.3 }), "cityGroundOuter", kU);
+      C.groundOuterM = oM;
+      add(new THREE.Mesh(og, oM), 0);
+    }
+
     // ---------- Deck, Hull, Rings & Lift Vents ----------
     {
       const hullSkin = (m, key) => {
@@ -3209,7 +3242,8 @@
         return m;
       };
       const deckM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.5, metalness: 0.6 }), "cityDeck", kU), "cityDeckSkin");
-      add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R, 6 * S, 160, 1, true).translate(0, -3 * S, 0), deckM), 0);
+      // (stage 1) the deck band moved out to the new lip; the old one at C.R is buried under the new land
+      add(new THREE.Mesh(new THREE.CylinderGeometry(C.RG, C.RG, 6 * S, 360, 1, true).translate(0, C.lipY - 3 * S, 0), deckM), 0);
       const hullM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.35, metalness: 0.8 }), "cityHull", kU);
       const hPrev = hullM.onBeforeCompile;
       hullM.onBeforeCompile = (sh, rr) => {
@@ -3221,18 +3255,27 @@
       hullSkin(hullM, "cityHull3");
       add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130 * S, 160, 1, true).translate(0, -71 * S, 0), hullM), 0);
       add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
+      // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
+      // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
+      // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
+      {
+        const WALL = 300, rJ = 1420, yJ = coneY(rJ), yF = C.lipY - WALL;
+        C.hullWall = WALL;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(C.RG, C.RG, WALL - 6 * S, 360, 1, true).translate(0, C.lipY - 6 * S - (WALL - 6 * S) / 2, 0), hullM), 0);
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+      }
       const lightsTex = canvasTex(1024, 16, (g, w, h) => {
         const r = rng(903);
         g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
         for (let x = 0; x < w; x += 8) if (r() < 0.55) { const v = 170 + r() * 85; g.fillStyle = `rgb(${v},${v * 0.93},${v * 0.8})`; g.fillRect(x, 5, 5, 6); }
       });
-      lightsTex.repeat.set(12, 1);
+      lightsTex.repeat.set(20, 1); // was 12 at R 1500
       const ringM = hullSkin(farLayer(new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.3, metalness: 0.85 }), "cityRing", kU), "cityRingSkin");
       const bandM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffffff, map: lightsTex }), "cityBand", kU);
-      for (const [rr, y, hh] of [[C.R + 22 * S, -8 * S, 26 * S], [C.R + 6 * S, -58 * S, 18 * S]]) {
-        add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6 * S, hh, 256, 1, true), ringM), 0).position.y = y;
-        add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6 * S, rr - 5.4 * S, hh * 0.35, 256, 1, true), bandM), 0).position.y = y;
-        const lip = new THREE.Mesh(new THREE.RingGeometry(C.R - 2, rr, 256).rotateX(-Math.PI / 2), ringM);
+      for (const [rr, y, hh] of [[C.RG + 22 * S, C.lipY - 8 * S, 26 * S], [C.RG + 6 * S, C.lipY - 58 * S, 18 * S]]) {
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rr, rr - 6 * S, hh, 360, 1, true), ringM), 0).position.y = y;
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rr + 0.6 * S, rr - 5.4 * S, hh * 0.35, 360, 1, true), bandM), 0).position.y = y;
+        const lip = new THREE.Mesh(new THREE.RingGeometry(C.RG - 2, rr, 360).rotateX(-Math.PI / 2), ringM);
         add(lip, 0).position.y = y + hh / 2;
       }
       C.bandM = bandM;
@@ -3263,7 +3306,15 @@
 
     // ---------- Geodesic Dome & Pad Beacon ----------
     {
-      C.dome = (/[?&]dome=geo/.test(location.search) ? buildSkyDomeGeo : buildSkyDome)({ C, add, farLayer, kU, cityU, toXZ, D, P }); // ?dome=geo = round 11 dome
+      // (stage 1) The dome spans the new lip: it reads C.R, so it gets a view of C where R = RG, and stands on the
+      // lip (domeG at lipY). Writes (C.domeM ...) still land on C.
+      const domeG = new THREE.Group();
+      domeG.position.y = C.lipY;
+      root.add(domeG);
+      C.domeG = domeG;
+      const Cdome = new Proxy(C, { get: (o, k) => (k === "R" ? o.RG : o[k]), set: (o, k, v) => { o[k] = v; return true; } });
+      const addDome = (mesh, order, parent = domeG) => add(mesh, order, parent);
+      C.dome = (/[?&]dome=geo/.test(location.search) ? buildSkyDomeGeo : buildSkyDome)({ C: Cdome, add: addDome, farLayer, kU, cityU, toXZ, D, P }); // ?dome=geo = round 11 dome
       const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
       const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
       bm.blending = THREE.AdditiveBlending;
@@ -3294,8 +3345,8 @@
       }
       csV.copy(camera.position).sub(root.position);
       const r = Math.hypot(csV.x, csV.z), u = csV.x * D.x + csV.z * D.y, v = csV.x * P.x + csV.z * P.y;
-      const inside = r < C.R ? 1 : Math.max(0, 1 - (r - C.R) / 400);
-      const ht = csV.y - (r < C.R ? H(u, v) : 0);
+      const inside = r < C.RG ? 1 : Math.max(0, 1 - (r - C.RG) / 400);
+      const ht = csV.y - (r < C.RG ? H(u, v) : C.lipY);
       const low = inside * (1 - Math.min(1, Math.max(0, ht) / 260)) * (ht > -60 ? 1 : 0);
       cs.mod += (Math.random() - 0.5) * dt * 2; cs.mod *= Math.exp(-dt * 0.6);
       const downtown = 1 - 0.6 * Math.min(1, Math.max(0, (r - 400) / 800));
@@ -3350,7 +3401,7 @@
       get near() { return !far; },
       update(t, nightK, sunDir) {
         const d = camera.position.distanceTo(root.position);
-        const want = d > C.R + 2500;
+        const want = d > C.RG + 2500; // (stage 1) was C.R + 2500
         if (want !== far) { far = want; setMode(far); }
         kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
         towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900);
@@ -3574,7 +3625,7 @@
       if (Math.abs(u - padU) < half && Math.abs(v) < half) return Y;
       if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
       if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
-      if (u * u + v * v < (C.R - 4) * (C.R - 4)) {
+      if (u * u + v * v < (C.RG - 4) * (C.RG - 4)) { // (stage 1) the new land is walkable out to the lip
         if (C.wellMargin(u, v) < 3.5) return null;
         if (C.canalD(u, v) < C.canalW) return null;
         if (C.inRim(u, v)) { const h = C.hR(Math.atan2(v, u)); if (h < -0.3 && h > -5.5) return null; }
@@ -3612,16 +3663,10 @@
     W(padU - half, -half, padU - half, -BW, Y - 2, Y + 4);
     W(padU - half, BW, padU - half, half, Y - 2, Y + 4);
     for (const sgn of [-1, 1]) W(rampU0, sgn * BW, padU - half, sgn * BW, C.y + 1.5, Y + 4);
-    for (let k = 0; k < 96; k++) {
-      const a0 = (k / 96) * Math.PI * 2, a1 = ((k + 1) / 96) * Math.PI * 2;
-      const rr = C.R - 6;
-      if (Math.cos((a0 + a1) / 2) > 0.995) continue;
-      W(Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, C.y - 2, C.y + 40);
-    }
-    {
-      const rr = C.R - 6, a1 = (2 * Math.PI) / 96;
-      W(Math.cos(a1) * rr, Math.sin(a1) * rr, rr, BW + 0.5, C.y - 2, C.y + 40);
-      W(Math.cos(-a1) * rr, Math.sin(-a1) * rr, rr, -BW - 0.5, C.y - 2, C.y + 40);
+    // (stage 1) edge wall at the new lip, closed all round (the Gate bridge now lands inside the new land)
+    for (let k = 0; k < 192; k++) {
+      const a0 = (k / 192) * Math.PI * 2, a1 = ((k + 1) / 192) * Math.PI * 2, rr = C.RG - 6;
+      W(Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, C.y + C.lipY - 2, C.y + C.lipY + 40);
     }
     for (const [a0, b0, a1, b1, lo, hi] of C.lines) W(a0, b0, a1, b1, C.y + lo, C.y + hi);
     for (const o of C.solid) for (let k = 0; k < o.c.length; k++) {

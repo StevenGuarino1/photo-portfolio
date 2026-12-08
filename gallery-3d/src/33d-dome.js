@@ -161,7 +161,7 @@ function buildSkyDome(opts) {
           #else
             vec3 dLocalP = transformed;
           #endif
-          vElev = clamp(dLocalP.y / 1500.0, 0.0, 1.0);
+          vElev = clamp(dLocalP.y / ${(R_GLASS + 1.5).toFixed(1)}, 0.0, 1.0);
           vLight = aLight;`
         );
       sh.fragmentShader = sh.fragmentShader
@@ -191,15 +191,15 @@ function buildSkyDome(opts) {
   {
     const gapHalf = Math.atan2(19.5, R_GLASS);
     const ringProfile = [
-      [1494.2, -2.5],
-      [1502.8, -3.8],
-      [1502.8, 8.8],
-      [1499.8, 10.6],
-      [1499.6, 4.5], // Exterior wall of glazing pocket (glass sits at 1498.5)
-      [1497.4, 4.5], // Interior wall of glazing pocket
-      [1497.4, 11.4],
-      [1494.8, 10.2],
-      [1494.2, 3.2],
+      [R_GLASS + (1494.2 - 1498.5), -2.5],
+      [R_GLASS + (1502.8 - 1498.5), -3.8],
+      [R_GLASS + (1502.8 - 1498.5), 8.8],
+      [R_GLASS + (1499.8 - 1498.5), 10.6],
+      [R_GLASS + (1499.6 - 1498.5), 4.5], // Exterior wall of glazing pocket (glass sits at 1498.5)
+      [R_GLASS + (1497.4 - 1498.5), 4.5], // Interior wall of glazing pocket
+      [R_GLASS + (1497.4 - 1498.5), 11.4],
+      [R_GLASS + (1494.8 - 1498.5), 10.2],
+      [R_GLASS + (1494.2 - 1498.5), 3.2],
     ];
     const ringCols = [
       IRON_PLINTH, IRON_MAIN, IRON_FLANGE, IRON_DARK, IRON_DARK,
@@ -211,10 +211,10 @@ function buildSkyDome(opts) {
 
     // Subtle recessed perimeter uplight trim along inner ring beam cornice
     const trimProfile = [
-      [1494.0, 2.55],
-      [1494.3, 2.55],
-      [1494.3, 3.05],
-      [1494.0, 3.05],
+      [R_GLASS + (1494.0 - 1498.5), 2.55],
+      [R_GLASS + (1494.3 - 1498.5), 2.55],
+      [R_GLASS + (1494.3 - 1498.5), 3.05],
+      [R_GLASS + (1494.0 - 1498.5), 3.05],
     ];
     staticParts.push(
       sweepRingSmooth(trimProfile, 160, gateAz + gapHalf, gateAz + Math.PI * 2 - gapHalf, IRON_LIGHT_TRIM, 1.0, false)
@@ -255,7 +255,7 @@ function buildSkyDome(opts) {
       );
       return toSteelPart(toPortalWorld(g), hex, light);
     };
-    const uIn = 1495.3, uOut = 1502.2;
+    const uIn = R_GLASS - 3.2, uOut = R_GLASS + 3.7; // was 1495.3 / 1502.2 at R 1500
     for (const sgn of [-1, 1]) {
       const vA = sgn * 19.2, vB = sgn * 25.0;
       staticParts.push(pBox(uIn, uOut, -3, 28.5, Math.min(vA, vB), Math.max(vA, vB), IRON_MAIN));

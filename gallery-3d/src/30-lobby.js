@@ -1580,7 +1580,7 @@ void main() {
       return {
         root, peakA: A,
         // c = { x, y, z, R } of the city dome (set once the Sky City is built)
-        circle(c) { ctr = c; RAD = c.R + 480; },
+        circle(c) { ctr = c; RAD = (c.RG || c.R) + 480; }, // (mound round) round the new 5 km dome
         update(t, dt, nightK) {
           if (!ctr) { root.visible = false; return; }
           root.visible = true;
@@ -1617,7 +1617,7 @@ void main() {
       const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
       const a = new Float32Array(N * 4);
       for (let i = 0; i < N; i++) {
-        const r = Math.sqrt(rnd()) * (C.R - 380), th = rnd() * Math.PI * 2;
+        const r = Math.sqrt(rnd()) * ((C.RG || C.R) - 380), th = rnd() * Math.PI * 2;
         a.set([Math.cos(th) * r, 300 + rnd() * 380, Math.sin(th) * r, 150 + rnd() * 170], i * 4);
       }
       geo.setAttribute("aPuff", new THREE.InstancedBufferAttribute(a, 4));
@@ -1633,7 +1633,7 @@ void main() {
             vUv = uv; vSeed = aPuff.x * 0.013 + aPuff.z * 0.007;
             vec3 c = aPuff.xyz + vec3(sin(uTime * 0.011 + vSeed) * 90.0, 0.0, cos(uTime * 0.009 + vSeed) * 90.0);
             // keep drifting puffs inside the dome
-            float rr = length(c.xz); c.xz *= min(1.0, ${(C.R - 300).toFixed(1)} / max(rr, 1.0));
+            float rr = length(c.xz); c.xz *= min(1.0, ${((C.RG || C.R) - 300).toFixed(1)} / max(rr, 1.0));
             vec4 mv = modelViewMatrix * vec4(c, 1.0);
             mv.xy += (uv - 0.5) * vec2(aPuff.w * 1.6, aPuff.w * 0.7);
             vW = (modelMatrix * vec4(c, 1.0)).xyz;

@@ -579,3 +579,13 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   arrival boulevard, SW = markets + arts, NW = Sky Well quarter); landing pads per ridge + crown; places to find
   every few hundred m; bees + birds; programmed seasons; flying: valley canyons, grow-tower slalom, maybe into the Sky Well.
   NEXT: Steven reacts -> build as stage 3 (new ground from this height map, zones as plain blocks, lanes as lines).
+- Steven on v2 (2026-12-08): likes it. NIGHT LOOK: roads must NOT glow like a neon flower. Subtle, real street
+  lighting: warm lamps, lit windows; good-looking but calm.
+- UNDERGROUND (Claude's proposal, Steven to react): everything vertical lives in a few fixed STACKS so we always know
+  where things go: 1 crown core (main people lifts + wind-tower air ducts + central station), 3 ridge cores (freight
+  lift by the Circuit, people lifts, pipes/power; cutout above), 3 valley shafts (farm valley = produce lifts to the
+  farm hall; lake = water plant at the dam; forest = maintenance only), 32 rim lifts at the lip (checkpoint).
+  Floors follow the surface plan: METRO RING runs right under THE CIRCUIT, stations under each ridge + a central
+  station under the crown; tall halls under the crown/ridges (hill is highest there), low storage under valleys;
+  cutouts drop into the ridge stations (Sky Well = NW mall, east = arrival mall, SW = market hall); cistern under the
+  east ridge (ballast vs the lake); farm hall below everything, heaviest machines (engines, reactors) centre bottom.

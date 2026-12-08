@@ -265,6 +265,13 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
 - MEGA MALL v1: rim lifts + checkpoint on one side, metro + lifts to the top on the other; shops run cheap ->
   pricey from rim side to top side (bazaar, chain stores, luxury row); central atrium several floors high where
   both classes meet; food court, cinema, arcade + gym; club street out the back.
+- MEGA MALL v2 (Steven's ideas 2026-12-07, replaces v1 layout): ROUND central atrium (several floors) with a
+  GLASS LIFT up its middle to the surface. Shops are round/half-round pods off the atrium on walkways; you can
+  see into their interiors (luxury, chain stores, bazaar, cinema, arcade + gym, food court). Metro platform on
+  one side (the metro runs ON this deck, it doesn't climb), rim walkway on the other: rim people walk in sideways
+  from their level of the rim wall (lower rim levels take rim lifts up first). Club street (bars, nightclubs,
+  music halls, open late) off the back. The mall is OPEN TO ALL; the CHECKPOINT rings the base of the glass
+  lift, so only going up to the top is controlled.
 
 ## PIN: Lore + landmark cards (Steven 2026-12-07, update for later)
 - Steven wants the plot worked hard as the foundation: places with history, e.g. a prestigious school.

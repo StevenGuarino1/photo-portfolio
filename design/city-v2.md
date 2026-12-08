@@ -518,3 +518,24 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   frost in glass corners at dawn; window-cleaning robots on the canopy; heat shimmer (cooling ring, boosters);
   sound (fans, promenade crowd); red/green navigation lights; dark radiator panels underneath; water-drone docks;
   the real fire/smoke effect for the boosters; the lip glass rail + Earth view (round 3b).
+
+## LAND PLAN talk (2026-12-08 late, Steven + Claude)
+- Steven after stage 2: the 6 sharp V-valleys read badly from the sky, segment the city, leave a hump + broken road
+  next to the kept district (= the blend seam between old and new ground). Wants the city AND his cutout overhauled
+  (cutout was an idea holder). Likes several cutouts (more surface area); they can't just go down (floors + boosters).
+- Drawings: design/drawings/layout-options-2026-12-08.svg (rings / fingers / crescent), layout-fingers-*.svg
+  (straight / curved / 3-lobed dome), layout-organic-*.svg. Steven: likes FINGERS, round dome, dislikes curved
+  pinwheel; wants it more organic, but random blobs "don't make sense".
+- AGREED DIRECTION: land first, zones follow it (organic for a reason). Proposed (not drawn yet):
+  crown = towers + university + hospital + springs plaza on the mound top; RIDGES = city (lanes run along them,
+  cutouts dug into them, Sky Well already on one); 3 wide gentle U-valleys picked by the sun (40 deg N): south =
+  terraced farms + grow towers at its head, north = shady forest (morning mist), west = sunset lake held by a rock
+  dam at the lip, overflow = waterfall inside the rim canopy onto the promenade; water loop = pumped up from the
+  cistern to springs at the top, streams down all 3 valleys, drains through the hull; airlock at the end of the east
+  ridge with one straight lane up to the core; towers -> mid-rise -> villas at the ridge tips; a few low bike
+  bridges across valleys; each valley's stream walk ends at the edge looking back up at the city.
+- Cutouts drop ONE floor into the service deck (sunlit mall / metro floor), the Sky Well the biggest; maybe a glass
+  floor into the farm hall. Never near the engines.
+- REALITY CHECK rule + lie list + real fixes now live in for-gemini/FOUNDATION.md (hollow mound, ballast, breeze,
+  pumped water, waterfalls inside glass).
+- OPEN: may the apartment + blue core towers change too, or stay (KEEP rule)? Draw the land plan next.

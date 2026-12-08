@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sky City Master Plan</title>
+<meta name="claude:search" content="Design drawings for Sky City, a floating domed city: a top-down land plan with day and night views, and a cross-section showing the floors and vertical cores underground. Architectural plan sheets on a plain paper background.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm architect's plan set
+   IDEA: a bound set of drawing sheets
+   PICTURE: the drawings themselves, full width
+   COLOUR and TYPE: paper white, black ink, Hanken Grotesk
+   LAYOUT: modest title, one sheet per band, nothing beside */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111,#eee);--mute:light-dark(#555,#aaa)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+header{padding-bottom:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:600;text-wrap:balance}
+h2{font-size:20px;margin:0 0 4px;font-weight:600}
+p{margin:0 0 14px;color:var(--mute);max-width:70ch}
+.sheet{display:block;width:100%;max-width:1680px;background:#f4f1ea;border:1px solid light-dark(#ddd,#333)}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px}
+nav a{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+<h1>Sky City master plan</h1>
+<p>Working drawings, 8 Dec 2026. Tap a drawing to open it full size.</p>
+<nav><a href="#plan">Land plan</a><a href="#section">Underground section</a></nav>
+</header>
+<section class="band" id="plan">
+<h2>Land plan v2</h2>
+<p>Top view, 5 km across. Day and night. The land decides what goes where.</p>
+<a href="land-plan-v2.svg"><img class="sheet" src="land-plan-v2.svg" alt="Top-down land plan of Sky City with three ridges, three valleys, the Circuit ring road and a night view"></a>
+</section>
+<section class="band" id="section">
+<h2>Underground cross-section</h2>
+<p>West to east: lake, crown, east ridge. The coloured columns are the cores; every up-down connection lives in one.</p>
+<a href="underground-section.svg"><img class="sheet" src="underground-section.svg" alt="Cross-section showing the hollow hill, service deck, farm hall, industry, engines and the vertical cores"></a>
+</section>
+</body>
+</html>

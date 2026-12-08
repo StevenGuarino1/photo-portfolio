@@ -589,3 +589,33 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   station under the crown; tall halls under the crown/ridges (hill is highest there), low storage under valleys;
   cutouts drop into the ridge stations (Sky Well = NW mall, east = arrival mall, SW = market hall); cistern under the
   east ridge (ballast vs the lake); farm hall below everything, heaviest machines (engines, reactors) centre bottom.
+
+## PASS 3 (2026-12-08 night, Claude): seamless travel, feel, what's left, next
+- SEAMLESS TRAVEL (Steven likes "tubes = loading screens"): every trip between AREAS goes through a core ride (glass
+  lift, metro, airlock). The ride IS the loading (10-30 s), never a black screen, always something to look at: the
+  glass lift passes every floor (mall, pink farm hall, orange industry, dark engines = the class story in one ride);
+  the metro has windows onto the service deck. Standard game trick (masked loading / streaming during transitions).
+  The 5 km surface is ONE area streamed by distance: no loading while driving or flying. Car speed ~40-60 km/h;
+  fast flight only high up (far versions only); valleys are canyons (short sight lines = cheap low flying). Cutouts
+  are open holes: load the deck below when you get close; flying into the Sky Well = load the mall on approach.
+- WIND TOWERS, plain: reverse chimneys. Hot air collects at the top of the dome; tall hollow towers reach up into it,
+  fans pull it down the crown core to the air plant (cooled + cleaned), fresh air comes back out of vents at the
+  edge. Real: Persian windcatchers + supertall towers' mechanical floors. PROPOSAL: the 3 tallest crown towers ARE
+  the wind towers (louvered intake crowns at their very tops) = fewer objects, a signature skyline, still real.
+- FEEL ABOVE: crown busy + vertical; ridges = streets where every cross-street ends in a view down into a valley;
+  CRISP city edge along each ridge flank = an EDGE WALK (cafes, best homes) - no sprawl blur, reads clean from the
+  sky; valleys quiet (water sound, birds); the lip = vast Earth. A mid-tower at each Circuit/ridge crossing (station)
+  as a landmark. Night: calm warm lamps + lit windows, dark valleys, lake reflects the crown. Each ridge its own palette.
+- FEEL BELOW: the service deck is not a basement: cutouts give stations daylight; tall grand hall under the crown
+  (Grand Central feel), cosy lower ceilings under valleys; glass-floor strips look down into the pink farm hall;
+  industry = warm orange work lights + rail cranes; engines = dark, huge, almost sacred.
+- LEFT BEFORE BUILDING (none blocking): a simple size table per zone (street widths, block size, height limits) -
+  Claude drafts it with the blocks; where the Well Tower apartment goes (proposal: the Sky Well quarter, on the
+  cutout's rim, same idea); landing pad detail; the lip rail/bluff (rim rounds).
+- NEXT (order): (1) Steven sends ROUND 29 RIM to Gemini now (ready: for-gemini/round29-rim/, AI Studio, thinking
+  High); still fits the plan (32 lifts at the lip). (2) ROUND 31 TERRAIN (Gemini builds, Claude installs + check.py
+  + keep_shots): port design/drawings/land-plan-v2.py's height() + zone rules to JS as the new ground (hollow-hill
+  roof shape, 3 valleys, lake + dam, streams), zones as flat colours, the Circuit + ridge lanes as lines, cores /
+  cutouts / freight lifts / pads as plain markers; old Downtown + Sky Well + apartment removed or parked behind a
+  flag. Widen valleys slightly (forest + farms each ~1 km2 short). Claude builds the prompt + excerpt next chat.
+  (3) Round 30 boosters after 29 is installed.

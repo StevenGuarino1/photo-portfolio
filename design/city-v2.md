@@ -498,3 +498,12 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   (that 1 km2 of the surface split goes back to land), and the dome-burst maths. Everything else stands
   (fission + cooling ring + underside radiators, one farm floor, 75 kPa air, firebreaks, rim bulkheads, imports).
 - Rim wall height still open (105 m terraced vs 150 m every-home-faces-Earth); Steven asked what it means.
+
+## DECIDED 2026-12-08 late (Steven)
+- RIM WALL = 150 m tall x ~15 m deep (incl. the promenade at its base), hanging under the lip. Every rim home touches
+  the outer face = has an Earth window; no light-shaft back flats. Main dome lands on the lip on top of the homes; the
+  second glass canopy comes out of the wall just under the lip and down to the promenade's outer edge (his sketch).
+  Drawing to scale: design/drawings/rim-wall-150m.svg (Steven: "looks perfect"). Today's stand-in wall is 300 m.
+- Homes are NOT modelled one by one: far = one band with lit windows (texture), close = real boxes near the camera only.
+- BOOSTERS: real design later. For now a ROUGH, deliberately OVERSIZED placeholder shape under the hull ("we know
+  it's impossible, so make it huge").

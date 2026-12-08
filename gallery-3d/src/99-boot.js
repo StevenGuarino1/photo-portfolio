@@ -35,6 +35,7 @@
     const l = lob.toLocal(me.x, me.z);
     me.y = lob.api.floor ? lob.api.floor(l.x, l.z, sp.y ?? 0) : 0;
     placeCamera(0);
+    zoneLights();
     syncMenu();
     WARMUP.start(regions.lobby);
     CLOUDS.preload();

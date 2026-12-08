@@ -2154,6 +2154,27 @@
 
   // ---------- The loop ----------
 
+  // (12-08) Lights 18 km below (the gallery hall's area lights, lamps) never reach the sky city, but while they're
+  // on, every lit shader up there computes them for every pixel. Switched off as a set by altitude; the switch
+  // itself rebuilds shaders once, so it only flips well away from both (5 km up or down the climb).
+  let lowLights = null, lowScene = null, lowOn = null, lowScan = 0;
+  const _lowV = new THREE.Vector3();
+  function zoneLights(now = performance.now()) {
+    const sc = regions.lobby?.loaded ? regions.lobby.scene : null;
+    if (!sc) return;
+    if (sc !== lowScene || now - lowScan > 3000) {
+      lowScan = now;
+      if (sc !== lowScene) { lowScene = sc; lowOn = null; }
+      const list = [];
+      sc.traverse((o) => { if ((o.isPointLight || o.isSpotLight || o.isRectAreaLight) && o.getWorldPosition(_lowV).y < 5000) list.push(o); });
+      if (lowOn === false) for (const l of list) l.visible = false; // newly built ones join the set as it stands
+      lowLights = list;
+    }
+    const on = me.y < 5000;
+    if (on === lowOn) return;
+    lowOn = on;
+    for (const l of lowLights) l.visible = on;
+  }
   const clock = new THREE.Clock();
   function frame() {
     if (PERF_ON) PERF.before();
@@ -2167,6 +2188,7 @@
     if (running && !menuOpen && !here?.api?.drive?.(dt, controls())) walk(dt);
     placeCamera(t);
     cull();
+    zoneLights(now);
     const cor = corridorInfo();
     for (const reg of Object.values(regions)) {
       if (!reg.loaded || !visibleNow(reg)) continue;

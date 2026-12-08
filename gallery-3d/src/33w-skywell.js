@@ -1423,6 +1423,11 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
     lobbyLight = new THREE.PointLight(0xffdfb0, 1.2, 24, 1.4);
     lobbyLight.position.set(0, 6.5, 3.2);
     aptGrp.add(lobbyLight);
+    // (12-08 freeze fix) The lights live on root, never inside interiorGroup: hiding a light changes the scene's
+    // light count, and three.js then rebuilds the shader of every lit surface in view (an 11.7 s freeze flying in).
+    // Out of range they go to intensity 0 instead (update below).
+    root.updateMatrixWorld(true);
+    for (const pl of [...aptLights, lobbyLight]) root.attach(pl);
 
     // Collision walls: Ground Lobby + Tower Shaft + Owner's Apartment & Terrace + Major Furniture
     tWall(-12.6, -8.4,  12.6, -8.4, -1, 186);
@@ -1593,8 +1598,9 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
       aptBalcGlowM.color.setRGB(1.0, 0.82, 0.54).multiplyScalar(0.30 + nightK * 1.65);
       aptFireM.color.setRGB(1.0, 0.56 + Math.sin(t * 7.3) * 0.06, 0.24).multiplyScalar(0.75 + nightK * 0.85);
       const aptInt = 0.35 + nightK * 2.25;
-      for (const pl of aptLights) pl.intensity = aptInt;
-      if (lobbyLight) lobbyLight.intensity = 0.45 + nightK * 2.0;
+      const aptOn = interiorGroup.visible ? 1 : 0; // (lights stay in the scene, see the build)
+      for (const pl of aptLights) pl.intensity = aptInt * aptOn;
+      if (lobbyLight) lobbyLight.intensity = (0.45 + nightK * 2.0) * aptOn;
 
       // Rising mist puffs beside waterfall (only updated when visible)
       if (detailGroup.visible && mistMesh) {

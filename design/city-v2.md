@@ -282,7 +282,11 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
   seed vault / Earth archive idea and the 'memory of today's cities' theme).
 - Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
 
-## NEXT (handoff 2026-12-07 evening)
+## NEXT (handoff 2026-12-07 ~22:30)
+0. Answer the open questions (centre structure, the Ark, rim kids' path up, malls twins or different), then lay out
+   the next layer room by room (farm halls / industry / engines / rim), drawings as PNGs in design/drawings/.
+
+## NEXT (older, handoff 2026-12-07 evening)
 1. ~~Needs list~~ DRAFT v1 written (see "Needs list"), Steven to react.
 2. Surface land-use map (radius 6 km, working size).
 3. Transport network, then one card per district.

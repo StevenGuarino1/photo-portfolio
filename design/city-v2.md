@@ -538,4 +538,6 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   floor into the farm hall. Never near the engines.
 - REALITY CHECK rule + lie list + real fixes now live in for-gemini/FOUNDATION.md (hollow mound, ballast, breeze,
   pumped water, waterfalls inside glass).
-- OPEN: may the apartment + blue core towers change too, or stay (KEEP rule)? Draw the land plan next.
+- DECIDED (Steven): EVERYTHING can change now, incl. the apartment, core towers and Sky Well (old KEEP rule lifted).
+- LAND PLAN v1 drawn: design/drawings/land-plan-v1-2026-12-08.svg (generator land-plan-v1.py = a real height map;
+  zones come from it). Areas: city 11.3 km2, forest+parks 4.3, farms+grow 2.2, lake+streams 1.3. Steven to react.

@@ -547,3 +547,19 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Kept district unchanged (keep_shots r29before/r29after). check.py PASS, GPU 46% of budget (same as before).
 - Look notes for later: fins pale grey read as sky in daylight; wall a bit sparkly from far away.
 - NEXT: round 30 boosters excerpt (incl. 33r-rim.js) -> Steven sends it.
+- DESIGN PASSES on land plan v1 (Claude, 2026-12-08; rule now in FOUNDATION.md):
+  AESTHETICS: three-leaf read from the sky is good; ridges are samey tan -> give each ridge a character + landmark
+  (east = arrival boulevard, south-west = market/arts, north-west = Sky Well quarter); second skyline = glowing grow
+  towers at the farm valley head; plazas every ~400 m along ridge lanes; every ridge lane ends on the crown towers.
+  BIKES/CARTS: avg grade 8% but the outer 500 m hits 10-14% (too steep) -> FIX: flatten the ridge tips into a villa
+  shelf and put the drop in a short BLUFF at the lip (also the "edge of the world" moment); add 2 flat contour RING
+  lanes crossing every valley on bridges = THE CIRCUIT (signature loop ride past forest, lake dam, farm terraces);
+  crown -> lake shore = the fun downhill.
+  ON FOOT: green within ~5 min of every home (ridges ~1 km wide, valleys both sides); stair-streets + short
+  funiculars on steep valley sides; forest trails; terrace paths; each valley's stream walk ends at the edge.
+  FLYING: valleys = low canyons to fly through, grow towers = a slalom; a landing pad per ridge + crown; airlock =
+  the way out.
+  RENDER: ~4-5 km2 forest = ~100k trees -> must be instanced with 3 levels (mesh near, cards mid, canopy surface
+  far) + vertex-shader sway for the breeze; buildings merged per chunk; cutout interiors only when within ~500 m;
+  mist = cheap height fog in valleys; waterfall = textured card. The mound hides the far side from the ground
+  (free saving). Verdict: fits the budget if those rules hold.

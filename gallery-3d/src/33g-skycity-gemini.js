@@ -3749,6 +3749,18 @@
         return y == null ? null : C.y + y;
       });
     }
+    // (Claude 12-08, Steven: 'let the floor be walkable down there') rim promenade + the recessed plazas at each fin
+    const RIM = C.rim ? { yP: C.y + C.lipY - 150, FS: (Math.PI * 2) / 32, PH: 80 / C.RG } : null;
+    const rimP = (r, a, t = 0) => [r * Math.cos(a) - t * Math.sin(a), -r * Math.sin(a) - t * Math.cos(a)]; // rim (r, angle, along) -> (u, v)
+    if (RIM) SURF.push((px, pz) => {
+      const [u, v] = UV(px, pz), r = Math.hypot(u, v);
+      if (r > C.RG + 0.3 && r < C.RG + 30) return RIM.yP;
+      if (r > C.RG - 20 && r <= C.RG + 0.3) {
+        const a = Math.atan2(-v, u), m = ((((a % RIM.FS) + RIM.FS * 1.5) % RIM.FS) - RIM.FS * 0.5);
+        if (Math.abs(m) < RIM.PH) return RIM.yP;
+      }
+      return null;
+    });
 
     // Walking walls
     const W = (u0, v0, u1, v1, y0, y1) => { const [ax, az] = XZ(u0, v0), [bx, bz] = XZ(u1, v1); walls.push([ax, az, bx, bz, y0, y1]); };
@@ -3775,6 +3787,24 @@
       C.lines = C.lines.filter((l) => mid([l[0], l[1]], [l[2], l[3]]));
       C.solid = C.solid.filter((o) => C.keepD(o.c[0][0], o.c[0][1]) < 0);
     }
+    if (RIM) { // promenade walls: homes (with plaza openings), the glass, and each fin (doorway RG+10.5..25.5 left open)
+      const lo = RIM.yP - 2, hi = RIM.yP + 12, Wr = (p, q) => W(p[0], p[1], q[0], q[1], lo, hi);
+      for (let i = 0; i < 32; i++) {
+        const af = i * RIM.FS, an = af + RIM.FS, hw = i === 0 ? 30 : 3;
+        for (let k = 0; k < 6; k++) { // home wall between this plaza and the next
+          const a0 = af + RIM.PH + ((an - af - 2 * RIM.PH) * k) / 6, a1 = af + RIM.PH + ((an - af - 2 * RIM.PH) * (k + 1)) / 6;
+          Wr(rimP(C.RG + 0.3, a0), rimP(C.RG + 0.3, a1));
+        }
+        for (let k = 0; k < 3; k++) Wr(rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * k) / 3), rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * (k + 1)) / 3));
+        Wr(rimP(C.RG - 20, af - RIM.PH), rimP(C.RG + 0.3, af - RIM.PH));
+        Wr(rimP(C.RG - 20, af + RIM.PH), rimP(C.RG + 0.3, af + RIM.PH));
+        for (let k = 0; k < 6; k++) Wr(rimP(C.RG + 29, af + (RIM.FS * k) / 6), rimP(C.RG + 29, af + (RIM.FS * (k + 1)) / 6)); // the glass
+        for (const [r0, r1] of [[C.RG - 0.5, C.RG + 10.5], [C.RG + 25.5, C.RG + 30]]) { // fin blocks either side of the doorway
+          Wr(rimP(r0, af, -hw), rimP(r1, af, -hw)); Wr(rimP(r0, af, hw), rimP(r1, af, hw));
+          Wr(rimP(r0, af, -hw), rimP(r0, af, hw)); Wr(rimP(r1, af, -hw), rimP(r1, af, hw));
+        }
+      }
+    }
     for (const [a0, b0, a1, b1, lo, hi] of C.lines) W(a0, b0, a1, b1, C.y + lo, C.y + hi);
     for (const o of C.solid) for (let k = 0; k < o.c.length; k++) {
       const [a, b] = [o.c[k], o.c[(k + 1) % o.c.length]];
@@ -3793,6 +3823,12 @@
       const [axz, azz] = XZ(apt.u + du * 21, apt.v + dv * 21);
       const dx = du * D.x + dv * Pv.x, dz = du * D.y + dv * Pv.y;
       start = { x: axz, z: azz, y: C.y + apt.y, yaw: Math.atan2(-dx, -dz), pitch: -0.08 };
+    }
+    // (Claude 12-08, Steven: 'put me down there') ?spawn=rim = on the promenade by fin 2, looking along it
+    if (RIM && /[?&]spawn=rim/.test(location.search)) {
+      const a = RIM.FS - 0.012, [u, v] = rimP(C.RG + 16, a), [sx2, sz2] = XZ(u, v);
+      const tu = -Math.sin(a), tv = -Math.cos(a), dx = tu * D.x + tv * Pv.x, dz = tu * D.y + tv * Pv.y;
+      start = { x: sx2, z: sz2, y: RIM.yP, yaw: Math.atan2(-dx, -dz), pitch: 0 };
     }
     const tmpC = new THREE.Color();
     const appr = { k: 0, landed: false };

@@ -1036,6 +1036,13 @@
     if (e.key === "Shift") held.delete("run");
   });
   addEventListener("blur", () => { held.clear(); here?.api?.onAim?.(false); });
+  // (Claude 12-08, Steven) scroll wheel = your speed, walking and flying (x0.25 .. x64); remembered for the visit
+  addEventListener("wheel", (e) => {
+    if (!running || menuOpen || viewerOpen || !e.deltaY) return;
+    me.speedK = clamp((me.speedK ?? 1) * (e.deltaY < 0 ? 1.25 : 0.8), 0.25, 64);
+    if (Math.abs(me.speedK - 1) < 0.06) me.speedK = 1;
+    toast("Speed x" + (me.speedK < 10 ? me.speedK.toFixed(1) : Math.round(me.speedK)), "Scroll up = faster · scroll down = slower");
+  }, { passive: true });
 
   // Mouse: click to capture it and look freely; if the browser won't let
   // the page capture the mouse, drag to look instead.
@@ -1164,7 +1171,7 @@
       const mz = (held.has("f") ? 1 : 0) - (held.has("b") ? 1 : 0) + stickVec.y;
       const my = (held.has("brake") ? 1 : 0) - (held.has("down") ? 1 : 0);
       me.flyBoost = held.has("run") ? Math.min(4, (me.flyBoost ?? 0) + dt * 0.5) : 0;
-      const speed = 25 * (held.has("run") ? 10 * (1 + me.flyBoost) : 1);
+      const speed = 25 * (me.speedK ?? 1) * (held.has("run") ? 10 * (1 + me.flyBoost) : 1);
       const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), sp = Math.sin(me.pitch), cp = Math.cos(me.pitch);
       me.x += (mx * cy - mz * sy * cp) * speed * dt;
       me.z += (-mx * sy - mz * cy * cp) * speed * dt;
@@ -1182,7 +1189,7 @@
       moved = true;
       hint.hidden = true;
       const pushing = shove(reg);
-      const speed = WALK * (held.has("run") ? 2 : 1) * (pushing ? 0.6 : 1) * (reg.api.pace?.(reg.toLocal(me.x, me.z)) ?? 1);
+      const speed = WALK * (me.speedK ?? 1) * (held.has("run") ? 2 : 1) * (pushing ? 0.6 : 1) * (reg.api.pace?.(reg.toLocal(me.x, me.z)) ?? 1);
       const sin = Math.sin(me.yaw);
       const cos = Math.cos(me.yaw);
       const dx = (mx * cos - mz * sin) * speed * dt;

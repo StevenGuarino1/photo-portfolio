@@ -1,5 +1,5 @@
 // ============================================================================
-// 33r-rim.js — Sky City v2: The Rim (Round 29)
+// 33r-rim.js â€” Sky City v2: The Rim (Round 29)
 // Wall of homes under the lip, bulging second glass canopy, ring promenade,
 // 32 airtight bulkhead fins + lift cores + plazas, wider airlock fin +
 // approach lights, industry + cooling gill ring, chunky machinery band,
@@ -411,12 +411,12 @@ function buildRim(ctx) {
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, midGroup);
   }
 
-  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (±80 m at each fin)
+  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (Â±80 m at each fin)
   {
     const b = makeBuilder();
     const y0 = yProm, y1 = yProm + PLAZA_H;
     const rIn = RG - 20.0;
-    const pHalfA = 80.0 / RG; // ±80 m either side of each fin
+    const pHalfA = 80.0 / RG; // Â±80 m either side of each fin
     for (let i = 0; i < N_FINS; i++) {
       const aFin = i * FIN_STEP;
       const a0 = aFin - pHalfA;
@@ -498,7 +498,7 @@ function buildRim(ctx) {
 
   const buildCanopyGeo = (prof, radSegs) => {
     const b = makeBuilder();
-    // Stops cleanly at Fin 1's side bulkheads (±AIR_GAP_A) so nothing cuts the canopy
+    // Stops cleanly at Fin 1's side bulkheads (Â±AIR_GAP_A) so nothing cuts the canopy
     for (let i = 0; i < prof.length - 1; i++) {
       const p0 = prof[i], p1 = prof[i + 1];
       // Build bottom-to-top order (p1 is lower than p0) so normals point cleanly outward
@@ -624,7 +624,7 @@ function buildRim(ctx) {
     const N_SLOTS = 544; // ~29 m spacing around 15.7 km
     for (let i = 0; i < N_SLOTS; i++) {
       const a = (i / N_SLOTS) * PI2;
-      // Skip fin bulkheads (±14 m regular, ±38 m fin 1)
+      // Skip fin bulkheads (Â±14 m regular, Â±38 m fin 1)
       let nearFin = false;
       const d0 = Math.min(a, PI2 - a) * RG;
       if (d0 < 38) nearFin = true;
@@ -765,6 +765,82 @@ function buildRim(ctx) {
     addRim(shIM, 0, midGroup);
   }
 
+  // ---------- (Claude 12-08, Steven: 'people-size things for scale') placeholder people, 1.75 m ----------
+  // 600 standing near the shops + plazas (never across a fin), 420 walking the strip between the bike lane and
+  // the shuttle lane (through the fin doorways). Plain capsule + head; walkers move in the vertex shader.
+  {
+    const body = new THREE.CapsuleGeometry(0.21, 0.98, 3, 8).translate(0, 0.70, 0);
+    const head = new THREE.SphereGeometry(0.115, 8, 6).translate(0, 1.62, 0);
+    body.deleteAttribute("uv"); head.deleteAttribute("uv");
+    const personGeo = mergeGeometries([body, head]);
+    const rPp = rng(2911);
+    const shirt = [0x3b5f8a, 0xa8463c, 0xd9c7a2, 0x4f7a4a, 0x2f2f33, 0xe7e3da, 0x7a5a8c, 0xc98b3a, 0x5b6f7d, 0x8c3f5a];
+    const col = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    const finClear = (a, pad) => {
+      const da = Math.min(a, PI2 - a) * RG;
+      if (da < AIR_HALF_W + pad) return false;
+      const m = ((a + FIN_STEP * 0.5) % FIN_STEP) - FIN_STEP * 0.5;
+      return Math.abs(m) * RG > 3 + pad;
+    };
+    const standMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "rimPeople", kU);
+    const N_ST = 1200;
+    const standIM = new THREE.InstancedMesh(personGeo, standMat, N_ST);
+    for (let i = 0; i < N_ST; i++) {
+      let a, r;
+      for (let tries = 0; tries < 20; tries++) {
+        a = rPp() * PI2;
+        const fin = Math.round(a / FIN_STEP) * FIN_STEP, inPlaza = Math.abs(a - fin) * RG < 78;
+        r = inPlaza && rPp() < 0.5 ? RG - 18 + rPp() * 17 : RG + 1 + rPp() * 8.5; // plaza floor or the shop strip
+        if (finClear(a, 1.5)) break;
+      }
+      p3.set(r * Math.cos(a), yProm, -r * Math.sin(a));
+      q.setFromAxisAngle(up, rPp() * PI2);
+      const s = 0.9 + rPp() * 0.18;
+      m4.compose(p3, q, one.set(s, s, s));
+      standIM.setMatrixAt(i, m4);
+      standIM.setColorAt(i, col.setHex(shirt[(rPp() * shirt.length) | 0]));
+    }
+    standIM.instanceMatrix.needsUpdate = true;
+    standIM.instanceColor.needsUpdate = true;
+    addRim(standIM, 0, midGroup);
+
+    const N_WK = 900;
+    const wGeo = personGeo.clone();
+    const aWalk = new Float32Array(N_WK * 4);
+    for (let i = 0; i < N_WK; i++) {
+      const dir = rPp() < 0.5 ? 1 : -1;
+      aWalk[i * 4 + 0] = rPp() * PI2;
+      aWalk[i * 4 + 1] = RG + 17.7 + rPp() * 1.3;
+      aWalk[i * 4 + 2] = (dir * (1.1 + rPp() * 0.6)) / RG; // 1.1-1.7 m/s
+      aWalk[i * 4 + 3] = 0.9 + rPp() * 0.18;
+    }
+    wGeo.setAttribute("aWalk", new THREE.InstancedBufferAttribute(aWalk, 4));
+    const walkMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "rimWalkers", kU);
+    const prevW = walkMat.onBeforeCompile;
+    walkMat.onBeforeCompile = (sh, rr) => {
+      prevW(sh, rr);
+      sh.uniforms.uTime = cityU.uTime;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec4 aWalk;\nuniform float uTime;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+          float wkA = aWalk.x + uTime * aWalk.z;
+          float wkC = cos(wkA), wkS = sin(wkA);
+          float wkBob = abs(sin(uTime * 5.5 + aWalk.x * 97.0)) * 0.04;
+          transformed = transformed * aWalk.w;
+          transformed = vec3(aWalk.y * wkC + transformed.x * wkC + transformed.z * wkS, ${yProm.toFixed(2)} + transformed.y + wkBob, -aWalk.y * wkS - transformed.x * wkS + transformed.z * wkC);`);
+    };
+    walkMat.customProgramCacheKey = () => "rimWalkersShader";
+    const walkIM = new THREE.InstancedMesh(wGeo, walkMat, N_WK);
+    const idM = new THREE.Matrix4();
+    for (let i = 0; i < N_WK; i++) {
+      walkIM.setMatrixAt(i, idM);
+      walkIM.setColorAt(i, col.setHex(shirt[(rPp() * shirt.length) | 0]));
+    }
+    walkIM.instanceMatrix.needsUpdate = true;
+    walkIM.instanceColor.needsUpdate = true;
+    addRim(walkIM, 0, midGroup);
+  }
+
   // ============================================================================
   // 4 & 5. 32 AIRTIGHT BULKHEAD FINS, LIFT CORES, AIRLOCK FIN, NUMBERS & BEACONS
   // ============================================================================
@@ -894,7 +970,7 @@ function buildRim(ctx) {
         // FIN 1 = THE AIRLOCK FIN (angle 0, ~60 m wide, supports pad above canopy)
         addFinProfile(bConc, bMetal, 0, AIR_HALF_W, CANOPY_MID, true);
 
-        // Flat glass-and-frame airtight canopy seal strips along v = ±30 m
+        // Flat glass-and-frame airtight canopy seal strips along v = Â±30 m
         for (const sgn of [-1, 1]) {
           const zW = sgn * (AIR_HALF_W + 0.25);
           for (let k = 0; k < CANOPY_MID.length - 1; k++) {
@@ -999,7 +1075,7 @@ function buildRim(ctx) {
     addRim(cabIM, 0, midGroup);
   }
 
-  // Painted Numbers 1–32 on Each Fin (1 canvas atlas, 1 merged mesh)
+  // Painted Numbers 1â€“32 on Each Fin (1 canvas atlas, 1 merged mesh)
   {
     const numTex = canvasTex(1024, 512, (g, w, h) => {
       const cw = w / 8, ch = h / 4;
@@ -1430,7 +1506,7 @@ function buildRim(ctx) {
 
   const COL_W = 11.0; // ~11 m per near detail column
   const TOTAL_COLS = Math.round((PI2 * RG) / COL_W);
-  const HALF_SPAN_COLS = 50; // ±550 m = 1100 m arc around camera
+  const HALF_SPAN_COLS = 50; // Â±550 m = 1100 m arc around camera
   const N_WALL_FLOORS = Math.floor(wallH / FLOOR_H);
 
   const pool = {

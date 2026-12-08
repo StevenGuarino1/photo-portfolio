@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 860" font-family="Segoe UI, Arial, sans-serif">
+<rect width="1200" height="860" fill="#0d1726"/>
+<defs><linearGradient id="fire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6d8"/><stop offset="0.35" stop-color="#ffb347"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></linearGradient><linearGradient id="mist" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffcf9a" stop-opacity="0.5"/><stop offset="0.5" stop-color="#c9c4c0" stop-opacity="0.3"/><stop offset="1" stop-color="#9aa3ad" stop-opacity="0"/></linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#fff6d8"/><stop offset="0.5" stop-color="#ffb347"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></radialGradient></defs>
+<text x="30" y="40" fill="#fff" font-size="24" font-weight="600">Main booster: 4 short, fat shapes (pick one)</text>
+<text x="30" y="66" fill="#9fb3c8" font-size="15">Same scale in each: about 1.4 km wide, 300-400 m tall. Grey = the hull bottom it hangs from.</text>
+<path d="M10,120 L290,120 L255,150 L45,150 Z" fill="#2a3340"/>
+<rect x="120" y="150" width="60" height="14" fill="#08090b"/>
+<path d="M50.0,240 C10.0,372.0 -90.0,504.0 -130.0,570 L430.0,570 C390.0,504.0 290.0,372.0 250.0,240 Z" fill="url(#mist)"/>
+<path d="M20,164 L280,164 A130,85 0 0,1 20,164 Z" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<rect x="56" y="176" width="8" height="19" rx="3" fill="#ffb347"/>
+<rect x="91" y="176" width="8" height="31" rx="3" fill="#ffb347"/>
+<rect x="126" y="176" width="8" height="43" rx="3" fill="#ffb347"/>
+<rect x="166" y="176" width="8" height="43" rx="3" fill="#ffb347"/>
+<rect x="201" y="176" width="8" height="31" rx="3" fill="#ffb347"/>
+<rect x="236" y="176" width="8" height="19" rx="3" fill="#ffb347"/>
+<ellipse cx="150" cy="270" rx="90" ry="45" fill="url(#glow)" opacity="0.9"/>
+<path d="M310,120 L590,120 L555,150 L345,150 Z" fill="#2a3340"/>
+<path d="M325.0,250 C275.0,378.0 150.0,506.0 100.0,570 L800.0,570 C750.0,506.0 625.0,378.0 575.0,250 Z" fill="url(#mist)"/>
+<rect x="315" y="150" width="270" height="95" rx="10" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<line x1="315" y1="180" x2="585" y2="180" stroke="#9aa6b6" stroke-width="2"/>
+<line x1="315" y1="210" x2="585" y2="210" stroke="#9aa6b6" stroke-width="2"/>
+<path d="M322,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M342,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M362,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M382,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M402,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M422,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M442,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M462,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M482,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M502,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M522,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M542,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<path d="M562,245 l16,0 l-8,10 z" fill="#ffd27a"/>
+<rect x="325" y="250" width="250" height="60" fill="url(#fire)"/>
+<path d="M610,120 L890,120 L855,150 L645,150 Z" fill="#2a3340"/>
+<path d="M620.0,240 C568.0,372.0 438.0,504.0 386.0,570 L1114.0,570 C1062.0,504.0 932.0,372.0 880.0,240 Z" fill="url(#mist)"/>
+<ellipse cx="750" cy="195" rx="140" ry="55" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<ellipse cx="750" cy="195" rx="55" ry="22" fill="#2a3340"/>
+<path d="M610,200 Q600,310 630,380 L655,380 Q630,300 632,220 Z" fill="url(#fire)"/>
+<path d="M890,200 Q900,310 870,380 L845,380 Q870,300 868,220 Z" fill="url(#fire)"/>
+<path d="M720,215 Q750,370 780,215 Z" fill="url(#fire)"/>
+<path d="M910,120 L1190,120 L1155,150 L945,150 Z" fill="#2a3340"/>
+<path d="M915.0,250 C861.0,378.0 726.0,506.0 672.0,570 L1428.0,570 C1374.0,506.0 1239.0,378.0 1185.0,250 Z" fill="url(#mist)"/>
+<rect x="920" y="150" width="260" height="26" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<path d="M926,176 q-10,40 -4,90 l10,0 q2,-40 6,-90 z" fill="url(#fire)"/>
+<path d="M1174,176 q10,40 4,90 l-10,0 q-2,-40 -6,-90 z" fill="url(#fire)"/>
+<rect x="900" y="180" width="300" height="26" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<path d="M906,206 q-10,40 -4,75 l10,0 q2,-40 6,-75 z" fill="url(#fire)"/>
+<path d="M1194,206 q10,40 4,75 l-10,0 q-2,-40 -6,-75 z" fill="url(#fire)"/>
+<rect x="880" y="210" width="340" height="26" fill="#5b6470" stroke="#9aa6b6" stroke-width="2"/>
+<path d="M886,236 q-10,40 -4,60 l10,0 q2,-40 6,-60 z" fill="url(#fire)"/>
+<path d="M1214,236 q10,40 4,60 l-10,0 q-2,-40 -6,-60 z" fill="url(#fire)"/>
+<rect x="885" y="236" width="330" height="40" fill="url(#fire)"/>
+<text x="150" y="620" fill="#ffb347" font-size="20" font-weight="600" text-anchor="middle">A. The Lantern</text>
+<text x="150" y="648" fill="#c9d4e2" font-size="15" text-anchor="middle">fat metal dome bulging down,</text>
+<text x="150" y="670" fill="#c9d4e2" font-size="15" text-anchor="middle">fire leaks out of glowing slots</text>
+<text x="150" y="692" fill="#c9d4e2" font-size="15" text-anchor="middle">all over it, like a lantern</text>
+<text x="450" y="620" fill="#ffb347" font-size="20" font-weight="600" text-anchor="middle">B. The Honeycomb</text>
+<text x="450" y="648" fill="#c9d4e2" font-size="15" text-anchor="middle">short fat drum; flat bottom is</text>
+<text x="450" y="670" fill="#c9d4e2" font-size="15" text-anchor="middle">hundreds of small hex nozzles:</text>
+<text x="450" y="692" fill="#c9d4e2" font-size="15" text-anchor="middle">fire over the whole area</text>
+<text x="750" y="620" fill="#ffb347" font-size="20" font-weight="600" text-anchor="middle">C. The Ring</text>
+<text x="750" y="648" fill="#c9d4e2" font-size="15" text-anchor="middle">fat doughnut; fire pours from</text>
+<text x="750" y="670" fill="#c9d4e2" font-size="15" text-anchor="middle">a ring-shaped slot round the edge</text>
+<text x="750" y="692" fill="#c9d4e2" font-size="15" text-anchor="middle">and the centre: a curtain</text>
+<text x="1050" y="620" fill="#ffb347" font-size="20" font-weight="600" text-anchor="middle">D. The Waterfall</text>
+<text x="1050" y="648" fill="#c9d4e2" font-size="15" text-anchor="middle">upside-down stepped plates;</text>
+<text x="1050" y="670" fill="#c9d4e2" font-size="15" text-anchor="middle">fire spills off every step's</text>
+<text x="1050" y="692" fill="#c9d4e2" font-size="15" text-anchor="middle">edge like a glowing waterfall</text>
+<text x="30" y="830" fill="#7d8a99" font-size="14">All four: held by heavy black arms/machinery from the hull, no gimbal; the 6 gimballed helpers stay as drawn. Plume = fire core + wide mist curtain.</text>
+</svg>

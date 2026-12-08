@@ -74,7 +74,7 @@ say so at the top of your reply instead of working around it.
 
 ====================================================================================================
 
-Round 29: THE RIM - the wall of homes under the lip, its glass canopy, the promenade, and placeholder boosters
+Round 29: THE RIM - the wall of homes under the lip, its glass canopy, the promenade and the machinery band
 
 three.js 0.187. Attached below: `excerpt.js` = the exact code sections involved (each headed with file + line range).
 IMPORTANT: our src files are CONCATENATED into one module in name order (no import/export between them; THREE and
@@ -156,27 +156,14 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
    so set its height to 200 (C.hullWall = 200; skirt now from lipY - 200). Remove the two old outer RING bands
    and their light strips (`ringM`/`bandM` loop) and the `C.bandM` line in update(); they would cut the canopy.
    Keep the deck band, the skirt, the cone, the vents and the dome exactly as they are.
-8. BOOSTERS (placeholders, on purpose HUGE: "we know this is impossible, so make it huge"; real design later).
-   Steven's picture: ONE massive main booster under the middle, held steady by smaller auxiliary boosters on
-   gimbals round the rim, with fire and mist pouring out over a very large area. See the updated `rim-round-plan`.
-   a) CHUNKY MACHINERY BAND: right under the cooling ring, all the way round, a band of big plain black boxes
-      (20-60 m, varied, merged into a few meshes) on the top of the skirt. Placeholder "heavy industrial stuff".
-   b) 6 AUXILIARY BOOSTERS hung from that band, evenly round just inside the lip (radius ~2350), rotated 30 deg
-      off the airlock so none hangs under the pad. Each ~200 m across, ~300 m tall, a tapered bell in a big
-      GIMBAL RING (two pivots), tilted a few degrees in toward the centre. They slowly swivel +-3-5 deg, out of
-      phase, as if correcting and holding the main booster steady (rotate their 6 groups in update(): cheap).
-   c) THE MAIN BOOSTER under the centre: mounted on a block of chunky black machinery round the hull's bottom
-      disc, a stepped bell that flares out to ~1 km across at the nozzle, ~900 m tall, 3-4 thick hoop bands, dark
-      metal. The core vent (ventM disc under the centre) becomes the glow deep in its throat: keep ventM in use
-      (update() animates C.ventM.opacity). It must not cover the 8 lift vents on the cone.
-   d) FIRE + MIST: from every nozzle a white-hot core fading to orange (additive), then a wide churning curtain of
-      exhaust mist that spreads out and down (the main one ~3 km wide, fading out 2-3 km below the city; the
-      auxiliaries smaller). Build each plume from a few big soft layers (cones / crossed billboards) with ONE
-      shared scrolling canvas-noise texture moved by cityU.uTime, depthWrite off. Keep overdraw low: at most 4
-      layers for the main plume, 2 per auxiliary, cheap fragment shaders. Slow pulse. NO lights.
+8. CHUNKY MACHINERY BAND: right under the cooling ring, all the way round, a band of big plain black boxes
+   (20-60 m, varied, merged into a few meshes) on the top of the skirt. Placeholder "heavy industrial stuff".
+   The boosters will hang from it NEXT round (round 30): the boosters in `rim-round-plan` are NOT this round.
+   Leave room: no boxes in 6 gaps of ~250 m, evenly round at angles 30, 90, 150, 210, 270, 330 deg from the
+   airlock (where the 6 auxiliary boosters will hang), and keep the hull's bottom disc under the centre clear.
 9. FAR VERSION (foundation rule: ships with the asset). From > ~3 km away the whole rim (wall, canopy, promenade,
    fins, industry band) is a few merged meshes with the wall shader only: <= 15 draw calls and 60k triangles
-   including the boosters. Near pools switch off. Use `farLayer(m, key, kU)` on every material, like the hull.
+   including the machinery band. Near pools switch off. Use `farLayer(m, key, kU)` on every material, like the hull.
 
 ## Do NOT
 - Move or change anything on the surface, the dome, the Sky Well, the apartment, the Wedge pad, the airlock pad
@@ -184,7 +171,7 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
 - Add any THREE light, or hide/show anything holding one. Glow = emissive / additive only.
 - Use Math.random() in placement; use rng(seed). No per-frame allocations. No shader built after the title screen
   (make every mesh at build time, even empty/hidden, or call WARMUP.compileObject when created).
-- Do the glass rail along the lip top, the real Earth view below, frost, robots, sound or the FINAL booster design.
+- Do the glass rail along the lip top, the real Earth view below, frost, robots, sound or ANY booster (round 30).
   (Later rounds.)
 
 ## Budget (the rim is one of the big items the foundation's kept-back 30% is for)
@@ -194,7 +181,7 @@ At the worst rim spot (standing on the promenade at a plaza, looking along the r
 ## ACCEPTANCE CHECK (answer each line at the top of your reply)
 1. From outside (e.g. 4 km out, level with the lip) the rim reads like Steven's sketch: dome lands on the lip,
    the canopy bulges out from under it, homes behind glass, promenade at the base, industry + cooling band below,
-   the huge main booster + gimballed auxiliaries pouring fire and mist underneath; at night a glowing belt of windows with blinking red beacons.
+   the black machinery band under it; at night a glowing belt of windows with blinking red beacons.
 2. The wall face is at r = RG, 150 m from the lip down to the promenade, ~15 m deep; every home has an outer window.
 3. 32 fins with numbers 1-32, lift cores with moving cabins, a plaza at each fin; fin 1 is the airlock fin and
    nothing cuts through the canopy or the pad.
@@ -219,7 +206,7 @@ FILE: 33g-skycity-gemini.js
 ```
 One block per change; keep each SEARCH small (just enough lines to be unique). SEARCH must match the excerpt
 exactly. Then a short summary: what you built, the numbers (draw calls, tris near/far), and how to look at it
-(a camera spot outside, one on the promenade, one below the city looking up at the boosters). End with END OF ROUND 29.
+(a camera spot outside, one on the promenade). End with END OF ROUND 29.
 
 
 ====================================================================================================

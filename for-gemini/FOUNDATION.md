@@ -43,7 +43,7 @@ say so at the top of your reply instead of working around it.
 5. Same seed = same city, every time. No Math.random() in placement; use the seeded generators.
 
 ## Performance gate (every round)
-- Target 60+ fps on Steven's PC (RTX-class GPU). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
+- Target 60+ fps on Steven's PC (AMD RX 9070 XT 16 GB, Chrome on Windows = ANGLE D3D11: big shaders compile slowly). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
 - No new freezes: no frame over 50 ms while flying. Build heavy things in chunks, not all on one frame.
 - Use instancing and merged geometry; far things get cheaper versions (LOD). Report tris + draw calls added.
 - Every NEW asset (building, district piece, rim home, prop, vehicle) ships WITH its own cheap far-away version

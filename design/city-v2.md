@@ -443,3 +443,12 @@ rim, compared automatically; check.py for speed.
    1 service lane per district as a wide line, freight lift + goods yard markers. Rough land-use split from the
    needs list (food mostly below in farm halls; surface ~45% nature). Needs sheet with real numbers comes later.
 4. FAR VERSION of the whole new city; check.py --accept if slower on purpose and still inside the budget.
+
+## 2026-12-08 (night) - NEEDS SHEET handed to Gemini
+- Prompt: for-gemini/needs-sheet/PROMPT.md (Gemini Deep Research, no code). Self-contained: the locked facts are
+  copied in, FOUNDATION.md left out on purpose (its code/perf rules don't apply to a research round).
+- Asks for: 10 systems (food, O2/CO2, water, power, heat, pressure, waste, homes/space incl. does the rim wall fit
+  225k, staff, safety), each with per-person -> city total -> area/floors, location, what's visible, redundancy,
+  real anchor. Plus a per-layer budget with a FIT verdict, assumptions, sources. Lift = the one big lie, excluded.
+- When it comes back, Claude checks it: anchor numbers (NASA life-support baseline per-person O2/water/food), the
+  arithmetic, fake or shaky citations, then turns it into the land-use split for stage 3.

@@ -16,12 +16,12 @@ say so at the top of your reply instead of working around it.
   farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
 - The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
   assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
-- Transport: small velomobile carts and small e-shuttles on narrow lanes, a metro on the service deck, lifts
+- Transport: small NARROW ELECTRIC CARS (1-2 seats, NOT bikes, no pedals; thin efficient wheels) and small e-shuttles on narrow lanes, a metro on the service deck, lifts
   between layers (checkpoint only on the way UP to the surface). No normal cars. No hover plates anywhere.
 - DESIGN PASSES (Steven's rule, 2026-12-08): every design step goes through all of these before it is built:
   (1) NEEDS SHEET: land/floor areas match it. (2) REALITY CHECK (below). (3) AESTHETICS: reads well from the sky,
   the street and the rim; sight lines end on something; each area has a landmark. (4) GETTING AROUND, it must be FUN:
-  bikes/carts (main lanes <= 8% grade, loops not dead ends, flat contour rides), on foot (green within ~5 min, stairs
+  narrow electric cars (main lanes <= 12% grade, fun curves + switchbacks, loops not dead ends, parking under the ridges), on foot (green within ~5 min, stairs
   and funiculars on steep bits, trails), flying (open corridors, landing pads, no surprise obstacles). (5) RENDER
   COST: fits the CITY BUDGET, has a far version, repeats are instanced, interiors only when near.
 - REALITY CHECK (Steven's rule, 2026-12-08): every new piece must pass "would this work in real life?" before it

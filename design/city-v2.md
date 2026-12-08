@@ -563,3 +563,8 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   far) + vertex-shader sway for the breeze; buildings merged per chunk; cutout interiors only when within ~500 m;
   mist = cheap height fog in valleys; waterfall = textured card. The mound hides the far side from the ground
   (free saving). Verdict: fits the budget if those rules hold.
+- CORRECTION (Steven 2026-12-08): the "carts" are NOT bikes. They are small NARROW ELECTRIC CARS (1-2 seats, no
+  pedals, thin efficient wheels). So grades up to ~12% are fine (SF streets go far steeper); the ridge-tip bluff is
+  now an AESTHETIC choice only. Fun driving = curves, switchbacks down the valley sides, THE CIRCUIT ring road
+  crossing all 3 valleys on bridges, the crown -> lake shore descent. Parking + charging in the hollow mound under
+  the ridges (ramps down). Lanes ~3 m per direction. Earlier "bike lane" wording in these notes = car lanes.

@@ -1609,10 +1609,11 @@ void main() {
     // Steven: "a little bit of [Takram] clouds over the city, just some haze and interest".
     // Takram's layers wrap the whole planet (a layer at 18 km would fill the sky outside the
     // dome too), so this is a cheap stand-in: ~16 slow, soft, sun-lit puffs drifting between the
-    // tower tops, one instanced draw. ?haze=0 turns it off.
+    // tower tops, one instanced draw. OFF by default since 12-08 (Steven: the flat puffs made the sky
+    // look "bad bad"); ?haze=1 brings them back.
     let cityHaze = null;
     const buildCityHaze = (C) => {
-      if (/[?&]haze=0/.test(location.search)) return null;
+      if (!/[?&]haze=1/.test(location.search)) return null;
       const N = 16, rnd = rng(4242);
       const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
       const a = new Float32Array(N * 4);

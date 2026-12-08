@@ -303,26 +303,32 @@
     position: fixed;
     inset: 0;
     z-index: 20;
-    display: grid;
-    place-items: center;
-    padding-block: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-block: calc(16px + env(safe-area-inset-top, 0px)) calc(22px + env(safe-area-inset-bottom, 0px));
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
-    background: rgba(6, 6, 8, 0.6);
+    background: none; /* no dimming (Steven 12-08): watch the sky change while you drag the time */
   }
 
   .menu-panel {
-    width: min(30rem, 100%);
-    max-height: 100%;
+    width: min(64rem, 100%);
+    max-height: min(46vh, 100%);
     overflow-y: auto;
-    padding: 20px;
+    padding: 16px 22px 18px;
     border: 1px solid var(--panel-edge);
     border-radius: 18px;
-    background: rgba(20, 20, 24, 0.96);
+    background: rgba(16, 16, 20, 0.9);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
     display: grid;
-    gap: 18px;
+    gap: 14px;
     user-select: text;
   }
+  .menu-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 16px 28px; align-items: start; }
+  .menu-grid .wide { grid-column: 1 / -1; }
 
   .menu-head { display: flex; justify-content: space-between; align-items: center; }
   .menu-head h2 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 1.4rem; }
@@ -383,10 +389,6 @@
   /* ---------- Performance / FPS overlay ---------- */
   /* Time of day: bottom left, just white text, icons and a slim slider. */
   .tod-bar {
-    position: fixed;
-    left: max(22px, env(safe-area-inset-left, 0px));
-    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-    z-index: 12;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -394,11 +396,7 @@
     font: 500 20px/1 system-ui, "Segoe UI", sans-serif;
     letter-spacing: 0.01em;
     font-variant-numeric: tabular-nums;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-    opacity: 0.82;
-    transition: opacity 200ms ease;
   }
-  .tod-bar:hover { opacity: 1; }
   .tod-bar[hidden] { display: none; }
   .tod-bar #todLabel { min-width: 92px; }
   .tod-bar button {
@@ -421,7 +419,9 @@
     --p: 50%;
     -webkit-appearance: none;
     appearance: none;
-    width: 300px;
+    flex: 1;
+    width: auto;
+    max-width: none;
     height: 6px;
     margin: 0;
     border-radius: 999px;
@@ -513,7 +513,7 @@
 </div>
 <div class="stick touch-only" id="stick" hidden><div class="knob"></div></div>
 <p class="hint-bar" id="hint" hidden></p>
-<div class="tod-bar" id="todBar" hidden><button id="todPlay" aria-label="Play / pause the day" title="Play / pause the day"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" hidden><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button><span id="todLabel"></span><input type="range" id="todSlider" min="0" max="24" step="0.01" aria-label="Time of day"><button id="todSpeed" title="Day speed"></button></div>
+
 
 <div class="menu" id="menu" hidden>
   <div class="menu-panel" role="dialog" aria-label="Settings">
@@ -523,6 +523,19 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
+    <div class="menu-grid">
+    <section class="wide">
+      <h3>Time of day</h3>
+      <div class="tod-bar" id="todBar"><button id="todPlay" aria-label="Play / pause the day" title="Play / pause the day"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" hidden><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button><span id="todLabel"></span><input type="range" id="todSlider" min="0" max="24" step="0.01" aria-label="Time of day"><button id="todSpeed" title="Day speed"></button></div>
+    </section>
+    <section>
+      <h3>Graphics</h3>
+      <div class="seg" id="qualitySeg">
+        <button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra">Ultra</button>
+      </div>
+      <p class="small" id="qualityNote" style="margin:0;color:var(--faint);font-size:0.72rem"></p>
+      <div class="row"><label for="fpsToggle">Show FPS counter (<kbd>F3</kbd>)</label><input type="checkbox" id="fpsToggle" class="fps-check" checked></div>
+    </section>
     <section hidden>
       <h3>Go to</h3>
       <div class="rooms" id="roomList"></div>
@@ -531,14 +544,6 @@
       <div class="seg" id="weatherSeg">
         <button data-w="clear">Clear</button><button data-w="cloudy">Cloudy</button><button data-w="rain">Rain</button><button data-w="storm">Storm</button>
       </div>
-    </section>
-    <section hidden>
-      <h3>Quality</h3>
-      <div class="seg" id="qualitySeg">
-        <button data-q="auto">Auto</button><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra">Ultra</button>
-      </div>
-      <p class="small" id="qualityNote" style="margin:0;color:var(--faint);font-size:0.72rem"></p>
-      <div class="row"><label for="fpsToggle">Show FPS counter (<kbd>F3</kbd>)</label><input type="checkbox" id="fpsToggle" class="fps-check" checked></div>
     </section>
     <section>
       <h3>Comfort and sound</h3>
@@ -555,6 +560,7 @@
         <dt><kbd>F</kbd></dt><dd>Interact</dd>
       </dl>
     </section>
+    </div>
     <button class="resume" id="resume">Back to the gallery</button>
   </div>
 </div>
@@ -5667,10 +5673,11 @@ void main() {
     // Steven: "a little bit of [Takram] clouds over the city, just some haze and interest".
     // Takram's layers wrap the whole planet (a layer at 18 km would fill the sky outside the
     // dome too), so this is a cheap stand-in: ~16 slow, soft, sun-lit puffs drifting between the
-    // tower tops, one instanced draw. ?haze=0 turns it off.
+    // tower tops, one instanced draw. OFF by default since 12-08 (Steven: the flat puffs made the sky
+    // look "bad bad"); ?haze=1 brings them back.
     let cityHaze = null;
     const buildCityHaze = (C) => {
-      if (/[?&]haze=0/.test(location.search)) return null;
+      if (!/[?&]haze=1/.test(location.search)) return null;
       const N = 16, rnd = rng(4242);
       const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1));
       const a = new Float32Array(N * 4);

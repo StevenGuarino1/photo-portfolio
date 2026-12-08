@@ -18,7 +18,9 @@ someone can build from, with real reference places behind them. Not prose.
   Land plan: a CROWN on the hilltop (towers, university, hospital, springs plaza), the city on 3 RIDGES running
   down from the crown to the edge, and 3 wide gentle U-VALLEYS between them (south = terraced farms + glass grow
   towers, north = forest, west = 3 stepped lakes with dams). Slopes: gentle on the ridges and crown, steeper
-  near the edge. Say what slope limits change the answer.
+  near the edge (average ~10%). Give rules per slope band: 0-5%, 5-10%, 10-15%, over 15%.
+- CUTOUTS: a few big open holes in the ridges drop one floor into a sunlit mall/metro floor below (the biggest,
+  the "Sky Well", is a few hundred metres across). Say how blocks and streets should meet a cutout's edge.
 - PEOPLE ON THE SURFACE: ~75,000 (wealthy). The other 225,000 live in a rim wall and underground - NOT part of
   this sheet, except as daytime visitors/workers coming up (say how that changes street and plaza sizes).
 - SURFACE SPLIT (from an earlier research round): homes 5.0 km2, lanes/plazas/yards 2.5, civic + hospital +
@@ -57,11 +59,16 @@ someone can build from, with real reference places behind them. Not prose.
 6. THE KIT: a list of 10-15 reusable building types that could build the whole surface (name, footprint W x D,
    floors, floor height, roof type, ground-floor use, which zones use it, rough count needed). This is the most
    important section.
-7. SUM CHECK: one table per zone with area, number of blocks, number of buildings by kit type, homes, people.
+7. STREET DETAILS: spacing of street trees, lamps, benches, bike racks and cart charging spots; kerb or no
+   kerb; paving. Also ROOFS: the city is seen from above all the time (from the crown and when flying), so say
+   what real roofs should look like (gardens, solar, terraces, plant rooms) and what share of each.
+8. SUM CHECK: one table per zone with area, number of blocks, number of buildings by kit type, homes, people.
    Total must match ~75,000 people and the surface split above (say clearly where it doesn't).
 
 ## Format
 - Tables first, short notes after. Metres, m2, hectares. Every number gets a source or a "rule of thumb" label.
 - Mark anything you assumed. Don't redesign the land plan, heights or transport; flag problems instead.
+- After the sum check, repeat the street types, the zone rules and the building KIT as plain CSV tables (one row
+  per item, metres), so they can go straight into code.
 - End with a short list of "things that will look wrong if we get them wrong" (e.g. streets too wide, blocks
   too big for walking, towers too close).

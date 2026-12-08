@@ -12363,7 +12363,7 @@ function buildSkyDome(opts) {
   }
 
   // 2b. Heavy Arched Gate Portal (dark iron, matching uDoor cutout in glass)
-  {
+  if (!C.clear) { // (mound round stage 2, Steven: scrap the arch; the airlock block fills the opening)
     const toPortalWorld = (g) => {
       const pa = g.attributes.position;
       for (let i = 0; i < pa.count; i++) {
@@ -17158,6 +17158,9 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground, ~17 deg at the lip
     };
     C.moundY = moundY;
+    // (Claude 12-08, stage 2) Old filler districts off (Steven: scrap them); ?filler=1 brings them back.
+    C.clear = !/[?&]filler=1/.test(location.search);
+    C.domeH = 1300; // dome height over the lip: top ~1.1 km over the centre, ~400 m clear over the 700 m spire
     const kU = { value: 16 };
     const root = new THREE.Group();
     root.position.set(C.x, C.y, C.z);
@@ -17166,6 +17169,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     const add = (mesh, order, parent = root) => {
       mesh.frustumCulled = false;
       mesh.userData.order = order; // 0 solid, 1 glass
+      if (C.addOff) return mesh; // (stage 2) a cleared landmark: made (its materials still update), not shown
       parent.add(mesh);
       parts.push(mesh);
       return mesh;
@@ -17232,6 +17236,14 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
         return length(uv) - wellR(atan(uv.y, uv.x));
       }`;
     C.wellR = wellR; C.wellMargin = wellMargin; C.wellPtUV = wellPtUV;
+    // (stage 2) kept-zone distance in GLSL (needs wellGLSL first); < 0 inside Downtown + 150 m round the Sky Well
+    const keepGLSL = `
+      float keepDXZ(vec2 p) {
+        vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)})));
+        float th = atan(uv.y, uv.x);
+        float rd = 635.0 + 32.0 * sin(3.0 * th + 0.7) + 14.0 * sin(5.0 * th) + 30.0;
+        return min(length(uv) - rd, wellMarginXZ(p) - 150.0);
+      }`;
     const GTOWER = { c: [-1148, 351] };
     const MUSEUM = { c: [1009, -788] };
     const PADS = [pol(274, 1200), pol(287, 1215), pol(300, 1195)];
@@ -17335,7 +17347,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       h *= sm((wellMargin(u, v) - 52) / 70);
       if (u > 900 && Math.abs(v) < 60) h *= sm((Math.abs(v) - 30) / 30);
       h *= 1 - sm((r - 1255) / 155);
-      return h + moundY(r);
+      return h;
     };
     const gradH = (u, v) => {
       const e = 8;
@@ -17985,6 +17997,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     })();
 
     C.roads = roadGen;
+    const ROADS0 = roadGen; // H and onRoad index the full graph (C.roads gets trimmed to Downtown in stage 2)
 
     // Spatial hash over C.roads for fast O(1) road-distance queries, H grading, lamps & trees
     const RCELL = 36;
@@ -18006,8 +18019,8 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       const arr = roadGrid.get(rk(Math.floor(u / RCELL), Math.floor(v / RCELL)));
       if (!arr) return false;
       for (const idx of arr) {
-        const [ia, ib, w] = C.roads.edges[idx];
-        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const [ia, ib, w] = ROADS0.edges[idx];
+        const a = ROADS0.nodes[ia], b = ROADS0.nodes[ib];
         const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
         const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / d2)) : 0;
         if (Math.hypot(u - a[0] - dx * k, v - a[1] - dy * k) < w * 0.5 + pad) return true;
@@ -18037,7 +18050,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
         for (let i = 0; i < nodeY.length; i++) nodeY[i] = next[i];
       }
     }
-    const H = (u, v) => {
+    const Hold = (u, v) => {
       let h = Hbase(u, v);
       const r = Math.hypot(u, v);
       if (r < 520 || r > 1380) return h;
@@ -18045,9 +18058,9 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       if (!arr) return h;
       let wSum = 0, hSum = 0;
       for (const idx of arr) {
-        const [ia, ib, width, cls] = C.roads.edges[idx];
+        const [ia, ib, width, cls] = ROADS0.edges[idx];
         if (cls === "alley") continue;
-        const a = C.roads.nodes[ia], b = C.roads.nodes[ib];
+        const a = ROADS0.nodes[ia], b = ROADS0.nodes[ib];
         const dx = b[0] - a[0], dy = b[1] - a[1], d2 = dx * dx + dy * dy;
         const k = d2 > 1e-6 ? Math.min(1, Math.max(0, ((u - a[0]) * dx + (v - a[1]) * dy) / d2)) : 0;
         const d = Math.hypot(u - a[0] - dx * k, v - a[1] - dy * k);
@@ -18064,6 +18077,41 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       }
       return h;
     };
+
+    // ---------- (Claude 12-08, stage 2) Organic land: snow-globe mound + valleys running out from the centre ----------
+    // Steven: 'the spoke from the centre is the centre of a valley' - stand in one and the core towers sit at its head.
+    // Kept zone (Downtown + the Sky Well) keeps the old ground exactly; it blends to the new land over 180 m.
+    const downD = (u, v) => Math.hypot(u, v) - (rD(Math.atan2(v, u)) + 30);
+    const keepD = (u, v) => Math.min(downD(u, v), wellMargin(u, v) - 150);
+    C.downD = downD; C.keepD = keepD;
+    const VALLEYS = [0, 52, 175, 225, 272, 318].map((d, k) => ({ a: d * DEG, k })); // 0 = the airlock; none toward the Sky Well (121)
+    C.valleys = VALLEYS.map((V) => V.a / DEG);
+    const Horg = (u, v) => {
+      const r = Math.hypot(u, v), th = Math.atan2(v, u);
+      const edge = 1 - sm((r - (C.RG - 170)) / 160); // relief fades out so the lip stays level
+      let h = -C.MH * Math.pow(Math.max(0, r - 400) / (C.RG - 400), 2);
+      let vk = 0;
+      for (const V of VALLEYS) {
+        const ax = V.a + 0.07 * Math.sin(r / 330 + V.k * 1.7) + 0.025 * Math.sin(r / 120 + V.k * 2.3); // gentle meander
+        const w = 80 + 0.16 * r, d = Math.abs(angDiff(th, ax)) * r;
+        if (d < w) vk = Math.max(vk, sm(1 - d / w));
+      }
+      const dep = 48 * sm((r - 620) / 600) * edge;
+      const ridge = (12 + 14 * fbm2(u / 260 + 3.3, v / 260 - 1.1)) * sm((r - 700) / 450) * edge;
+      h += -dep * vk + ridge * (1 - vk);
+      h += ((fbm2(u / 310 - 4.2, v / 310 + 2.6) - 0.5) * 16 + (noise2(u / 85, v / 85) - 0.5) * 4) * edge * sm((r - 500) / 300);
+      return h;
+    };
+    const H = C.clear
+      ? (u, v) => {
+          const kd = keepD(u, v);
+          if (kd <= 0) return Hold(u, v);
+          const o = Horg(u, v);
+          if (kd >= 180) return o;
+          const w = sm(kd / 180);
+          return Hold(u, v) * (1 - w) + o * w;
+        }
+      : (u, v) => Hold(u, v) + moundY(Math.hypot(u, v));
     C.H = H;
 
     // ---------- Half-Edge Planar Face Extraction -> Blocks -> Recursive OBB Lots ----------
@@ -18442,6 +18490,13 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     C.lots = lots;
     C.polyLots = polyLots;
     C.onBlocks = (u, v) => faces.some((f) => Math.hypot(u - f.center[0], v - f.center[1]) < Math.max(f.obb.w, f.obb.h) * 0.65 && pointInPoly([u, v], f.walk));
+    if (C.clear) {
+      // (stage 2) only Downtown's lots, blocks and streets stay; the rest of the old layout is gone
+      const inDown = (x) => x.dd?.id === "down";
+      for (const arr of [lots, polyLots, blocks]) { const k = arr.filter(inDown); arr.length = 0; arr.push(...k); }
+      const kf = faces.filter((f) => downD(f.center[0], f.center[1]) < 0); faces.length = 0; faces.push(...kf);
+      C.roads = { nodes: ROADS0.nodes, edges: ROADS0.edges.filter(([a, b]) => downD(...ROADS0.nodes[a]) < 0 && downD(...ROADS0.nodes[b]) < 0) };
+    }
     C.layout = { rD, rO, CANAL, PLAZA, AV, HILL, OLDHILL, BOWL, WELL, MUSEUM, GTOWER, PADS, RIMK, LEVEL, HEARTS };
     C.carSpawn = [1148, -9];
 
@@ -19076,6 +19131,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       stoneM, metalM, whiteM, greenM, glowM, CANAL, landmarks,
     });
 
+    C.addOff = C.clear; // (stage 2) Engine Core .. canal: old filler landmarks, not shown
     // Engine Core at (-468, -599) + inner safety barrier on the Overlook Loop
     {
       const coreM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffb070 }), "cityCore", kU);
@@ -19422,10 +19478,13 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       C.canalAt = at;
       landmarks.push({ name: "Canal bridges", u: at(best.s).u, v: at(best.s).v });
     }
+    C.addOff = false;
+    if (C.clear) { C.inRim = () => false; C.canalD = () => 1e9; C.bridges = []; }
 // ---------- Street Lamps (derived from block edges, strictly clear of C.roads) ----------
     {
       const lamps = [];
       const addLamp = (u, v) => {
+        if (C.clear && downD(u, v) > 0) return;
         if (Math.hypot(u, v) > C.R - 18) return;
         if (onRoad(u, v, 0.9)) return;
         if (wellMargin(u, v) < 4.5) return;
@@ -19681,6 +19740,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       const pts = [];
       const r = rng(905);
       const addTree = (u, v) => {
+        if (C.clear && keepD(u, v) > 0) return;
         if (Math.hypot(u, v) > C.R - 18) return;
         if (onRoad(u, v, 2.2)) return;
         if (wellMargin(u, v) < 8.5) return;
@@ -19976,7 +20036,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
           }
         }
       };
-      for (const rr of [C.R - 45, C.R - 28, C.R - 14]) chords(0, 0, rr, 42, 1, 0);
+      if (!C.clear) for (const rr of [C.R - 45, C.R - 28, C.R - 14]) chords(0, 0, rr, 42, 1, 0);
       // (Organic Sky Well promenade, bridge & shaft walkers are built in 33w-skywell.js)
 
       const colored = (g, hex) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex); const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); return g; };
@@ -20121,7 +20181,8 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
         const base = { down: [82, 80, 75], plaza: [82, 80, 75], works: [74, 70, 62], harb: [76, 78, 74], park: [56, 76, 40] };
         for (let u = -RIM.r0; u < RIM.r0; u += STEP) for (let v = -RIM.r0; v < RIM.r0; v += STEP) {
           if (Math.hypot(u, v) > RIM.r0 - 1) continue;
-          const c = base[district(u, v)] || [62, 78, 46];
+          const dId = district(u, v);
+          const c = C.clear && dId !== "plaza" && (dId !== "down" || downD(u, v) > -60) ? [62, 78, 46] : base[dId] || [62, 78, 46]; // (stage 2) grass where the filler was
           const k = 0.9 + rr() * 0.16 + 0.08 * Math.sin(u / 37 + Math.cos(v / 53) * 2);
           g.fillStyle = `rgb(${(c[0] * k) | 0},${(c[1] * k) | 0},${(c[2] * k) | 0})`;
           g.fillRect(u - 0.5, v - 0.5, STEP + 1, STEP + 1);
@@ -20251,6 +20312,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
             return best;
           }
           bool cityHole(vec2 p) {
+            ${C.clear ? "return false;" : ""}
             if (canalD(p) < ${CANAL_W.toFixed(1)}) return true;
             float r = length(p);
             if (r > ${(RIM.r0 - 0.5).toFixed(1)} && r < ${(RIM.r1 + 0.5).toFixed(1)}) {
@@ -20306,31 +20368,47 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
             f = f * f * (3.0 - 2.0 * f);
             return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), f.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0)), f.x), f.y);
           }
-          ` + wellGLSL + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || wellMarginXZ(vG) < 3.5 || cityHole(vG)) discard;
+          ` + wellGLSL + keepGLSL + holeGLSL).replace("#include <clipping_planes_fragment>", `if (length(vG) > ${(C.R - 1).toFixed(1)} || wellMarginXZ(vG) < 3.5 || cityHole(vG)${C.clear ? " || keepDXZ(vG) > 0.0" : ""}) discard;
           #include <clipping_planes_fragment>`);
       };
       gM.customProgramCacheKey = () => "cityGround6";
       add(new THREE.Mesh(gg, gM), 0);
     }
 
-    // ---------- New land: the mound ring from the old edge (C.R) out to the lip (C.RG) ----------
-    // (Claude 12-08, stage 1) Plain placeholder ground (Steven's rule: placeholders until he describes it).
-    // Starts 0.2 m inside the old sheet's edge (it discards past C.R - 1), so no crack along the seam.
+    // ---------- New land (stage 1 ring, stage 2 the whole organic land round the kept district) ----------
+    // Plain placeholder ground (Steven's rule), shaded by slope and by valley vs ridge. With the filler cleared it
+    // covers everything outside the kept zone (the old textured sheet keeps Downtown + the Sky Well surround).
     {
-      const RS = 720, RR = 100;
-      const og = new THREE.RingGeometry(C.R - 1.2, C.RG, RS, RR).rotateX(-Math.PI / 2);
-      const pa = og.attributes.position, col = new Float32Array(pa.count * 3);
-      const base = new THREE.Color(0x6f7c55), dirt = new THREE.Color(0x857a5e), c = new THREE.Color();
+      const r0 = C.clear ? 120 : C.R - 1.2;
+      const og = new THREE.RingGeometry(r0, C.RG, 720, C.clear ? 250 : 100).rotateX(-Math.PI / 2);
+      const pa = og.attributes.position;
+      const base = new Float32Array(pa.count);
       for (let i = 0; i < pa.count; i++) {
         const x = pa.getX(i), z = pa.getZ(i), r = Math.hypot(x, z);
-        pa.setY(i, moundY(r) + 0.04);
-        const n = fbm2(x / 140 + 7.1, z / 140 - 3.3);
-        c.copy(base).lerp(dirt, Math.min(1, Math.max(0, (n - 0.35) * 1.6))).multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
+        pa.setY(i, H(x * D.x + z * D.y, x * P.x + z * P.y) + 0.04);
+        base[i] = -C.MH * Math.pow(Math.max(0, r - 400) / (C.RG - 400), 2);
+      }
+      og.computeVertexNormals();
+      const na = og.attributes.normal, col = new Float32Array(pa.count * 3);
+      const grass = new THREE.Color(0x6f7c55), lush = new THREE.Color(0x587545), dry = new THREE.Color(0x8a8463), rock = new THREE.Color(0x77706a), c = new THREE.Color();
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), z = pa.getZ(i), rel = pa.getY(i) - base[i], slope = 1 - na.getY(i);
+        c.copy(grass).lerp(lush, Math.min(1, Math.max(0, -rel / 30))).lerp(dry, Math.min(1, Math.max(0, (rel - 6) / 18)) * 0.7);
+        c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.06) / 0.1)) * 0.8);
+        c.multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
         col.set([c.r, c.g, c.b], i * 3);
       }
       og.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      og.computeVertexNormals();
       const oM = farLayer(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.3 }), "cityGroundOuter", kU);
+      if (C.clear) {
+        const oPrev = oM.onBeforeCompile;
+        oM.onBeforeCompile = (sh, rr) => {
+          oPrev(sh, rr);
+          sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vOG;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvOG = position.xz;");
+          sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vOG;\n" + wellGLSL + keepGLSL)
+            .replace("#include <clipping_planes_fragment>", "if (keepDXZ(vOG) < 0.0) discard;\n#include <clipping_planes_fragment>");
+        };
+      }
       C.groundOuterM = oM;
       add(new THREE.Mesh(og, oM), 0);
     }
@@ -20376,13 +20454,16 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
           #include <clipping_planes_fragment>`);
       };
       hullSkin(hullM, "cityHull3");
-      add(new THREE.Mesh(new THREE.CylinderGeometry(C.R, C.R * 0.32, 130 * S, 160, 1, true).translate(0, -71 * S, 0), hullM), 0);
+      // (stage 2) the old cone now starts at r 1350 (same slope and segments = same surface under the Sky Well,
+      // which reaches r ~1335); the new skirt takes over from there so the valleys have room above the hull
+      const rJ = 1350, yJ = coneY(rJ), yB = -136 * S;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.R * 0.32, yJ - yB, 160, 1, true).translate(0, (yJ + yB) / 2, 0), hullM), 0);
       add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
       // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
       // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
       // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
       {
-        const WALL = 300, rJ = 1420, yJ = coneY(rJ), yF = C.lipY - WALL;
+        const WALL = 300, yF = C.lipY - WALL;
         C.hullWall = WALL;
         add(new THREE.Mesh(new THREE.CylinderGeometry(C.RG, C.RG, WALL - 6 * S, 360, 1, true).translate(0, C.lipY - 6 * S - (WALL - 6 * S) / 2, 0), hullM), 0);
         add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
@@ -20433,6 +20514,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       // lip (domeG at lipY). Writes (C.domeM ...) still land on C.
       const domeG = new THREE.Group();
       domeG.position.y = C.lipY;
+      domeG.scale.y = C.domeH / (C.RG - 1.5); // (stage 2) a lower lid: room over the towers, not a 2.5 km bubble
       root.add(domeG);
       C.domeG = domeG;
       const Cdome = new Proxy(C, { get: (o, k) => (k === "R" ? o.RG : o[k]), set: (o, k, v) => { o[k] = v; return true; } });
@@ -20442,8 +20524,8 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       const bm = farLayer(new THREE.MeshBasicMaterial({ map: beamTex, color: 0xbfe0ff, transparent: true, opacity: 0.15, depthWrite: false, fog: false, side: THREE.DoubleSide, toneMapped: false }), "cityBeam", kU);
       bm.blending = THREE.AdditiveBlending;
       const beam = add(new THREE.Mesh(new THREE.CylinderGeometry(6, 1.6, 1600, 24, 1, true).translate(0, 900, 0), bm), 1);
-      const [bx2, bz2] = toXZ(C.R + 118, 0);
-      beam.position.set(bx2, 0, bz2);
+      const [bx2, bz2] = toXZ(C.clear ? C.RG + 60 : C.R + 118, 0);
+      beam.position.set(bx2, C.clear ? C.lipY - 6 : 0, bz2); // the pad beacon
       C.beamM = bm;
     }
     R.add(root);
@@ -20503,7 +20585,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     }
 
     // (Claude, 12-06) Real houses in the Old Quarter, streamed in round you (?kit=0: boxes only).
-    const kit = /[?&]kit=0/.test(location.search) ? null : kitHouses({
+    const kit = C.clear || /[?&]kit=0/.test(location.search) ? null : kitHouses({
       lots: [...lots, ...polyLots].filter((l) => l.dd.id === "old"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes,
     });
     C.kit = kit;
@@ -20555,8 +20637,12 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     const D = C.D, Pv = C.P;
     const UV = (x, z) => [(x - C.x) * D.x + (z - C.z) * D.y, (x - C.x) * Pv.x + (z - C.z) * Pv.y];
     const XZ = (u, v) => [C.x + D.x * u + Pv.x * v, C.z + D.y * u + Pv.y * v];
-    const Y = C.y + 28;
-    const half = 17, padU = C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
+    // (Claude 12-08, stage 2, Steven: 'the bridge sucks, scrap it') With the filler cleared the pad sits on the outer
+    // ledge and a plain AIRLOCK block in the dome's foot leads in (placeholder). ?filler=1 = the old bridge + ramp.
+    const CL = C.clear;
+    const Y = CL ? C.y + C.lipY - 6 : C.y + 28;
+    const half = 17, padU = CL ? C.RG + 60 : C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
+    const AL = { u0: C.RG - 26, uR: C.RG - 4, u1: padU - half, w: 20, top: C.y + C.lipY + 24 }; // airlock block
     const [x, z] = XZ(padU, 0);
     const rot = Math.atan2(-D.y, D.x);
     const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
@@ -20599,7 +20685,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       for (let k = 0; k < 3; k++) { const x2 = 80 + k * 60; g.beginPath(); g.moveTo(x2 + 58, N / 2 - 70); g.lineTo(x2 + 18, N / 2); g.lineTo(x2 + 58, N / 2 + 70); g.lineTo(x2 + 40, N / 2 + 70); g.lineTo(x2, N / 2); g.lineTo(x2 + 40, N / 2 - 70); g.fill(); }
       g.fillStyle = "#f2efe6"; g.font = "bold 120px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillText("1", N / 2, N / 2);
-      g.font = "bold 44px system-ui, sans-serif"; g.fillText("SKY CITY · GATE PAD", N / 2, N - 90);
+      g.font = "bold 44px system-ui, sans-serif"; g.fillText(CL ? "SKY CITY · AIRLOCK PAD" : "SKY CITY · GATE PAD", N / 2, N - 90);
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
       return t;
@@ -20612,11 +20698,13 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       top.position.set(cx, Y, cz); top.receiveShadow = true;
     }
     for (const [u0, u1, v0, v1] of [[padU - half, padU + half, -half - 0.3, -half], [padU - half, padU + half, half, half + 0.3], [padU + half, padU + half + 0.3, -half - 0.3, half + 0.3]]) box(u0, u1, v0, v1, Y - 0.9, Y - 0.6, glowM);
-    for (const [du, dv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [C.R + 0.5, dv * (half + 14), C.y - 18], 0.55, metalM);
-      rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [padU, 0, Y - 18], 0.35, metalM);
+    if (!CL) {
+      for (const [du, dv] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [C.R + 0.5, dv * (half + 14), C.y - 18], 0.55, metalM);
+        rodAt([padU + du * (half - 2), dv * (half - 2), Y - 1.2], [padU, 0, Y - 18], 0.35, metalM);
+      }
+      rodAt([padU, 0, Y - 18], [C.R + 0.5, 0, C.y - 22], 0.8, metalM);
     }
-    rodAt([padU, 0, Y - 18], [C.R + 0.5, 0, C.y - 22], 0.8, metalM);
     const padLamps = [];
     for (let k = -4; k <= 4; k++) for (const [du, dv] of [[half - 0.4, k * 4], [k * 4, half - 0.4], [k * 4, -half + 0.4]]) {
       const [lx, lz] = XZ(padU + du, dv);
@@ -20653,68 +20741,84 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
       sock.position.set(wx2, Y + 5.7, wz2);
       sock.onBeforeRender = () => { const t = performance.now() / 1000; sock.rotation.set(0, rot + 2.2 + Math.sin(t * 0.7) * 0.25, -0.25 + Math.sin(t * 2.3) * 0.08); };
     }
-    box(rampU1, padU - half, -BW, BW, Y - 1.4, Y - 0.02, darkM);
-    {
-      const len = rampU1 - rampU0, drop = Y - C.y;
+    if (!CL) {
+      box(rampU1, padU - half, -BW, BW, Y - 1.4, Y - 0.02, darkM);
+      {
+        const len = rampU1 - rampU0, drop = Y - C.y;
+        const o = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len, drop), 0.8, BW * 2), padM));
+        const [cx, cz] = XZ((rampU0 + rampU1) / 2, 0);
+        o.position.set(cx, C.y + drop / 2 - 0.36, cz);
+        o.rotation.set(0, rot, Math.atan2(drop, len));
+        const mapR = C.roadTex.clone(); mapR.needsUpdate = true; mapR.repeat.set(1, Math.hypot(len, drop) / 32);
+        const rTop = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, Math.hypot(len, drop)).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map: mapR, roughness: 0.85 })));
+        rTop.position.set(cx, C.y + drop / 2 + 0.06, cz); rTop.rotation.set(0, rot, Math.atan2(drop, len)); rTop.receiveShadow = true;
+      }
+      {
+        const lenB = padU - half - rampU1, map = C.roadTex.clone();
+        map.needsUpdate = true; map.repeat.set(1, lenB / 32);
+        const deck = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, lenB).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.85 })));
+        const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0); deck.receiveShadow = true; deck.position.set(cx, Y + 0.01, cz);
+      }
+      for (const sgn of [-1, 1]) {
+        box(rampU1, padU - half, sgn * (BW - 0.5) - 0.25, sgn * (BW - 0.5) + 0.25, Y - 2.6, Y - 1.4, metalM);
+        box(rampU1, padU - half, sgn * BW - 0.15, sgn * BW + 0.15, Y - 0.02, Y + 0.12, metalM);
+        box(rampU1, padU - half, sgn * BW - 0.03, sgn * BW + 0.03, Y + 0.12, Y + 1.05, railM);
+        box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 1.05, Y + 1.12, metalM);
+        box(rampU1, padU - half, sgn * BW - 0.2, sgn * BW + 0.2, Y - 0.25, Y - 0.12, glowM);
+        for (let u = rampU1 + 6; u < padU - half; u += 12) {
+          box(u - 0.06, u + 0.06, sgn * BW - 0.06, sgn * BW + 0.06, Y, Y + 4.2, metalM);
+          const [lx, lz] = XZ(u, sgn * (BW - 0.6));
+          const lamp = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.9), glowM));
+          lamp.position.set(lx, Y + 4.15, lz); lamp.rotation.y = rot;
+        }
+      }
+      const PY = { u: C.R - 7, v: 21, top: C.y + 58, foot: C.y - 14 };
+      for (const sgn of [-1, 1]) {
+        const g = new THREE.CylinderGeometry(2.2, 3.6, PY.top - PY.foot, 4, 1).rotateY(Math.PI / 4);
+        const p = add(new THREE.Mesh(g, stoneM));
+        const [px, pz] = XZ(PY.u, sgn * PY.v); p.position.set(px, (PY.top + PY.foot) / 2, pz); p.castShadow = true;
+        const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM)); cap.position.set(px, PY.top + 2, pz);
+        for (const du of [-1.1, 1.1]) box(PY.u + du - 0.12, PY.u + du + 0.12, sgn * (PY.v - 2.6) - 0.15, sgn * (PY.v - 2.6) + 0.15, C.y + 2, PY.top - 3, glowM);
+      }
+      box(PY.u - 2, PY.u + 2, -PY.v, PY.v, C.y + 38, C.y + 45, stoneM);
+      box(PY.u - 2.1, PY.u + 2.1, -PY.v, PY.v, C.y + 37.6, C.y + 38, glowM);
+      {
+        const nameTex = canvasTex(1024, 128, (g, w, h) => {
+          g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+          g.fillStyle = "#ffe3b0"; g.font = "600 84px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
+          g.fillText("S K Y   C I T Y", w / 2, h / 2 + 4);
+        }, { repeat: false });
+        const nameM = new THREE.MeshBasicMaterial({ map: nameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+        for (const s of [1, -1]) {
+          const n = add(new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), nameM));
+          const [nx, nz] = XZ(PY.u + s * 2.05, 0); n.position.set(nx, C.y + 41.5, nz); n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
+        }
+        const ring2 = add(new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 10, 48), glowM));
+        const [rx, rz] = XZ(PY.u, 0); ring2.position.set(rx, C.y + 49.5, rz); ring2.rotation.y = rot + Math.PI / 2;
+        box(PY.u - 0.4, PY.u + 0.4, -0.4, 0.4, C.y + 45, C.y + 46.5, stoneM);
+      }
+      box(C.R - 16, C.R + 2, -PY.v + 2, PY.v - 2, C.y - 2, Y - 1.4, darkM);
+      for (const y of [C.y + 6, C.y + 14, C.y + 22]) box(C.R - 16.2, C.R + 2.2, -PY.v + 2, PY.v - 2, y, y + 0.35, glowM);
+      {
+        const ends = [];
+        for (let k = 1; k <= 9; k++) ends.push(C.R + 2 + k * ((padU - half - C.R - 4) / 9));
+        for (let k = 1; k <= 3; k++) ends.push(rampU1 - k * 12);
+        for (const sgn of [-1, 1]) for (const u of ends) rodAt([PY.u, sgn * (PY.v - 1), PY.top - 2.5 - Math.abs(u - PY.u) * 0.02], [u, sgn * (BW + 0.1), Y + (u < rampU1 ? -((rampU1 - u) / (rampU1 - rampU0)) * (Y - C.y) : 0) + 1.1], 0.06, metalM);
+      }
+    } else {
+      // Airlock placeholder: one plain block straddling the dome's foot, a tunnel through it, a ramp down to the pad
+      const alM = new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.55, metalness: 0.6 });
+      const yb = Y - 8, gy = C.y + C.lipY, inner = 9; // tunnel 11 m wide, 9 m tall
+      for (const sgn of [-1, 1]) box(AL.u0, AL.u1, sgn > 0 ? BW : -AL.w, sgn > 0 ? AL.w : -BW, yb, AL.top, alM);
+      box(AL.u0, AL.u1, -BW, BW, gy + inner, AL.top, alM);
+      box(AL.uR, AL.u1, -BW, BW, yb, Y - 1.4, alM);
+      for (const u of [AL.u0, AL.u1]) box(u - 0.2, u + 0.2, -BW, BW, gy + inner - 0.6, gy + inner, glowM);
+      const len = AL.u1 - AL.uR, drop = gy - Y;
       const o = add(new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(len, drop), 0.8, BW * 2), padM));
-      const [cx, cz] = XZ((rampU0 + rampU1) / 2, 0);
-      o.position.set(cx, C.y + drop / 2 - 0.36, cz);
-      o.rotation.set(0, rot, Math.atan2(drop, len));
-      const mapR = C.roadTex.clone(); mapR.needsUpdate = true; mapR.repeat.set(1, Math.hypot(len, drop) / 32);
-      const rTop = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, Math.hypot(len, drop)).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map: mapR, roughness: 0.85 })));
-      rTop.position.set(cx, C.y + drop / 2 + 0.06, cz); rTop.rotation.set(0, rot, Math.atan2(drop, len)); rTop.receiveShadow = true;
-    }
-    {
-      const lenB = padU - half - rampU1, map = C.roadTex.clone();
-      map.needsUpdate = true; map.repeat.set(1, lenB / 32);
-      const deck = add(new THREE.Mesh(new THREE.PlaneGeometry(BW * 2, lenB).rotateX(-Math.PI / 2).rotateY(Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.85 })));
-      const [cx, cz] = XZ((rampU1 + padU - half) / 2, 0); deck.receiveShadow = true; deck.position.set(cx, Y + 0.01, cz);
-    }
-    for (const sgn of [-1, 1]) {
-      box(rampU1, padU - half, sgn * (BW - 0.5) - 0.25, sgn * (BW - 0.5) + 0.25, Y - 2.6, Y - 1.4, metalM);
-      box(rampU1, padU - half, sgn * BW - 0.15, sgn * BW + 0.15, Y - 0.02, Y + 0.12, metalM);
-      box(rampU1, padU - half, sgn * BW - 0.03, sgn * BW + 0.03, Y + 0.12, Y + 1.05, railM);
-      box(rampU1, padU - half, sgn * BW - 0.05, sgn * BW + 0.05, Y + 1.05, Y + 1.12, metalM);
-      box(rampU1, padU - half, sgn * BW - 0.2, sgn * BW + 0.2, Y - 0.25, Y - 0.12, glowM);
-      for (let u = rampU1 + 6; u < padU - half; u += 12) {
-        box(u - 0.06, u + 0.06, sgn * BW - 0.06, sgn * BW + 0.06, Y, Y + 4.2, metalM);
-        const [lx, lz] = XZ(u, sgn * (BW - 0.6));
-        const lamp = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.12, 0.9), glowM));
-        lamp.position.set(lx, Y + 4.15, lz); lamp.rotation.y = rot;
-      }
-    }
-    const PY = { u: C.R - 7, v: 21, top: C.y + 58, foot: C.y - 14 };
-    for (const sgn of [-1, 1]) {
-      const g = new THREE.CylinderGeometry(2.2, 3.6, PY.top - PY.foot, 4, 1).rotateY(Math.PI / 4);
-      const p = add(new THREE.Mesh(g, stoneM));
-      const [px, pz] = XZ(PY.u, sgn * PY.v); p.position.set(px, (PY.top + PY.foot) / 2, pz); p.castShadow = true;
-      const cap = add(new THREE.Mesh(new THREE.ConeGeometry(2.4, 4, 4).rotateY(Math.PI / 4), metalM)); cap.position.set(px, PY.top + 2, pz);
-      for (const du of [-1.1, 1.1]) box(PY.u + du - 0.12, PY.u + du + 0.12, sgn * (PY.v - 2.6) - 0.15, sgn * (PY.v - 2.6) + 0.15, C.y + 2, PY.top - 3, glowM);
-    }
-    box(PY.u - 2, PY.u + 2, -PY.v, PY.v, C.y + 38, C.y + 45, stoneM);
-    box(PY.u - 2.1, PY.u + 2.1, -PY.v, PY.v, C.y + 37.6, C.y + 38, glowM);
-    {
-      const nameTex = canvasTex(1024, 128, (g, w, h) => {
-        g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
-        g.fillStyle = "#ffe3b0"; g.font = "600 84px Georgia, serif"; g.textAlign = "center"; g.textBaseline = "middle";
-        g.fillText("S K Y   C I T Y", w / 2, h / 2 + 4);
-      }, { repeat: false });
-      const nameM = new THREE.MeshBasicMaterial({ map: nameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-      for (const s of [1, -1]) {
-        const n = add(new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), nameM));
-        const [nx, nz] = XZ(PY.u + s * 2.05, 0); n.position.set(nx, C.y + 41.5, nz); n.rotation.y = rot + (s > 0 ? Math.PI / 2 : -Math.PI / 2);
-      }
-      const ring2 = add(new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 10, 48), glowM));
-      const [rx, rz] = XZ(PY.u, 0); ring2.position.set(rx, C.y + 49.5, rz); ring2.rotation.y = rot + Math.PI / 2;
-      box(PY.u - 0.4, PY.u + 0.4, -0.4, 0.4, C.y + 45, C.y + 46.5, stoneM);
-    }
-    box(C.R - 16, C.R + 2, -PY.v + 2, PY.v - 2, C.y - 2, Y - 1.4, darkM);
-    for (const y of [C.y + 6, C.y + 14, C.y + 22]) box(C.R - 16.2, C.R + 2.2, -PY.v + 2, PY.v - 2, y, y + 0.35, glowM);
-    {
-      const ends = [];
-      for (let k = 1; k <= 9; k++) ends.push(C.R + 2 + k * ((padU - half - C.R - 4) / 9));
-      for (let k = 1; k <= 3; k++) ends.push(rampU1 - k * 12);
-      for (const sgn of [-1, 1]) for (const u of ends) rodAt([PY.u, sgn * (PY.v - 1), PY.top - 2.5 - Math.abs(u - PY.u) * 0.02], [u, sgn * (BW + 0.1), Y + (u < rampU1 ? -((rampU1 - u) / (rampU1 - rampU0)) * (Y - C.y) : 0) + 1.1], 0.06, metalM);
+      const [cx, cz] = XZ((AL.uR + AL.u1) / 2, 0);
+      o.position.set(cx, Y + drop / 2 - 0.36, cz);
+      o.rotation.set(0, rot, -Math.atan2(drop, len));
+      o.receiveShadow = true;
     }
     {
       const night = C.cityU.uNight;
@@ -20746,8 +20850,12 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     SURF.push((px, pz) => {
       const [u, v] = UV(px, pz);
       if (Math.abs(u - padU) < half && Math.abs(v) < half) return Y;
-      if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
-      if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
+      if (CL) {
+        if (Math.abs(v) < BW && u >= AL.uR && u < padU) return Y + Math.max(0, (AL.u1 - u) / (AL.u1 - AL.uR)) * (C.y + C.lipY - Y);
+      } else {
+        if (Math.abs(v) < BW && u >= rampU1 && u < padU) return Y;
+        if (Math.abs(v) < BW && u >= rampU0 && u < rampU1) return C.y + ((u - rampU0) / (rampU1 - rampU0)) * (Y - C.y);
+      }
       if (u * u + v * v < (C.RG - 4) * (C.RG - 4)) { // (stage 1) the new land is walkable out to the lip
         if (C.wellMargin(u, v) < 3.5) return null;
         if (C.canalD(u, v) < C.canalW) return null;
@@ -20785,11 +20893,23 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
     W(padU + half, -half, padU + half, half, Y - 2, Y + 4);
     W(padU - half, -half, padU - half, -BW, Y - 2, Y + 4);
     W(padU - half, BW, padU - half, half, Y - 2, Y + 4);
-    for (const sgn of [-1, 1]) W(rampU0, sgn * BW, padU - half, sgn * BW, C.y + 1.5, Y + 4);
+    if (!CL) for (const sgn of [-1, 1]) W(rampU0, sgn * BW, padU - half, sgn * BW, C.y + 1.5, Y + 4);
+    else for (const sgn of [-1, 1]) W(AL.u0, sgn * BW, AL.u1, sgn * BW, Y - 2, AL.top);
     // (stage 1) edge wall at the new lip, closed all round (the Gate bridge now lands inside the new land)
     for (let k = 0; k < 192; k++) {
       const a0 = (k / 192) * Math.PI * 2, a1 = ((k + 1) / 192) * Math.PI * 2, rr = C.RG - 6;
+      if (CL && (k === 0 || k === 191)) { // the airlock: close the gap to the tunnel's mouth
+        const ae = k === 0 ? a1 : a0, sg = k === 0 ? 1 : -1;
+        W(AL.u0, sg * BW, AL.u0, sg * 85, C.y + C.lipY - 2, C.y + C.lipY + 40);
+        W(AL.u0, sg * 85, Math.cos(ae) * rr, Math.sin(ae) * rr, C.y + C.lipY - 2, C.y + C.lipY + 40);
+        continue;
+      }
       W(Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, C.y + C.lipY - 2, C.y + C.lipY + 40);
+    }
+    if (CL) {
+      const mid = (a, b) => C.keepD((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) < 0;
+      C.lines = C.lines.filter((l) => mid([l[0], l[1]], [l[2], l[3]]));
+      C.solid = C.solid.filter((o) => C.keepD(o.c[0][0], o.c[0][1]) < 0);
     }
     for (const [a0, b0, a1, b1, lo, hi] of C.lines) W(a0, b0, a1, b1, C.y + lo, C.y + hi);
     for (const o of C.solid) for (let k = 0; k < o.c.length; k++) {
@@ -20799,6 +20919,7 @@ return { layoutCity, CROSS, PRESETS, KERB_HEIGHT };
 
     const [sx, sz] = XZ(rampU0 - 35, 12);
     let start = { x: sx, z: sz, y: C.y, yaw: Math.atan2(D.x, D.y), pitch: 0.12 };
+    if (CL) { const [px2, pz2] = XZ(padU, 6); start = { x: px2, z: pz2, y: Y, yaw: Math.atan2(D.x, D.y), pitch: 0.05 }; }
     // (Claude 12-06, Steven) Start in the Well Tower apartment, facing the well; ?spawn=pad = the old start by the ramp.
     const apt = C.skyWell?.tower;
     if (apt && !/[?&]spawn=pad/.test(location.search)) {

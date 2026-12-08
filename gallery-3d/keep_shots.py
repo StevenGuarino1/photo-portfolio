@@ -5,6 +5,7 @@ Run from this folder with the local server on :8000 (python build.py --test firs
   python keep_shots.py TAG --vs OLD -> also prints how different each KEEP shot is from shots/keep/OLD
 The KEEP spots look inward at the district, so the far background (dome, new land) barely enters them."""
 import json
+import math
 import os
 import sys
 import time
@@ -52,10 +53,17 @@ KEEP = {
     "core": (*xyz(-700, -420, 90), *xyz(0, 0, 110)),
 }
 RG = I["RG"]
+gh = lambda u, v: float(page.eval(f"{L}.city.H({u}, {v})"))  # ground height (city-local) at u, v
+VA = 225 * 3.14159265 / 180  # one of the valley spokes (C.valleys)
+vu, vv = math.cos(VA), math.sin(VA)
 NEW = {
     # the new edge seen from inside, and the whole city from above
-    "edge-in": (*xyz(0, -(RG - 650), I["m650"] + 40), *xyz(0, -(RG + 400), I["lipY"] - 120)),
-    "lip": (*xyz(-300, -(RG - 40), I["lipY"] + 2.5), *xyz(-300, -(RG + 2000), I["lipY"] - 300)),
+    "edge-in": (*xyz(0, -(RG - 650), gh(0, -(RG - 650)) + 40), *xyz(0, -(RG + 400), I["lipY"] - 120)),
+    "lip": (*xyz(-300, -(RG - 160), gh(-300, -(RG - 160)) + 2), *xyz(-300, -(RG + 2000), I["lipY"] - 300)),
+    "airlock": (*xyz(RG - 260, 60, gh(RG - 260, 60) + 20), *xyz(RG + 40, 0, I["lipY"] + 2)),
+    # standing on a valley floor 1.8 km out, looking up the valley at the core
+    "valley": (*xyz(vu * 1800, vv * 1800, gh(vu * 1800, vv * 1800) + 2), *xyz(0, 0, 200)),
+    "pad": (*xyz(RG + 150, -70, I["lipY"] + 30), *xyz(RG - 10, 0, I["lipY"])),
     "oblique": (*xyz(-RG * 0.2, -RG * 1.25, 420), *xyz(0, 0, -150)),
     "above": (*xyz(RG * 1.3, RG * 0.4, 2200), *xyz(0, 0, -200)),
     "under": (*xyz(RG * 1.6, 0, -900), *xyz(0, 0, -300)),

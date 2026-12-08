@@ -237,7 +237,7 @@ function buildSkyDome(opts) {
   }
 
   // 2b. Heavy Arched Gate Portal (dark iron, matching uDoor cutout in glass)
-  {
+  if (!C.clear) { // (mound round stage 2, Steven: scrap the arch; the airlock block fills the opening)
     const toPortalWorld = (g) => {
       const pa = g.attributes.position;
       for (let i = 0; i < pa.count; i++) {

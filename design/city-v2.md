@@ -360,3 +360,15 @@ round: every new asset ships with its own far version (rule in FOUNDATION.md). S
 - One Gemini round = one district or one system, acceptance check written BEFORE sending, excerpt of only the files
   it touches, SEARCH/REPLACE or whole new files, never a whole-city rewrite.
 - Reference photos / links go in design/refs/.
+
+## 2026-12-08 (afternoon) - transport decided before the mound
+- Surface lanes: bike/cart lanes 2-3 m almost everywhere (long cargo bikes fit). ONE ~6 m service lane per
+  district, freight lift -> district middle; looks like a promenade (benches, trees, drop bollards); fire crews use it.
+- No big industrial road round the rim (Steven: not needed).
+- Heavy freight + construction: underground freight tunnels/lifts (already decided above). A GOODS YARD at each
+  freight lift: cargo splits onto bikes; heavy machines come up here. Big builds = pieces made below, lifted, assembled.
+- Mound round: lanes are only marked as lines (thin/wide) + freight lift / goods yard spots. No road art yet.
+- LATER (Steven: "pretty cool"): visible heavy vehicles now and then, e.g. a slow crawler carrying a big part
+  down a service lane at night.
+- Steven 12-08: scrap most old districts; REALISTIC SIMULATOR (what it really takes to keep these people alive:
+  farms, crops, O2, water); GROUNDED tech, no glowing magic fusion, booster should look like real engines/fire.

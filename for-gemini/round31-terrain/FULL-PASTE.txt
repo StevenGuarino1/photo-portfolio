@@ -124,7 +124,10 @@ to JS 1:1. Plan angles `th` are COMPASS degrees (0 = north, clockwise); x = r si
 GAME FRAME: (u, v) from the city centre, game angle a = atan2(v, u) in degrees (0 = the airlock, +u). Convert:
 `th = (88 - a) mod 360`, r = hypot(u, v). (This puts the plan's east ridge exactly on the airlock, and the plan's
 NW cutout exactly on the existing Sky Well.) Use the plan's x, y = r sin th, r cos th inside the noise terms as well.
-ONE CHANGE from the drawing (approved): valleys 10% wider = width scales forest 1.6, farms 1.9, lake 1.9 (below).
+TWO CHANGES from the drawing (approved, already in the code below): valleys 10% wider (width scales forest 1.6,
+farms 1.9, lake 1.9), and EDGE: valleys and noise ease out over the last ~200 m so the LIP stays level at -200 all
+the way round (the rim of homes hangs under it; nothing may notch it). Each valley therefore ends in a grassy
+LOOKOUT BANK rising to the lip (stairs + a path up its middle, a small lookout terrace at the top).
 
 ```python
 R = 2500.0
@@ -148,14 +151,15 @@ def valley(r, th):            # -> (strength 0..1, valley name, distance from th
 def height(r, th):
     t = r / R
     h = -200 * t ** 1.7
+    EDGE = 1 - ss(0.90, 0.985, t)     # relief eases out so the lip stays level (the rim hangs under it)
     for name, a0, D, ws, ma, ph in VAL:
         ac = a0 + ma * math.sin(2.6 * math.pi * t + ph) * ss(0.1, 0.4, t)
         d = r * math.radians(abs(angd(th, ac))); w = (80 + 430 * t) * ws
         dep = D * math.exp(-(d / w) ** 4) * ss(0.10, 0.50, t)
         if name == 'lake': dep *= 1 - 0.7 * math.exp(-((t - 0.95) / 0.025) ** 2)   # rock dam at the lip
-        h -= dep
+        h -= dep * EDGE
     x, y = r * math.sin(math.radians(th)), r * math.cos(math.radians(th))
-    return h + 4 * math.sin(x / 190) * math.cos(y / 230) + 2 * math.sin((x + y) / 120)
+    return h + EDGE * (4 * math.sin(x / 190) * math.cos(y / 230) + 2 * math.sin((x + y) / 120))
 def zone(r, th):
     t = r / R; v, name, d = valley(r, th)
     if t > 0.985: return 'lip'
@@ -175,21 +179,34 @@ def zone(r, th):
 Areas this gives (km2): villas 3.69, homes 4.34, dense 1.46, civic 0.46, core 0.66 | forest 2.29, park 0.85,
 flank 1.53, farms 2.12, grow 0.25, lake 1.26, streams 0.14 | lip 0.58.
 
-`33l-land.js` exports (as plain functions in scope) `makeLand()` -> `{ height(u, v), zone(u, v), valley(u, v),
-lakeLevel, ridges, circuitR: 1450, markers, selfTest() }`, pure JS, no THREE, no DOM, deterministic.
-- `lakeLevel` = the water surface: the height on the lake axis at the dam crest (t = 0.95) minus 1 m. The lake
-  zone's ground lies below it; the water is a flat plane at lakeLevel clipped to the lake zone.
-- `selfTest()` checks these game-frame points (u, v, height, zone) to within 0.05 m and returns true/false; call it
+`33l-land.js`: write it as top-level `function` declarations (our files are concatenated; buildSkyCityG runs after
+all files load). `makeLand()` -> `{ rawHeight(u, v), height(u, v), zone(u, v), valley(u, v), lakeLevel, ridges,
+circuitR: 1450, markers, selfTest() }`, pure JS, no THREE, no DOM, deterministic. rawHeight = the port above;
+height = rawHeight + the lake works below (everything else uses height).
+- THE LAKE (a real reservoir, water is flat): lakeLevel = -165. In the lake zone the bed is cut to
+  min(rawHeight, lakeLevel - 6) with a ~40 m soft shore. The upper end of the lake zone, where the ground is above
+  the water, becomes shore meadow / reed marsh (zone 'shore', light green). Where the valley sides near the lower
+  lake fall below the water, raise them to at least lakeLevel + 1.5 within 80 m of the water (a grassy embankment
+  with a shore path on top), so the water can never leak sideways. The DAM: a plain stone wall across the lake
+  valley at t = 0.95, top = lakeLevel + 2 (a walkway), its outer face dropping to the lookout bank; from the west
+  shore the water seems to pour off into the sky = the 'infinity lake'. The water = a flat plane at lakeLevel
+  covering only where height < lakeLevel inside the basin.
+- `selfTest()` checks rawHeight + zone at these game-frame points (u, v, rawHeight, zone) to within 0.05 m and returns true/false; call it
   once at build and `console.warn` loudly if it fails (this is our automatic port check):
   [1600, 0, -88.49, 'homes'], [2200, 300, -162.09, 'villas'], [-1500, -200, -138.32, 'lake'],
-  [-2300, 40, -214.20, 'lake'], [-2000, 600, -165.56, 'park'], [200, 1700, -158.10, 'forest'],
-  [150, 2300, -227.62, 'forest'], [-400, -1700, -138.49, 'farms'], [500, -2200, -209.84, 'farms'],
-  [1200, -1200, -101.93, 'homes'], [-1600, -1600, -173.19, 'villas'], [1500, 1400, -140.67, 'villas']
+  [-2300, 40, -208.45, 'lake'], [-2000, 600, -165.56, 'park'], [200, 1700, -158.10, 'forest'],
+  [150, 2300, -218.77, 'forest'], [-400, -1700, -138.49, 'farms'], [500, -2200, -209.74, 'farms'],
+  [1200, -1200, -101.93, 'homes'], [-1600, -1600, -173.14, 'villas'],
+  [-2480, 0, -197.29, 'lip'], [0, 2490, -198.64, 'lip'], [1500, 1400, -140.67, 'villas']
 - `markers` (converted to game u, v with the same angle rule; plan values are compass deg):
   ridge lanes along compass 88, 217, 315 from r 640 to r 2460 (SW and NW lanes wiggle: th + 3 sin(r / 300));
   2 small NEW CUTOUT markers at (r 1150, th 100) and (r 1150, th 225) (the third cutout is the existing Sky Well);
   FREIGHT LIFT + goods yard markers at r 1600, th 66 / 198 / 338; PARKING + SHELTER RAMPS at r 820, th 80 / 210 /
   306; LANDING PADS at r 2050, th 100 / 230 / 300; one MID-TOWER landmark where the Circuit crosses each ridge lane.
+  TRANSIT (the metro ring runs under the Circuit on the service deck; not built yet, markers only): a METRO
+  ENTRANCE at each Circuit/ridge crossing (at the mid-tower's foot) + one at the Downtown edge on each ridge lane;
+  SHUTTLE STOPS (small e-shuttles) every ~500 m along the Circuit and the ridge lanes.
+  Also set C.valleys = the 3 valley axis game angles in degrees (forest, farms, lake), replacing the old 6.
 
 ## THE SEAM (the bug the owner hated: a hump + a broken road where old ground met new)
 In 33g, `Horg` is replaced by `land.height`. The KEPT ZONE (Downtown + 150 m round the Sky Well, `keepD <= 0`)
@@ -197,7 +214,9 @@ keeps the old ground exactly (`Hold`), so nothing in it moves. The blend outside
 - blend as an OFFSET, not a crossfade of two shapes: `H = L + (Hold - L) * (1 - sm(kd / 450))` for 0 < kd < 450,
   where L = land.height (so the land's shape carries through and only the level is eased).
 - the blend must never make a bump: if the result inside the band would rise above both its ends, clamp it.
-- no slope in the blend band steeper than 12% (cars). Report the steepest you measured.
+- the gap is big in places (old ground is ~+53 m at the Downtown edge toward the lake valley, new land ~-38 m there):
+  make the band WIDER where the gap is big (width = clamp(450 + 4 * |gap|, 450, 900) m), never narrower.
+- where a lane crosses the band its grade stays <= 12%; elsewhere report the steepest grade you measured.
 
 ## ZONES AS PLAIN BLOCKS (33z-zones.js, function buildZones(ctx), called from buildSkyCityG like buildRim)
 Ground colour per zone (replace the slope-only colouring of the outer ground in the excerpt; keep slope as a
@@ -225,13 +244,15 @@ lip and the Earth, and the crown towers stay the one skyline.
   farms. Two levels: trees within ~800 m of the camera, beyond that the forest is the ground colour only. Cap ~25k
   instances total.
 
-LANES AS LINES: the 3 ridge lanes and THE CIRCUIT = flat lane ribbons ~6 m wide laid on the ground (pale asphalt).
+LANES AS LINES: each ridge lane starts at the Downtown street edge and must BEND AROUND the kept zone (stay where
+keepD > 20; the NW lane passes the Sky Well and the Circuit grazes its margin) and rejoin its line. The 3 ridge lanes and THE CIRCUIT = flat lane ribbons ~6 m wide laid on the ground (pale asphalt).
 Where the Circuit crosses a valley it is a plain BRIDGE slab on simple piers, kept at most 12% grade (the lake
 crossing is a low causeway just above lakeLevel). Night: a row of small warm lamp heads every ~35 m along each lane
 (emissive only, dim, 2700 K); NO glowing road surface, NO neon lines.
 
 MARKERS (plain, so we can see the plan in the game): new cutouts = dark flat discs r 60 (NOT real holes yet);
-freight lifts = dark 20 m cubes + a flat yard pad; parking ramps = an orange sloped wedge going into the ground;
+freight lifts = dark 20 m cubes + a flat yard pad; metro entrances = a glass box 12 x 6 m with a dark stair opening
+and a small round blue sign; shuttle stops = a thin shelter (roof slab on 2 posts) + a bench; parking ramps = an orange sloped wedge going into the ground;
 landing pads = white disc r 18 with an H; streams = blue ribbon ~8 m wide following the valley axis from t 0.17 to
 the lip (in the lake zone, the lake takes over).
 
@@ -241,7 +262,7 @@ the lip (in the lake zone, the lake takes over).
 - Add any THREE light, or hide/show anything holding one. Glow = emissive / additive only.
 - Math.random() in placement (use rng(seed)). Per-frame allocations. Shaders built after the title screen (make
   every mesh at build time, even empty/hidden, or call WARMUP.compileObject when created).
-- Waterfall, wind towers, the metro, real cutout holes, real buildings, cars, people (later rounds).
+- Waterfall, wind towers, the metro itself (only its entrance markers), real cutout holes, real buildings, cars, people (later rounds).
 
 ## Budget
 Whole round, worst spot (standing on the SW ridge at the Circuit crossing looking at the crown, day and night):
@@ -249,9 +270,10 @@ at most +150 draw calls, +900k triangles, +0.8 ms GPU at 4K. Far version (from t
 dome): at most +20 draw calls, +150k triangles. Build in chunks, no frame over 50 ms. Report the numbers you expect.
 
 ## ACCEPTANCE CHECK (answer each line at the top of your reply)
-1. selfTest() passes all 12 points (the port is exact, angle rule and 10% wider valleys included).
+1. selfTest() passes all 14 points (the port is exact, angle rule and 10% wider valleys included).
 2. From above, the city reads as the plan picture: crown, 3 ridges of pale blocks, forest N, terraces S, lake W.
-3. No hump, no step, no break where the kept zone meets the new land; steepest blend grade reported (<= 12%).
+3. No hump, no step, no break where the kept zone meets the new land; lanes <= 12%; steepest grade reported.
+   The lip is level all round (no valley notches it); the lake water is flat and never leaks past its shores.
 4. Heights follow the rule (dense 6-10, homes 4-6, villas 2-3 floors, civic 3-6, mid-towers ~16); boxes stop crisp
    at the flanks; nothing floats or sits on a lane or stream.
 5. Night is calm: warm lamp dots and lit windows, dark valleys, the lake dark and reflective; no glowing roads.

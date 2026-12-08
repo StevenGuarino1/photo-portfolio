@@ -372,3 +372,20 @@ round: every new asset ships with its own far version (rule in FOUNDATION.md). S
   down a service lane at night.
 - Steven 12-08: scrap most old districts; REALISTIC SIMULATOR (what it really takes to keep these people alive:
   farms, crops, O2, water); GROUNDED tech, no glowing magic fusion, booster should look like real engines/fire.
+
+## 2026-12-08 (afternoon) - BIG DECISION: stay a floating mound, "one big lie"
+- Talked through height and form. Higher = harder (gravity ~99% at 18 km, air ~1/10 as thick); no-booster only in orbit.
+  Options weighed: low buoyant dome (Fuller "Cloud Nine"), orbital spinning cylinder (O'Neill, ~8 km x 32 km),
+  stay at 18 km. Cylinder rejected for home: no centre (axis = zero-g), whole city always overhead (render cost),
+  means starting over, loses the compact centre + malls + monorails-to-centre vibe Steven wants.
+- DECISION (Steven): keep the floating MOUND. ONE BIG LIE = whatever holds the city up. EVERYTHING ELSE REAL:
+  food, O2, water, power, pressure, freight, construction follow real numbers (realistic simulator). No glowing magic.
+- LATER: an orbital O'Neill cylinder as a second place you fly to with the lander (Earth fixed in its end window,
+  turning slowly; spins ~every 2 min).
+- Still open: height (18 km now = edge-of-space view; lower = real ground + weather), booster look (proposal:
+  rings of hydrogen turbines underneath, near-invisible flame, heat shimmer, vapour clouds, roar, crews).
+- NEXT: (1) NEEDS SHEET: what keeps ~300k (top) alive, real numbers + sources: food area (~40-50 m2/person
+  intensive -> most food in stacked farm halls below), O2 (crops ~ cover it; forest for people/water/cooling),
+  water (~98% recycled), power (solar above weather + fission plant + storage), pressure/dome, heat. Short,
+  ranked, answer-first. (2) LAND-USE MAP from it. (3) MOUND ROUND (Claude does it): hill shape, zones as plain
+  blocks, lanes as lines (bike + 1 service lane/district), freight lifts + goods yards, old filler districts deleted.

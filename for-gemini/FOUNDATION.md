@@ -9,6 +9,9 @@ say so at the top of your reply instead of working around it.
 - ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
   a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
   floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
+- The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
+  at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
+  Reference sketch: design/refs/rim-sketch-2026-12-08.webp.
 - Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
   farm halls | industry | engines. The rim wraps all layers below the lip; rim homes face out to Earth.
 - The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that

@@ -293,6 +293,19 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
   approved mound, clear filler districts; (3) the edge: lip + glass rail + Earth view + rim placeholders;
   later boosters (Steven picking designs), then one district per round. Every prompt: --foundation.
 - Steven to walk the mound lab and approve the shape before round 2.
+- Steven 12-08: 'the new size is perfect'. 5 km mound APPROVED.
+- RIM CROSS-SECTION (Steven's sketch: design/refs/rim-sketch-2026-12-08.webp), top to bottom, on the outside of the hull:
+  1. The surface lip (top).
+  2. A curved GLASS CANOPY (blue in the sketch): a ring-shaped glass dome bulging out from the lip and down,
+     enclosing the whole rim-home wall, so the rim homes live under glass with the Earth view through it.
+  3. The RIM-HOME WALL: rows of homes stacked on the hull, facing out (placeholder boxes now).
+  4. At the base of the wall, still under the glass: a wide ring PROMENADE (orange) with shops at the base of the
+     homes and parks along it. The canopy comes down to meet its outer edge.
+  5. Below the promenade (red): another row of homes, or windows of the INDUSTRIAL section.
+  6. Then the boosters (later, Steven picking designs).
+  - Green lines in the sketch: vertical links on the wall (lifts / stairs / hanging gardens?) - ASK Steven.
+- This goes in Gemini round 3 (the edge), split if big: 3a rim shell (canopy, wall rows, promenade, industrial
+  windows as placeholders), 3b lip glass rail + real Earth view below.
 
 ## (superseded) BUILT: 12 km terrain (2026-12-08)
 - landscape-lab/ now defaults to R = 6000 (12 km across); ?R=3750 shows the old 7.5 km version. Same shapes, scaled

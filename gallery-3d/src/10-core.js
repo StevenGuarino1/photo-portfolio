@@ -2157,18 +2157,22 @@
   // (12-08) Lights 18 km below (the gallery hall's area lights, lamps) never reach the sky city, but while they're
   // on, every lit shader up there computes them for every pixel. Switched off as a set by altitude; the switch
   // itself rebuilds shaders once, so it only flips well away from both (5 km up or down the climb).
-  let lowLights = null, lowScene = null, lowOn = null, lowScan = 0;
+  let lowLights = null, lowScene = null, lowOn = null, lowScan = 0, lowWarmed = false, lowWarmDone = false;
   const _lowV = new THREE.Vector3();
   function zoneLights(now = performance.now()) {
     const sc = regions.lobby?.loaded ? regions.lobby.scene : null;
     if (!sc) return;
     if (sc !== lowScene || now - lowScan > 3000) {
       lowScan = now;
-      if (sc !== lowScene) { lowScene = sc; lowOn = null; }
+      if (sc !== lowScene) { lowScene = sc; lowOn = null; lowWarmed = false; }
       const list = [];
       sc.traverse((o) => { if ((o.isPointLight || o.isSpotLight || o.isRectAreaLight) && o.getWorldPosition(_lowV).y < 5000) list.push(o); });
       if (lowOn === false) for (const l of list) l.visible = false; // newly built ones join the set as it stands
       lowLights = list;
+    }
+    if (running && WARMUP.settled && !lowWarmed && lowLights.length && now - lowScan < 3000) {
+      lowWarmed = true; // the ground variant of every sky-city shader, compiled off the main thread (no freeze at 5 km)
+      setTimeout(() => WARMUP.warmFlipped(regions.lobby, lowLights).finally(() => { lowWarmDone = true; }), 4000);
     }
     const on = me.y < 5000;
     if (on === lowOn) return;

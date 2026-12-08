@@ -49,11 +49,20 @@ say so at the top of your reply instead of working around it.
 - Every NEW asset (building, district piece, rim home, prop, vehicle) ships WITH its own cheap far-away version
   (simple mesh / merged chunk / impostor) and the distance it swaps at. There is no separate LOD round.
 
-- Every install is checked automatically (gallery-3d/check.py: 70 s flight over the sky city). It FAILS the round if:
-  any frame > 50 ms; any shader is built mid-flight (warm new materials with WARMUP.compileObject when created);
-  the number of lights changes (NEVER hide a light or a group holding one for LOD: fade intensity to 0);
-  any JS error. It WARNS if GPU ms/frame, draw calls or triangles rise > 20% (baseline 12-08: 120 fps, GPU 2.1 ms,
-  1442 draw calls, 5.7M triangles).
+- Every install is checked automatically (gallery-3d/check.py, ~5 min) at Steven's real screen (4K, 125%, High),
+  on 4 routes: day flight over the sky city, night flight, street level at bike speed, drop below 5 km and back.
+  It FAILS the round if: any frame > 50 ms; any shader is built mid-route (make meshes at build time, even empty
+  and hidden, so the title-screen warm-up compiles them; set instance colours from the start; or call
+  WARMUP.compileObject when created); the number of lights changes (NEVER hide a light or a group holding one:
+  fade intensity to 0); a JS error; or the CITY BUDGET is broken. It WARNS on +20% GPU/CPU/draw calls/triangles
+  vs the baseline, and on memory that grows on a second pass over the same path (a leak).
+- CITY BUDGET (whole finished city, worst moment, 4K): GPU <= 9 ms/frame, CPU <= 6 ms/frame (slowest 5% of
+  frames: keeps 90+ fps), <= 3000 draw calls, <= 12M triangles. Used 12-08 before the mound: ~55% GPU, ~50% of
+  draw calls and triangles.
+- DISTRICT BUDGET (so 10-12 districts + rim + vehicles + people fit; 30% kept back for those): each district
+  round may add at most +100 draw calls, +400k triangles and +0.25 ms GPU at its busiest street spot, and its
+  far version (what you see of it from anywhere else) at most 10 draw calls and 40k triangles. Districts replace
+  filler boxes, so report the NET change. Over budget = say so up front and propose what to cut.
 
 ## Every reply must start with
 1. The ACCEPTANCE CHECK from the prompt, with how your change meets each line.

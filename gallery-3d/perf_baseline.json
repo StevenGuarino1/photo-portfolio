@@ -1,13 +1,70 @@
 {
- "ready_s": 14.0,
- "fps": 120,
- "worst_ms": 8,
- "slow_frames": 0,
- "gpu_ms": 2.06,
- "gpu_p95_ms": 2.89,
- "calls_max": 1442,
- "tris_max_M": 5.69,
- "programs": 248,
- "lights": 7,
- "heap_MB": 440
+ "ready_s": 13.8,
+ "screen": [
+  3072,
+  1728,
+  1.25
+ ],
+ "routes": {
+  "day": {
+   "fps": 120,
+   "worst_ms": 25,
+   "slow_frames": 0,
+   "gpu_ms": 3.72,
+   "gpu_p95_ms": 4.89,
+   "cpu_ms": 2.41,
+   "cpu_p95_ms": 3.5,
+   "calls_max": 1442,
+   "tris_max_M": 5.7,
+   "heap_MB": 454,
+   "heap_grow_MB": 118,
+   "geo_grow": 61,
+   "tex_grow": 0
+  },
+  "night": {
+   "fps": 120,
+   "worst_ms": 33,
+   "slow_frames": 0,
+   "gpu_ms": 3.75,
+   "gpu_p95_ms": 4.96,
+   "cpu_ms": 2.27,
+   "cpu_p95_ms": 3.3,
+   "calls_max": 1444,
+   "tris_max_M": 5.66,
+   "heap_MB": 226,
+   "heap_grow_MB": -228,
+   "geo_grow": 0,
+   "tex_grow": 0
+  },
+  "street": {
+   "fps": 120,
+   "worst_ms": 8,
+   "slow_frames": 0,
+   "gpu_ms": 4.36,
+   "gpu_p95_ms": 4.85,
+   "cpu_ms": 2.17,
+   "cpu_p95_ms": 2.7,
+   "calls_max": 1139,
+   "tris_max_M": 6.05,
+   "heap_MB": 401,
+   "heap_grow_MB": 175,
+   "geo_grow": 5,
+   "tex_grow": 0
+  },
+  "zone": {
+   "fps": 120,
+   "worst_ms": 50,
+   "slow_frames": 0,
+   "gpu_ms": 4.25,
+   "gpu_p95_ms": 4.57,
+   "cpu_ms": 2.56,
+   "cpu_p95_ms": 3.4,
+   "calls_max": 1435,
+   "tris_max_M": 5.68,
+   "heap_MB": 422,
+   "heap_grow_MB": 21,
+   "geo_grow": 28,
+   "tex_grow": 2
+  }
+ }
 }

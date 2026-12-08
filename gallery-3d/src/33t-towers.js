@@ -898,10 +898,6 @@ ${TOWER_BAYER_GLSL}`).replace("#include <clipping_planes_fragment>", `${clipGLSL
     const uploadPool = (key, list) => {
       const pool = pools[key];
       const n = list.length;
-      if (!n) {
-        if (pool.im) { pool.im.count = 0; pool.im.visible = false; }
-        return;
-      }
       if (!pool.im || pool.im.instanceMatrix.count < n) {
         if (pool.im) { pool.im.removeFromParent(); pool.im.geometry.dispose(); pool.im.dispose(); }
         const cap = Math.ceil(n * 1.35) + 32;
@@ -915,9 +911,11 @@ ${TOWER_BAYER_GLSL}`).replace("#include <clipping_planes_fragment>", `${clipGLSL
         const im = new THREE.InstancedMesh(g, pool.mat, cap);
         im.receiveShadow = true;
         im.castShadow = pool.cast;
+        im.setColorAt(0, tmpC.setHex(0xffffff)); // instance colours from the start (part of the shader's identity)
         add(im, 0);
         pool.im = im;
       }
+      if (!n) { pool.im.count = 0; pool.im.visible = false; return; }
       const im = pool.im;
       const matArr = im.instanceMatrix.array;
       const swA = im.geometry.getAttribute("aSwap");
@@ -942,6 +940,10 @@ ${TOWER_BAYER_GLSL}`).replace("#include <clipping_planes_fragment>", `${clipGLSL
       swA.needsUpdate = true;
       if (pool.glass) { sdA.needsUpdate = true; bsA.needsUpdate = true; mdA.needsUpdate = true; }
     };
+
+    // (12-08 speed check) every pool's mesh exists from the build (empty, hidden), so the title-screen warm-up
+    // compiles its shader; made on first use, it compiled on the first frame you got near a tower.
+    for (const k of Object.keys(pools)) uploadPool(k, []);
 
     // Append a Type 4 twisted or tapered-angled shaft into the 2 shared loft buffers
     const appendLoft = (e, lf, gBuf, fBuf, withDetail) => {

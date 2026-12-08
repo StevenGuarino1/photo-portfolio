@@ -179,7 +179,7 @@
       catch (e) { console.warn("WARMUP compileObject:", e && e.message); }
     }
 
-    async function warmRegion(reg, { trackMain = false } = {}) {
+    async function warmRegion(reg, { trackMain = false, flip = null } = {}) {
       if (!reg?.loaded || !reg.scene) {
         if (trackMain) { st.progress = 1; st.settled = true; st.stage = ""; }
         return;
@@ -243,8 +243,11 @@
         const o = objs[i];
         const savedChildren = o.children;
         o.children = EMPTY_ARR;
+        // flip: those lights' visibility is swapped only for the (synchronous) compile call, so the other
+        // light-count variant of each shader is built in the background and no frame ever sees the change
+        if (flip) for (const l of flip) l.visible = !l.visible;
         try { inFlight.push(submitCompile(o, scene, targetRT).catch(() => {})); }
-        catch {} finally { o.children = savedChildren; }
+        catch {} finally { o.children = savedChildren; if (flip) for (const l of flip) l.visible = !l.visible; }
         submitted++;
         if (submitted % 8 === 0 || performance.now() - t0 > 5) {
           if (trackMain) st.progress = 0.25 + 0.55 * (submitted / Math.max(1, total));
@@ -279,5 +282,6 @@
       compileObject,
       start(reg) { return warmRegion(reg, { trackMain: true }); },
       warmRegionAsync(reg) { return warmRegion(reg, { trackMain: false }); },
+      warmFlipped(reg, lights) { return warmRegion(reg, { trackMain: false, flip: lights }); },
     };
   })();

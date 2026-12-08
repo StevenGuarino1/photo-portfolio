@@ -18,6 +18,9 @@ say so at the top of your reply instead of working around it.
   assumes otherwise (e.g. lakes, the Sky Well and deep foundations must leave room for the layers below).
 - Transport: small velomobile carts and small e-shuttles on narrow lanes, a metro on the service deck, lifts
   between layers (checkpoint only on the way UP to the surface). No normal cars. No hover plates anywhere.
+- TWO COMPROMISES, everything else follows real numbers (needs sheet: design/city-v2.md 'NEEDS SHEET v1'):
+  (1) whatever holds the city up; (2) the dome's strength: it stays clear glass as built, NO cable net or heavy
+  ring, nothing that blocks the view. Water top-ups come from tanker drones dipping into the clouds below.
 - Look: today's cities, made a touch sharper and more futuristic; must read well up close AND from 5+ km away.
   ~45% of the surface is nature (forest valleys, a lake, parks, farms, grow towers).
 

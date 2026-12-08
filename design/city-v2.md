@@ -488,3 +488,13 @@ Key numbers (300k people):
 OPEN for Steven (ranked): (1) rim wall: 105 m terraced (some back flats face lightwells) vs 150 m every-home-faces-
 Earth; (2) dome look: dark cable net + edge ring OK?; (3) water tanker drones as lore; (4) latitude (20 deg is
 easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
+
+## DECIDED 2026-12-08 night (Steven, after the needs sheet)
+- WATER TANKER DRONES: YES (Steven loves it). Drones dip into clouds 5-9 km down to top up the ~150 m3/day lost to
+  the dry outside air. A story reason for traffic below the city.
+- DOME STAYS AS IT IS NOW: clear, NO cable net, no heavy edge ring, nothing that blocks the view. A bit more
+  structure is OK only if it doesn't obstruct. = SECOND COMPROMISE next to the lift: the dome's strength is a lie.
+- NOT CARRIED OVER from the needs sheet (on purpose): the cable-net / diagrid dome, the ~65 m wide anchor ring
+  (that 1 km2 of the surface split goes back to land), and the dome-burst maths. Everything else stands
+  (fission + cooling ring + underside radiators, one farm floor, 75 kPa air, firebreaks, rim bulkheads, imports).
+- Rim wall height still open (105 m terraced vs 150 m every-home-faces-Earth); Steven asked what it means.

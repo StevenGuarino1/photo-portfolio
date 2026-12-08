@@ -247,6 +247,19 @@ Counts are realistic-ish rules of thumb, rounded; the game shows them, it doesn'
 - The Ark (saved animals): yes or no?
 - How many people from the rim make it up: almost none, or a real path (the technical institute)?
 
+## Layers (Steven 2026-12-07: each layer = a floor where stuff happens)
+Cross-section v1 (top to bottom): dome | surface (top 250k, core towers in the CENTRE = the action) |
+service deck | farm halls | industry | engines. The rim wraps all of it.
+- Sky Well shaft: Steven leans toward putting it near the EDGE (not the centre), where top meets rim.
+- HOMES live in the RIM (Steven: makes more sense). Only exceptions: shift-crew bunks near the engines.
+- SERVICE DECK: 1-2 MEGA MALLS (Steven likes this a lot) at metro hubs / where the rim lifts arrive = the one
+  place top and rim shop side by side. Also: metro stations, the giant pillared cistern, food courts, cinemas,
+  arcades, clubs (top kids come down for nightlife), gyms, storage vaults, the archive's servers.
+- FARM HALLS: plant rows under pink light, fish tanks, meat vats, worker canteens, research labs.
+- INDUSTRY: workshops, repair yards, robot depots, recycling sorters, scrap market, freight lifts.
+- ENGINES: reactors, fan halls, control rooms, the engineers' guild hall, crew bunks. Dangerous, almost sacred.
+- Next: lay out actual rooms one layer at a time (floor plan: what's in it, how you walk it, what you see).
+
 ## PIN: Lore + landmark cards (Steven 2026-12-07, update for later)
 - Steven wants the plot worked hard as the foundation: places with history, e.g. a prestigious school.
 - The needs list only gives COUNTS (e.g. 2-3 universities for ~1M people). The famous ones get a card later.

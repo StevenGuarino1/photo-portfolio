@@ -452,3 +452,39 @@ rim, compared automatically; check.py for speed.
   real anchor. Plus a per-layer budget with a FIT verdict, assumptions, sources. Lift = the one big lie, excluded.
 - When it comes back, Claude checks it: anchor numbers (NASA life-support baseline per-person O2/water/food), the
   arithmetic, fake or shaky citations, then turns it into the land-use split for stage 3.
+
+## NEEDS SHEET v1 BACK (Gemini Deep Research, 2026-12-08 night) - Claude-checked
+Full text is in Steven's Gemini chat (not saved here). Claude's check: arithmetic redone on every city total and
+the budget table (all add up); anchors right (NASA BVAD O2 0.84 / CO2 1.0 kg per person per day, 40-50 m2 growing
+area per person, ISS 98% water 2023, Biosphere 2 O2 20.9 -> 14.5% from soil microbes + concrete); all 16 sources are
+real papers/reports. Small slips, none change the verdict: "nearly half of power to grow lights" is really ~38%;
+~0.3 GW of rooftop solar counted twice in the heat sum; it forgot the core office towers in the surface split.
+VERDICT: everything FITS in 5 km + 4 floors below + the rim, at 40 deg latitude.
+Key numbers (300k people):
+- Power 3.9 GW average (4.7 peak): food 1.9, homes/civic 0.6, industry 0.6, rest small. Solar can't do it (whole
+  dome = 1.4 GW avg, 0.6 GW winter). -> 18 x 300 MW fission units on the engine floor (1.5 km2) + 8 GWh batteries;
+  solar = ~11% trim (roofs, an outer apron ring, underside panels catching Earth's glare).
+- Heat 11.6 GW average to dump (15.4 peak): a ~12 m tall louvered "gill ring" of fans round the lower hull (~13 GW)
+  + 7 km2 of dark radiator panels on the underside (~4 GW). Visible from outside.
+- Food: 18 km2 of crop area. Surface: 2.3 km2 sunlit farms + 1 km2 glass grow towers (3.5 km2 of racks inside);
+  the rest = ONE farm-hall floor of LED racks (11 of 15 km2 used; 2 floors if more meat or lower racks).
+  Rich eat poultry/fish/eggs/goat dairy; no beef herds.
+- Air: inside pressure 75 kPa (like Aspen) at 24% O2 = Denver-like breathing; cuts dome stress + leaks 28%.
+  Leaks ~4,400 t of air/day, topped up by compressing the thin outside air (cheap, ~11 MW).
+- Water: ~400 L/person/day circulating (most is farm sweat recaptured), 99.5% recycled. Lake 1.5 km2 x 6 m +
+  cistern 0.5 km2 x 10 m on the service deck = ~4 months' buffer. ~150 m3/day lost to the dry outside air ->
+  topped up by tanker drones dipping into clouds 5-9 km down (a story reason to fly down).
+- Dome: plain glass would burst (~103 MN per metre of tension). Must be a dark CABLE NET / diagrid holding
+  10 m panes, anchored in a ~65 m wide ring at the edge. Net air ~11-14 km3 (not 17: mound subtracted).
+- Rim: 225k at 30 m2/person (Singapore public-housing level) = 26 floors x 24 m deep = ~105 m tall wall incl. a
+  4-level promenade. Or ~150 m tall x 15 m deep so EVERY home faces Earth. Today's placeholder wall is 300 m.
+  32 airtight bulkheads every ~500 m (rim breach empties a sector in ~2 min; main dome takes days).
+- Surface split (19.6 km2): forest+parks 4.0 (cut into <=0.5 km2 parcels by 30-50 m firebreaks: streams, stone
+  walks, wet meadows), lake 1.5, sunlit farms 2.3, grow towers 1.0 | homes for 75k 5.0, lanes/plazas/yards 2.5,
+  civic/hospital/university 2.3, dome anchor ring 1.0.
+- Below: service deck ~10 of 15 km2 used; industry ~7 of 13; engines 2.3 of 10 (7.7 left for the lift = the lie).
+- Imports still needed: ~150 m3/day water, ~5 t/yr reactor fuel (breeder) or ~90 t/yr (normal), ~3-5 t/yr phosphorus.
+- Staff: 165k workers; ~47k run the machines; robots do the heavy work.
+OPEN for Steven (ranked): (1) rim wall: 105 m terraced (some back flats face lightwells) vs 150 m every-home-faces-
+Earth; (2) dome look: dark cable net + edge ring OK?; (3) water tanker drones as lore; (4) latitude (20 deg is
+easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.

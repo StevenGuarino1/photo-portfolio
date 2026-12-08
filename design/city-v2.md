@@ -282,6 +282,15 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
   seed vault / Earth archive idea and the 'memory of today's cities' theme).
 - Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
 
+## BUILT: 12 km terrain (2026-12-08)
+- landscape-lab/ now defaults to R = 6000 (12 km across); ?R=3750 shows the old 7.5 km version. Same shapes, scaled
+  1.6x (hills 1.6x taller too: max ~365 m, divot/well ~-600 m). ~80k placeholder buildings, 2M tris, 85-100 fps.
+  Fixed while scaling: building cap, lake bounds, colour heights, well terraces, camera far plane (sky went black).
+- FOUNDATION: for-gemini/FOUNDATION.md = the locked rules (story, layers, size, coordinates, sky-terrain.js as the
+  one ground truth, never hard-code size-dependent numbers, perf gate). Goes in front of EVERY city v2 prompt:
+  `python -I gemini_round.py <round>/PROMPT.md --foundation --files ...` (or paste it first in AI Studio).
+- To check: Sky Well sits north-west in the terrain (u -1275, v 2125 x S) but the service-deck sketch says SE.
+
 ## NEXT (handoff 2026-12-07 ~22:30)
 0. Answer the open questions (centre structure, the Ark, rim kids' path up, malls twins or different), then lay out
    the next layer room by room (farm halls / industry / engines / rim), drawings as PNGs in design/drawings/.

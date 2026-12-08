@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=1000000,
                     help="spend cap: stop before another continue once in+out+thinking tokens pass this")
     ap.add_argument("--test", action="store_true", help="one tiny call to check key and model")
+    ap.add_argument("--foundation", action="store_true",
+                    help="put FOUNDATION.md (city v2 locked rules) in front of the prompt; use for every city v2 round")
     a = ap.parse_args()
 
     key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -152,7 +154,10 @@ def main():
     prompt = Path(a.prompt)
     out = Path(a.out) if a.out else prompt.parent / "reply-api"
     out.mkdir(parents=True, exist_ok=True)
-    parts = [{"text": prompt.read_text(encoding="utf-8")}]
+    text = prompt.read_text(encoding="utf-8")
+    if a.foundation:
+        text = (HERE / "FOUNDATION.md").read_text(encoding="utf-8") + "\n\n---\n\n# THIS ROUND\n\n" + text
+    parts = [{"text": text}]
     for f in a.files:
         p = Path(f)
         parts.append({"text": f"\n\n===== ATTACHED FILE: {p.name} =====\n{p.read_text(encoding='utf-8')}\n===== END OF {p.name} ====="})

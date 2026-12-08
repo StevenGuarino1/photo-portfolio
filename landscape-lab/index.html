@@ -124,7 +124,9 @@
     import * as THREE from "three";
 
     // ---------- Initialize Terrain Data ----------
-    const R = 3750;
+    // Working size 2026-12-08: radius 6 km (12 km across). ?R=3750 shows the old 7.5 km version.
+    const R = Number(new URLSearchParams(location.search).get("R")) || 6000;
+    const S = R / 3750;
     const terrain = window.SkyTerrain.make({ R, seed: 1 });
     const tStats = terrain.stats();
 
@@ -166,9 +168,9 @@
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x6d93ba, 0.000085);
+    scene.fog = new THREE.FogExp2(0x6d93ba, 0.000085 / S);
 
-    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 2, 26000);
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 2, Math.max(26000, R * 7));
     camera.rotation.order = "YXZ";
 
     // ---------- Lighting (High Altitude Noon Sun) ----------
@@ -239,8 +241,8 @@
         b = 0.48 * (1 - t) + 0.34 * t;
       } else if (z === "well") {
         // Terraced pale limestone & cliff faces darkening into deep abyss
-        const depth = Math.max(0, 65 - h);
-        const abyssFade = Math.min(1, depth / 410);
+        const depth = Math.max(0, 65 * S - h);
+        const abyssFade = Math.min(1, depth / (410 * S));
         const isCliff = Math.min(1, Math.max(0, (slopeDeg - 26) / 28));
         // Sunlit cream terrace ledges vs striated warm-grey limestone cliff walls
         const ledgeR = 0.76, ledgeG = 0.73, ledgeB = 0.67;
@@ -283,7 +285,7 @@
         b = 0.63 + m * 0.02;
       } else {
         // "city" ridges & upper slopes: sunlit upland grass + pale stone on high crests
-        const altT = Math.min(1, Math.max(0, (h - 70) / 160));
+        const altT = Math.min(1, Math.max(0, (h - 70 * S) / (160 * S)));
         r = 0.49 + altT * 0.14 + m * 0.03;
         g = 0.57 + altT * 0.07 + m * 0.03;
         b = 0.38 + altT * 0.16 + m * 0.02;
@@ -310,7 +312,7 @@
     let mainNatAttr, mainZoneAttr, wellNatAttr, wellZoneAttr;
 
     {
-      const N = 340;
+      const N = Math.round(340 * S);
       const vertsPerRow = N + 1;
       const totalV = vertsPerRow * vertsPerRow;
       const pos = new Float32Array(totalV * 3);
@@ -416,7 +418,7 @@
       // Custom radial margin samples: apron -> crisp 8 terrace lips & cliffs -> abyss center
       const margins = [36, 26, 18, 12, 6, 0];
       const terraceCount = 8;
-      const span = 200;
+      const span = 200 * S;
       const stepW = span / terraceCount;
       for (let k = 0; k < terraceCount; k++) {
         const m0 = -k * stepW;
@@ -519,8 +521,8 @@
 
     // ---------- 3. Clear Emerald Lake Water Surface (1 draw call) ----------
     {
-      const minU = -400, maxU = 2300;
-      const minV = 1100, maxV = 3300;
+      const minU = -400 * S, maxU = 2300 * S;
+      const minV = 1100 * S, maxV = 3300 * S;
       const nx = 90, nz = 90;
       const pos = [];
       const col = [];
@@ -717,7 +719,7 @@
       const step = 20.0;
       const nHalf = Math.floor(R / step);
       const R2 = (R - 140) * (R - 140);
-      const MAX_CITY = 33500;
+      const MAX_CITY = Math.round(33500 * S * S); // cap grows with the area
       const list = [];
 
       for (let iz = -nHalf; iz <= nHalf; iz++) {
@@ -794,7 +796,7 @@
 
       const rng = makeRng(303);
       const step = 80;
-      const nHalf = Math.floor(1700 / step);
+      const nHalf = Math.floor(1700 * S / step);
       const list = [];
 
       for (let iz = -nHalf; iz <= nHalf; iz++) {
@@ -812,7 +814,7 @@
           if (rng() > 0.78) continue;
 
           const h = terrain.height(u, v);
-          const rn = Math.min(1, Math.max(0, (r - (terrain.plazaRadius + 30)) / 1280));
+          const rn = Math.min(1, Math.max(0, (r - (terrain.plazaRadius + 30)) / (1280 * S)));
           // Tallest supertalls crown the inner core (up to 900 m), stepping down to 150-320 m at edge
           const peakFactor = Math.pow(1 - rn, 1.45);
           const spireBoost = rn < 0.35 && rng() > 0.72 ? 120 + rng() * 140 : 0;

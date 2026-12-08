@@ -1,30 +1,21 @@
-// ===== 30-lobby.js lines 1672-1684: where the sky city is built at startup =====
-      };
-    };
-
+// ===== 30-lobby.js lines 1675-1683: where the sky city is built at startup =====
     // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
     // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
     // the default now (real streets, same landmarks); ?city=classic brings the grid city back.
-    const GEMINI_CITY = new URLSearchParams(location.search).get("city") !== "classic";
-    const skyCity = (GEMINI_CITY ? buildSkyCityG : buildSkyCity)({ R, farLayer, hzHeight });
+    // 2026-12-08: the classic grid city (33-skycity.js) is retired to gallery-3d/retired/.
+    const skyCity = buildSkyCityG({ R, farLayer, hzHeight });
     {
       const C = skyCity.C;
       if (ISLAND) {
         // Keep the exact same bearing west from the lookout so C.D / C.P stay identical!
-        const bx = -3400 + 19, bz = -600 - 31, bl = Math.hypot(bx, bz);
-// ===== 30-lobby.js lines 2826-2836: pad + car built =====
-
-    // ---------- Walkable surfaces, City Pad, Car & Ground Landing Pads ----------
-    const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
+// ===== 30-lobby.js lines 2829-2834: pad + car stub =====
     const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
     const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
-    const PAD = (GEMINI_CITY ? buildCityPadG : buildCityPad)({ R, SURF, skyCity, walls });
-    const car = (GEMINI_CITY ? buildCityCarG : buildCityCar)({ R, C: skyCity.C, PAD });
-
-    // Ground-world landing pads (reachable by diving through the clouds in the lander!)
-    const makeGroundPad = (px, py, pz, colHex, rad = 18) => {
-      const pg = new THREE.Group(); pg.position.set(px, py, pz); pg.userData.keep = true;
-// ===== 30-lobby.js lines 3628-3668: per-frame updates (car, sky city) =====
+    const PAD = buildCityPadG({ R, SURF, skyCity, walls });
+    // 2026-12-08 (Steven): no cars in this world (e-bikes and carts later). The city car + Rapier physics are
+    // retired to gallery-3d/retired/34g-citycar-gemini.js; this stub keeps the lander/HUD code paths unchanged.
+    const car = { st: { driving: false, near: false, view: 0 }, label: "", update() {}, board() {}, reset() {}, drive() { return false; }, view() { return null; } };
+// ===== 30-lobby.js lines 3640-3680: per-frame updates (car stub, sky city) =====
       earthU.uDark.value = N.dark;
       cloudDeck.visible = hiCloudK > 0.004;
       cloudDeck.userData.renderOffscreen?.();

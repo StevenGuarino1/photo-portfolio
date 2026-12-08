@@ -3,21 +3,24 @@ Round 28: kill the freeze spikes in the sky city (speed only, NO visual change)
 CONTEXT
 This is the live, detailed sky city (three.js 0.187, plain concatenated scripts: no import/export between our
 files; src/*.js are joined in name order into one page). Default city = your earlier road-network city
-(33g-skycity-gemini.js, buildSkyCityG) and car (34g-citycar-gemini.js, buildCityCarG). This round is the first
+(33g-skycity-gemini.js, buildSkyCityG). The city car, its Rapier physics, the street traffic and the old classic
+city were REMOVED on 2026-12-08 (this world uses e-bikes and carts later); a small stub `car` object remains in
+30-lobby.js so the lander/HUD code paths are unchanged. Leave that as it is. This round is the first
 step before the city grows onto a new 5 km mound, so it must be fast and smooth first.
 
 THE PROBLEM (measured 2026-12-08 with a scripted 70 s flight loop over the city)
 - Flying is butter smooth most of the time, then it HARD-FREEZES, then it's smooth again. Steven feels this
   everywhere he flies.
-- One run: a single frame took 20.8 SECONDS (2 new textures appeared on that frame, no new shader programs).
-  It did not repeat on a second run, so it is a one-time first-load cost (a cold download / compile / decode).
+- A single frame of 20-25 SECONDS, about 20 s into the flight, on every OTHER fresh page load (4 runs: 20.8 s,
+  0.4 s, 24.7 s, 0.4 s; the car was already removed for the last two). 2 new textures appear on that frame, no
+  new shader programs, no slow WebGL call over 15 ms was caught. Suspects: the Takram cloud / atmosphere start-up
+  (its 3D noise / tables), a big texture decode, or something else that starts on a timer. FIND IT and move it
+  off the playable frames.
 - Smaller freezes, 0.1-0.8 s, on frames where 2-12 NEW SHADER PROGRAMS were created (first time a material or
   district comes into view) or new geometries were built.
 - Load: ~540-1,025 draw calls and 4.5-9 M triangles per frame; 279 shader programs, 905 geometries, 109
   textures in total after the flight.
 - Known lazy, first-time work in the code:
-  - 34g-citycar-gemini.js: `await import("@dimforge/rapier3d-compat")` (~4 MB from jsDelivr + WASM compile)
-    only when you come within ~120 m of the car.
   - 11-clouds.js: dynamic imports of postprocessing + @takram/three-atmosphere / three-clouds / three-geospatial
     and their atmosphere tables.
   - 33k-kithouses.js builds detailed houses when you're near (it already uses renderer.compileAsync: good).
@@ -27,11 +30,11 @@ WHAT I WANT (SEARCH/REPLACE blocks in the attached files only, plus at most ONE 
 1. Shader warm-up: once the world is built (during the title / loading screen, before the first playable frame),
    compile every material in the scene, including objects that are hidden or far away, with
    `renderer.compileAsync(scene, camera)` (uses KHR_parallel_shader_compile when available). Also warm up the
-   post-processing chain and anything built later (kit houses, car, lander) the same way when they are created.
+   post-processing chain and anything built later (kit houses, the lander) the same way when they are created.
    Show progress on the existing title/loading screen if easy; never block the page.
-2. Preload instead of lazy-load: start the Rapier import + WASM init and the cloud/atmosphere imports in the
-   background right after start-up (idle time, e.g. requestIdleCallback with a timeout), not when you first get
-   near. When you do get near, they are already ready.
+2. Preload instead of lazy-load: start the cloud/atmosphere imports and their textures/tables in the background
+   right after start-up (idle time, e.g. requestIdleCallback with a timeout), finished before or during the title
+   screen, not on a playable frame.
 3. Texture uploads: upload big textures ahead of time with `renderer.initTexture(tex)` during loading, and
    decode images off the main thread (ImageBitmapLoader / createImageBitmap) where we load them.
 4. Spread any remaining first-time builds (kit houses near you, anything created in update loops) over several
@@ -50,7 +53,7 @@ ACCEPTANCE CHECK (answer each line at the top of your reply)
 1. With a warm cache, flying the whole city for 70 s produces no frame over 50 ms after the title screen.
 2. With a COLD cache (first visit ever), no frame over 100 ms while flying; first-time costs happen during
    loading or in the background.
-3. Getting into the car the first time does not freeze (Rapier already loaded).
+3. The 20-25 s freeze is gone, and your reply says what caused it.
 4. The page looks exactly the same as before (same screenshots from the apartment terrace, day and night).
 5. Load time to the title screen grows by at most ~3 s.
 6. ?perf=1 shows the freeze log; without it nothing extra runs.
@@ -58,7 +61,6 @@ ACCEPTANCE CHECK (answer each line at the top of your reply)
 ATTACHED
 - 10-core.js (renderer, post chain, regions, buildRegion/enter, the frame() loop at ~line 2109)
 - 11-clouds.js (lazy cloud imports)
-- 34g-citycar-gemini.js (lazy Rapier import)
 - 33k-kithouses.js (near-you house builds; already uses compileAsync)
 - 99-boot.js (start-up)
 - excerpt-30-lobby.js (where the city, pad and car are built at start-up, and the per-frame update calls)

@@ -1675,8 +1675,8 @@ void main() {
     // ---------- Sky City (lifted to CITY_ALT; in ?island=1 brought 4.2 km across the sky) ----------
     // (Claude, 12-06, Steven: "do whatever you think is better") Gemini's road-network city is
     // the default now (real streets, same landmarks); ?city=classic brings the grid city back.
-    const GEMINI_CITY = new URLSearchParams(location.search).get("city") !== "classic";
-    const skyCity = (GEMINI_CITY ? buildSkyCityG : buildSkyCity)({ R, farLayer, hzHeight });
+    // 2026-12-08: the classic grid city (33-skycity.js) is retired to gallery-3d/retired/.
+    const skyCity = buildSkyCityG({ R, farLayer, hzHeight });
     {
       const C = skyCity.C;
       if (ISLAND) {
@@ -2828,8 +2828,10 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     const inBuilding = (x, z) => x > -WING - WT && x < WING + WT && z > Z0 - WT && z < LEN + WT;
     const inHall = (x, z) => Math.abs(x) < W && z > Z0 && z < LEN;
     const onDeck = (x, z) => x > DECK.x0 - 0.3 && x < DECK.x1 && z > DECK.z0 - 0.3 && z < DECK.z1 + 0.3;
-    const PAD = (GEMINI_CITY ? buildCityPadG : buildCityPad)({ R, SURF, skyCity, walls });
-    const car = (GEMINI_CITY ? buildCityCarG : buildCityCar)({ R, C: skyCity.C, PAD });
+    const PAD = buildCityPadG({ R, SURF, skyCity, walls });
+    // 2026-12-08 (Steven): no cars in this world (e-bikes and carts later). The city car + Rapier physics are
+    // retired to gallery-3d/retired/34g-citycar-gemini.js; this stub keeps the lander/HUD code paths unchanged.
+    const car = { st: { driving: false, near: false, view: 0 }, label: "", update() {}, board() {}, reset() {}, drive() { return false; }, view() { return null; } };
 
     // Ground-world landing pads (reachable by diving through the clouds in the lander!)
     const makeGroundPad = (px, py, pz, colHex, rad = 18) => {
@@ -3151,13 +3153,23 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       }
       R.add(root);
 
-      const home = { x: 6, z: -15, yaw: 0.35 };
+      // 2026-12-08 (Steven): park the lander outside his apartment, on the pad off the Well Tower terrace
+      // (it used to sit at the mountain lodge, 15 km away, where he never saw it). Falls back to the lodge.
+      const home = (() => {
+        const m = skyCity.C.skyWell?.wedgePad;
+        if (!m) return { x: 6, z: -15, yaw: 0.35 };
+        m.updateWorldMatrix(true, false);
+        const p = new THREE.Vector3(), q = new THREE.Quaternion();
+        m.getWorldPosition(p); m.getWorldQuaternion(q);
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+        return { x: p.x, z: p.z, y: p.y, yaw: Math.atan2(f.x, f.z) };
+      })();
       const st = {
         pos: new THREE.Vector3(home.x, 0, home.z), vel: new THREE.Vector3(), q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, home.yaw, 0)),
         w: new THREE.Vector3(), flying: false, climb: 0, climbDir: 0, view: 0, grounded: true, main: 0, shake: 0, near: false,
         seated: false, walk: { x: 0, z: 0, yaw: 0, pitch: 0 }, look: { yaw: 0, pitch: 0 }, ap: null, apYaw: 0, cruiseSpd: CRUISE, cruiseAlt: 0, cruiseK: 0, lid: 0, target: null,
       };
-      st.pos.y = floor(home.x, home.z, 1);
+      st.pos.y = home.y ?? floor(home.x, home.z, 1);
       const camPos = new THREE.Vector3(); let camInit = false;
       const tmpV = new THREE.Vector3(), tmp2 = new THREE.Vector3(), up = new THREE.Vector3(), fwd = new THREE.Vector3();
       const eul = new THREE.Euler(0, 0, 0, "YXZ"), qd = new THREE.Quaternion(), qv = new THREE.Quaternion();

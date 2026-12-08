@@ -1718,6 +1718,7 @@
           }
         };
       }
+      stacks.length = 0; // 2026-12-08 (Steven): smokestacks removed (filler)
       if (stacks.length) {
         const sm2 = farLayer(new THREE.MeshStandardMaterial({ color: 0x5b524c, roughness: 0.7, metalness: 0.3 }), "cityStack", kU);
         const st = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.8, 1, 1, 12).translate(0, 0.5, 0), sm2, stacks.length);
@@ -1946,16 +1947,17 @@
       const coreM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffb070 }), "cityCore", kU);
       C.coreM = coreM;
       const y0 = H(...BOWL.c);
-      put(new THREE.SphereGeometry(42, 32, 16), coreM, BOWL.c[0], BOWL.c[1], y0 + 10);
-      put(new THREE.RingGeometry(46, 72, 48).rotateX(-Math.PI / 2), metalM, BOWL.c[0], BOWL.c[1], y0 + 0.3);
-      for (let k = 0; k < 6; k++) {
+      // 2026-12-08 (Steven): the glowing 'sun' Engine Core is removed (filler); the bowl (the divot) stays.
+      // put(new THREE.SphereGeometry(42, 32, 16), coreM, BOWL.c[0], BOWL.c[1], y0 + 10);
+      // put(new THREE.RingGeometry(46, 72, 48).rotateX(-Math.PI / 2), metalM, BOWL.c[0], BOWL.c[1], y0 + 0.3);
+      if (false) for (let k = 0; k < 6; k++) { // the core's 6 pylons go with it
         const a = (k / 6) * Math.PI * 2;
         const pu = BOWL.c[0] + Math.cos(a) * 95, pv = BOWL.c[1] + Math.sin(a) * 95;
         put(new THREE.BoxGeometry(6, 46, 6).translate(0, 23, 0), metalM, pu, pv, H(pu, pv) - 1, a);
         put(new THREE.BoxGeometry(6.4, 1.5, 6.4), coreM, pu, pv, H(pu, pv) + 45, a);
         rect(pu, pv, a, 3, 3, H(pu, pv) - 2, H(pu, pv) + 46);
       }
-      ring(BOWL.c[0], BOWL.c[1], 74, y0 - 2, y0 + 60, 24);
+      // ring(BOWL.c[0], BOWL.c[1], 74, y0 - 2, y0 + 60, 24); // collision round the removed core
       const guardR = 171, N = 64, railG = [];
       for (let i = 0; i < N; i++) {
         const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
@@ -1972,7 +1974,7 @@
         railG.push(new THREE.BoxGeometry(0.14, 1.0, 0.14).translate(0, 0.5, 0).applyMatrix4(new THREE.Matrix4().makeTranslation(xa, yA, za)));
       }
       add(new THREE.Mesh(mergeGeometries(railG), metalM), 0);
-      landmarks.push({ name: "Engine Core", u: BOWL.c[0], v: BOWL.c[1] });
+      // landmarks.push({ name: "Engine Core", u: BOWL.c[0], v: BOWL.c[1] }); // removed with the core
     }
 
     // Clock Tower at (-891, 125)
@@ -2012,7 +2014,8 @@
     // Harbour: three starships on pads at v ~ -1160
     {
       const r = rng(913);
-      PADS.forEach(([pu, pv], k) => {
+      // 2026-12-08 (Steven): the tank-like starships on the Harbour pads are removed (filler).
+      if (false) PADS.forEach(([pu, pv], k) => {
         const a = Math.atan2(pv, pu) + Math.PI / 2 + (r() - 0.5) * 0.4, y0 = H(pu, pv);
         put(new THREE.CapsuleGeometry(11, 46, 6, 16).rotateZ(Math.PI / 2).translate(0, 16, 0), k === 1 ? metalM : whiteM, pu, pv, y0, a);
         for (const s of [-1, 1]) for (const t2 of [-1, 1]) put(new THREE.BoxGeometry(1.2, 8, 1.2).translate(s * 18, 4, t2 * 6), metalM, pu, pv, y0, a);
@@ -2795,6 +2798,8 @@
         }
       }
 
+      cars.length = 0; // 2026-12-08 (Steven): no street car traffic (kept the loop so the random sequence, and so the walkers, stay the same)
+
       // Walkers directly along every block face sidewalk edge + alleys
       for (const f of faces) {
         const wPts = f.walk, bFactor = busy[f.dd.id] ?? 1.2;
@@ -2889,6 +2894,7 @@
       const cm = new THREE.InstancedMesh(carG, carM, Math.max(1, cars.length));
       const carCols = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x23415f, 0xb5b5b5, 0x3b5d3a, 0xc9a227, 0x5a5f66, 0xe8e8e8, 0x6b2e1f];
       place(cars, cm, carCols);
+      cm.count = cars.length; // no cars now: don't draw the one spare instance
       C.walkers = walkers.length;
       C.cars = cars.length;
 
@@ -2946,8 +2952,9 @@
         add(rm, 0);
       };
       const RMID = (RIM.r0 + RIM.r1) * 0.5;
-      ringCars("cityRimCars", () => RMID, (a) => hR(a) + 0.05, [[-5.8, 1], [-2.2, 1], [2.2, -1], [5.8, -1]], 160, [17, 10]);
-      ringCars("cityPlazaCars", () => PLAZA - 4, () => 0.075, [[-6.5, 1], [0, 1], [6.5, 1]], 32, [9, 4]);
+      // 2026-12-08 (Steven): no car traffic (bikes/carts later). Rim + plaza traffic off.
+      // ringCars("cityRimCars", () => RMID, (a) => hR(a) + 0.05, [[-5.8, 1], [-2.2, 1], [2.2, -1], [5.8, -1]], 160, [17, 10]);
+      // ringCars("cityPlazaCars", () => PLAZA - 4, () => 0.075, [[-6.5, 1], [0, 1], [6.5, 1]], 32, [9, 4]);
     }
 
     // ---------- Top-Down Plan Canvas (C.plan.cv: roads by class, blocks, landmarks) ----------

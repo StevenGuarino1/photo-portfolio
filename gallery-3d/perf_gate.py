@@ -5,7 +5,7 @@ import sys, time, json
 sys.path.insert(0, r"C:\Users\guari\Documents\photo-portfolio\gallery-3d")
 from cdp import Page
 p = Page(1600, 900)
-p.goto("http://localhost:8000/crowd-lab/v2/", wait=6)
+p.goto("http://localhost:8000/crowd-lab/v2/?nocache=" + str(time.time()), wait=6)
 for _ in range(60):
     if p.eval("!!document.getElementById('enter') && !document.getElementById('enter').disabled"): break
     time.sleep(1)

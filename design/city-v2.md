@@ -263,7 +263,13 @@ Counts are realistic-ish rules of thumb, rounded; the game shows them, it doesn'
 
 ## Still to talk
 1. ~~Scale~~ (radius 6 km, working size 2026-12-07).
-2. Centre structure: the Spine vs the Earth Memorial.
+2. Centre structure (options written 2026-12-07; the old 'Spine' details were never saved):
+   A. The Spine: a giant column from the core up to the dome's crown, with a rail/lift climbing it. Story: it
+      helps hold the dome up. Top = the Crown station (best view in the city; maybe airships dock there).
+   B. Spine goes DOWN too: a glass shaft through the underground to the engines. Riding it shows every layer
+      (villas, farm halls, industry, engines) = the class story in one ride.
+   C. Earth Memorial / Museum of Earth wrapped around the Spine's base.
+   Claude's pick: A + B + C together (one landmark, three jobs). Steven to decide.
 3. District list (what replaces the filler).
 4. Greenery / forest that reads from far.
 5. Style of homes in the cutout walls.

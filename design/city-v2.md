@@ -507,3 +507,14 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Homes are NOT modelled one by one: far = one band with lit windows (texture), close = real boxes near the camera only.
 - BOOSTERS: real design later. For now a ROUGH, deliberately OVERSIZED placeholder shape under the hull ("we know
   it's impossible, so make it huge").
+
+## RIM ROUND 29 prompt final (2026-12-08 late) + LATER list
+- Round 29 adds (Steven OK): sky streets every ~10 floors (green stripes), promenade bike lane + slow shuttle,
+  fin lifts = express up with a CHECKPOINT at the lip (hidden ordinary lifts inside the wall), airtight ship-style
+  fin doors, warm homes / dark machines, glowing line along the canopy, an accent colour per neighbourhood,
+  varied balconies. Boosters = round 30 (Waterfall main + 6 gimballed; send after 29 is installed).
+- LATER (Steven said later, not now): hanging gardens spilling from where the canopy meets the wall; a thin
+  waterfall at each fin plaza from the sky streets to the promenade; glass floor strip at the promenade edge;
+  frost in glass corners at dawn; window-cleaning robots on the canopy; heat shimmer (cooling ring, boosters);
+  sound (fans, promenade crowd); red/green navigation lights; dark radiator panels underneath; water-drone docks;
+  the real fire/smoke effect for the boosters; the lip glass rail + Earth view (round 3b).

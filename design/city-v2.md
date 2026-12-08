@@ -619,3 +619,20 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   cutouts / freight lifts / pads as plain markers; old Downtown + Sky Well + apartment removed or parked behind a
   flag. Widen valleys slightly (forest + farms each ~1 km2 short). Claude builds the prompt + excerpt next chat.
   (3) Round 30 boosters after 29 is installed.
+- SMALL BITS from the talk (so nothing is lost):
+  - WHEELS: most efficient real answer = tall, thin, hard low-rolling-resistance tyres + hub motors (like
+    super-efficient solar race cars / Aptera). Narrow cars, 1-2 seats.
+  - INFINITY LAKE: from the west shore the water looks like it pours off into Earth; walk across the dam top;
+    waterfall viewing platform; the waterfall is visible from the rim promenade.
+  - PLACES TO FIND (ranked): infinity lake; springs plaza at the crown (where the water starts, between towers +
+    university); cutouts dropping into sunlit malls (Sky Well biggest); farm terraces like rice terraces + glowing
+    grow towers at the valley head; forest valley with morning mist + trail to a lookout at the lip; a stream walk in
+    each valley that ends at the edge, turn round = the whole city climbing the hill above you.
+  - WHY OTHER LAYOUTS LOST: rings (forest belt splits the city), crescent (half the edge has no homes), curved
+    pinwheel fingers (Steven disliked), 3-lobed dome (kept ROUND: snow-globe identity, real pressure shape, rim
+    round 29 assumes a ring), random organic blobs ("don't make sense") -> organic only for a reason (land first).
+  - ROUND 2/3 FIXES that shaped v1: a mound sheds water -> rock dam holds the lake at the lip; valleys must not
+    split the city -> wide gentle U-valleys, all ridges meet at the crown, bridges across; city edge follows the
+    land (where gentle turns steep) so edges are organic for a reason.
+  - Steven: "the power of what we're doing is the pre-planning"; attention to detail over graphics. Think systems
+    all the way through before building.

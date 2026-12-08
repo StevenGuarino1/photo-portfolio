@@ -1,6 +1,6 @@
 """Apply Gemini SEARCH/REPLACE blocks from a saved reply to gallery-3d/src.
 
-  python apply_sr.py <reply.md> [--dry]
+  python apply_sr.py <reply.md> [--dry] [--no-check]   (after writing, runs gallery-3d/check.py)
 
 Blocks look like:  FILE: name.js  <<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE
 (possibly inside ``` fences). Exact match first, then a match ignoring leading/trailing
@@ -63,6 +63,12 @@ def main():
         for name, body in files.items():
             (SRC / name).write_text(body, encoding="utf-8", newline="\n")
         print("written:", ", ".join(files))
+        # (12-08, Steven) every install gets the speed check straight away: build, 70 s flight, compare to baseline
+        if "--no-check" not in sys.argv:
+            import subprocess
+            chk = SRC.parent / "check.py"
+            print("running the speed check (about 2 min)...")
+            sys.exit(subprocess.run([sys.executable, "-I", str(chk)], cwd=str(SRC.parent)).returncode)
 
 
 if __name__ == "__main__":

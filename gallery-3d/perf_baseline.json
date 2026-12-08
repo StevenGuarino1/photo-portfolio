@@ -1,0 +1,13 @@
+{
+ "ready_s": 14.0,
+ "fps": 120,
+ "worst_ms": 8,
+ "slow_frames": 0,
+ "gpu_ms": 2.06,
+ "gpu_p95_ms": 2.89,
+ "calls_max": 1442,
+ "tris_max_M": 5.69,
+ "programs": 248,
+ "lights": 7,
+ "heap_MB": 440
+}

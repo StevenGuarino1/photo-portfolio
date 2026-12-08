@@ -49,6 +49,12 @@ say so at the top of your reply instead of working around it.
 - Every NEW asset (building, district piece, rim home, prop, vehicle) ships WITH its own cheap far-away version
   (simple mesh / merged chunk / impostor) and the distance it swaps at. There is no separate LOD round.
 
+- Every install is checked automatically (gallery-3d/check.py: 70 s flight over the sky city). It FAILS the round if:
+  any frame > 50 ms; any shader is built mid-flight (warm new materials with WARMUP.compileObject when created);
+  the number of lights changes (NEVER hide a light or a group holding one for LOD: fade intensity to 0);
+  any JS error. It WARNS if GPU ms/frame, draw calls or triangles rise > 20% (baseline 12-08: 120 fps, GPU 2.1 ms,
+  1442 draw calls, 5.7M triangles).
+
 ## Every reply must start with
 1. The ACCEPTANCE CHECK from the prompt, with how your change meets each line.
 2. Anything in this foundation your change conflicts with or would need changed later.

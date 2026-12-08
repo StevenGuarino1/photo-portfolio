@@ -1,0 +1,3 @@
+when,commit,verdict,ready_s,fps,worst_ms,slow_frames,gpu_ms,gpu_p95_ms,calls_max,tris_max_M,programs,lights,heap_MB
+2026-12-08 10:21,6aa55ba,PASS,14.0,120,8,0,2.06,2.89,1442,5.69,248,7,440
+2026-12-08 10:23,6aa55ba,FAIL,13.4,115,2375,3,1.96,2.69,1444,5.69,345,7,502

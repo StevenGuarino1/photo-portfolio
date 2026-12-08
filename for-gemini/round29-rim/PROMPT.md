@@ -36,6 +36,12 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
 
 1. THE RIM-HOME WALL. Outer face at r = RG, from just under the deck band (lipY - 6S) down to lipY - 150, about
    15 m deep (inward). ~40 floors of homes at 3.3 m. Every home touches the outer face (a window to Earth).
+   - WARM HOMES, DARK MACHINES: the homes are warm and lived-in (pale warm stone / light concrete, wood-toned
+     balcony undersides, warm glass); the fins' frames, the industry band, the cooling ring and the machinery
+     band stay dark metal. The contrast is the point: people above, machines below.
+   - BALCONIES NOT ALL THE SAME: a seeded mix of shallow and deep balconies, some double-height bays, some
+     recessed loggias, so the rhythm breaks up like a real building (in the shader far away, in the near pool
+     close up). Never a perfect grid.
    - Far/mid look = one shader on the wall surface (like hullSkin but better): window grid per floor, mullions,
      balcony slabs every floor as a faint ledge line, and PLANTS (green window boxes, trailing vines on some
      columns of homes: Steven drew green lines down the wall).
@@ -56,6 +62,9 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
    in to meet the promenade's outer edge (RG+30) at lipY - 150. Clear glass, faint pane lines (~10 m panes),
    a soft reflection/fresnel so it reads as glass from outside at a grazing angle; you must see the homes through
    it. It is airtight: the rim lives in air.
+   - A thin GLOWING LINE traces the canopy's curve (along its top seam where it springs from the wall and along
+     its foot), emissive, stronger at night, so from km away at night you see the canopy's outline above the belt
+     of windows.
 3. THE PROMENADE at the wall's base, under the canopy: a ring deck from RG out to RG+30 at lipY - 150.
    Shops in the bottom 3 floors of the wall (shop-front glow at night). The ring is ~15.7 km round, too far to
    walk: a BIKE LANE runs along the middle of the deck (painted strip), and a slow SHUTTLE (small rounded
@@ -72,6 +81,8 @@ ones (floor 3.3 m, balcony, lift cabin, tree) are fixed metres.
      CHECKPOINT lobby at the lip (a plain lit gatehouse block; the story: going up is checked, coming down is not).
      Ordinary lifts for getting around the rim are hidden inside the wall (not modelled). Visible CABINS: 2 per core, moving up and down, animated cheaply (one InstancedMesh for all 64 cabins,
      moved in the vertex shader from cityU.uTime with a per-instance phase; no per-frame JS loops over instances).
+   - Each of the 32 neighbourhoods has its own soft ACCENT COLOUR (muted, seeded from a pleasant palette): on its
+     balcony rails, awnings, sky-street planters and its fin number. Subtle from outside, clear up close.
    - A big painted NUMBER on each fin, 1-32, counting counter-clockwise from the airlock (fin 1 is the airlock fin),
      visible on both faces near the top and readable from outside through the canopy. One canvas atlas texture.
    - A red BEACON on the lip above each fin: slow aircraft-style blink (~1.5 s on/off, fins out of phase a

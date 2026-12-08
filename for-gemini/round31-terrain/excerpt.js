@@ -285,3 +285,25 @@
       {
         const ventTex = canvasTex(256, 256, (g, w, h) => {
           const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+
+// ===== 33g-skycity-gemini.js lines 1987-1988 (coneY = the old hull cone; never change it) =====
+    const coneY = (rho) => -6 * S - ((C.R - rho) / (C.R * 0.68)) * 130 * S;
+    const coneGLSL = `float coneY(float rho) { return ${(-6 * S).toFixed(2)} - ((${C.R.toFixed(1)} - rho) / ${(C.R * 0.68).toFixed(1)}) * ${(130 * S).toFixed(2)}; }`;
+
+// ===== 33g-skycity-gemini.js lines 3333-3348 (hull: old cone to the knee at r 1350 + the skirt to the wall foot: move the knee) =====
+      hullSkin(hullM, "cityHull3");
+      // (stage 2) the old cone now starts at r 1350 (same slope and segments = same surface under the Sky Well,
+      // which reaches r ~1335); the new skirt takes over from there so the valleys have room above the hull
+      const rJ = 1350, yJ = coneY(rJ), yB = -136 * S;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.R * 0.32, yJ - yB, 160, 1, true).translate(0, (yJ + yB) / 2, 0), hullM), 0);
+      add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
+      // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
+      // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
+      // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
+      {
+        const WALL = 200, yF = C.lipY - WALL;
+        C.hullWall = WALL;
+        // (Round 29) The rim wall + industry/cooling band replace the old 300 m hull wall & outer rings;
+        // keep only the hull skirt from lipY - 200 inward to the old cone at r 1350.
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+      }

@@ -180,18 +180,23 @@ Areas this gives (km2): villas 3.69, homes 4.34, dense 1.46, civic 0.46, core 0.
 flank 1.53, farms 2.12, grow 0.25, lake 1.26, streams 0.14 | lip 0.58.
 
 `33l-land.js`: write it as top-level `function` declarations (our files are concatenated; buildSkyCityG runs after
-all files load). `makeLand()` -> `{ rawHeight(u, v), height(u, v), zone(u, v), valley(u, v), lakeLevel, ridges,
-circuitR: 1450, markers, selfTest() }`, pure JS, no THREE, no DOM, deterministic. rawHeight = the port above;
-height = rawHeight + the lake works below (everything else uses height).
-- THE LAKE (a real reservoir, water is flat): lakeLevel = -165. In the lake zone the bed is cut to
-  min(rawHeight, lakeLevel - 6) with a ~40 m soft shore. The upper end of the lake zone, where the ground is above
-  the water, becomes shore meadow / reed marsh (zone 'shore', light green). Where the valley sides near the lower
-  lake fall below the water, raise them to at least lakeLevel + 1.5 within 80 m of the water (a grassy embankment
-  with a shore path on top), so the water can never leak sideways. The DAM: a plain stone wall across the lake
-  valley at t = 0.95, top = lakeLevel + 2 (a walkway), its outer face dropping to the lookout bank; from the west
-  shore the water seems to pour off into the sky = the 'infinity lake'. The water = a flat plane at lakeLevel
-  covering only where height < lakeLevel inside the basin.
-- `selfTest()` checks rawHeight + zone at these game-frame points (u, v, rawHeight, zone) to within 0.05 m and returns true/false; call it
+all files load). `makeLand()` -> `{ rawHeight(u, v), rawZone(u, v), height(u, v), zone(u, v), valley(u, v), lakes, ridges,
+circuitR: 1450, markers, selfTest() }`, pure JS, no THREE, no DOM, deterministic. rawHeight / rawZone = the port above;
+height / zone = after the lake works and stream channels below (everything else uses these).
+- THE LAKE = 3 STEPPED RESERVOIRS (water is flat and the valley falls ~70 m, so one flat lake cannot fill it; real
+  fix, like Plitvice / terraced reservoirs). Split the lake zone by t into 3 basins: t 0.56-0.69, 0.69-0.82,
+  0.82-0.95. Each basin's water level = rawHeight on the lake axis at its UPPER end - 1 m (about -127.7, -158.9,
+  -194.1). Each is held at its LOWER end by a stone DAM across the valley, crest = level + 2 m, top = a walkway
+  (dams ~32 m and ~36 m tall at t 0.69 and 0.82; at t 0.95 the plan's rock dam is already high enough - add a low
+  wall to level + 2). The water spreads up the valley sides to where the ground crosses its level = an organic
+  shoreline that follows the contours (it may reach past the 'lake' zone; that is right). Bed = min(height,
+  level - 6) inside the water, ~40 m soft shore. If anywhere the ground round a basin is lower than its level + 1.5
+  (other than over its dam), raise it there into a grassy embankment with a shore path, so water never leaks.
+  Between basins: a wide stepped CASCADE down each dam face (a few flowing textured cards + a white foam strip) -
+  the sight and sound of water dropping is the point. Water ~1.0 km2 in total. Expose `lakes: [{ tTop, tBot,
+  level }]`. The last basin = the INFINITY LAKE: from its shore the water seems to pour off into the sky (its
+  overflow becomes the waterfall inside the rim canopy, a later round).
+- `selfTest()` checks rawHeight + rawZone at these game-frame points (u, v, rawHeight, zone) to within 0.05 m and returns true/false; call it
   once at build and `console.warn` loudly if it fails (this is our automatic port check):
   [1600, 0, -88.49, 'homes'], [2200, 300, -162.09, 'villas'], [-1500, -200, -138.32, 'lake'],
   [-2300, 40, -208.45, 'lake'], [-2000, 600, -165.56, 'park'], [200, 1700, -158.10, 'forest'],
@@ -223,8 +228,8 @@ Ground colour per zone (replace the slope-only colouring of the outer ground in 
 light shade on top): core/dense/homes/villas = warm pale stone (one tint per ridge: EAST warm sand, SW terracotta,
 NW pale grey-blue), civic = soft lavender-grey, flank = meadow green, forest = deep green, park = bright lawn,
 farms = yellow-green with a darker TERRACE line every 5 m of height (rice-terrace look), grow = blue-green,
-stream = water blue, lip = grey stone. Lake = a real water plane at lakeLevel (reflective, dark at night, reflects
-the crown), with a plain stone DAM block across the lake valley at t = 0.95 whose top is a walkway.
+stream = water blue, lip = grey stone. Lake = the 3 stepped basins (below): flat reflective water planes, dark at night, reflecting
+the crown, each held by a plain stone dam whose top is a walkway.
 
 BUILDING HEIGHTS (the owner's open question; decided): homes stay low so every street sees over roofs to the
 lip and the Earth, and the crown towers stay the one skyline.
@@ -246,8 +251,8 @@ lip and the Earth, and the crown towers stay the one skyline.
 
 LANES AS LINES: each ridge lane starts at the Downtown street edge and must BEND AROUND the kept zone (stay where
 keepD > 20; the NW lane passes the Sky Well and the Circuit grazes its margin) and rejoin its line. The 3 ridge lanes and THE CIRCUIT = flat lane ribbons ~6 m wide laid on the ground (pale asphalt).
-Where the Circuit crosses a valley it is a plain BRIDGE slab on simple piers, kept at most 12% grade (the lake
-crossing is a low causeway just above lakeLevel). Night: a row of small warm lamp heads every ~35 m along each lane
+Where the Circuit crosses a valley it is a plain BRIDGE slab on simple piers, kept at most 12% grade (over the
+upper lake basin it is a low causeway or bridge, whichever fits the water level). Night: a row of small warm lamp heads every ~35 m along each lane
 (emissive only, dim, 2700 K); NO glowing road surface, NO neon lines.
 
 MARKERS (plain, so we can see the plan in the game): new cutouts = dark flat discs r 60 (NOT real holes yet);
@@ -255,6 +260,57 @@ freight lifts = dark 20 m cubes + a flat yard pad; metro entrances = a glass box
 and a small round blue sign; shuttle stops = a thin shelter (roof slab on 2 posts) + a bench; parking ramps = an orange sloped wedge going into the ground;
 landing pads = white disc r 18 with an H; streams = blue ribbon ~8 m wide following the valley axis from t 0.17 to
 the lip (in the lake zone, the lake takes over).
+
+## HOW THE SYSTEMS FIT TOGETHER (check every item; each is a thing that must line up)
+1. HULL vs LAND (a real clash, fix it): under the land the hull is the old cone (coneY, excerpt) out to a knee at
+   r 1350 (y ~ -105), then a straight skirt out to the rim wall's foot (RG, lipY - 200). The new valleys are deeper
+   than the old ones: at the Circuit (r ~1450) the forest valley floor is ~-134 while the skirt is at ~-130, so the
+   ground would poke THROUGH the bottom of the city. FIX THE HULL, NOT THE LAND: move the knee inward to rJ = 1150
+   (yJ = coneY(1150), about -211) and build the skirt from there to the wall foot (same hullM, same skin). The old
+   cone mesh stays as it is (its part between r 1150 and 1350 is now inside the hull, hidden). The Sky Well's shaft
+   ends on the cone and the hull is cut open under the well (wellMarginXZ discard): where the well reaches past
+   r 1150, add a short vertical wall (hullM) along the well outline (wellPtUV(a, -18.5)) from coneY down to the new
+   skirt, so the well stays one clean hole through the city seen from below. The 8 lift vents (r ~930) and the
+   rim's machinery band are unaffected. Then check: every ground point >= 14 m above the hull below it; report the
+   minimum.
+2. WATER LOOP (pumped, real): springs at the crown edge -> a stream down the middle of each valley -> the lake
+   basins / pools -> drains to the cistern below. A SPRING marker (small stone basin) where each valley axis leaves
+   the kept zone (keepD > 10); the stream starts there, not inside Downtown. Stream beds only ever go DOWN: carve
+   the bed as the running minimum of height along the axis from the spring outward (never fill), with small stone
+   weirs where it drops. Valleys rise again in their last ~200 m (the lookout bank), so the FOREST and FARM streams
+   end at t ~0.89 in a small round POOL (the drain). The lake valley's stream feeds the top basin.
+3. AIR (real, plan item): fresh air comes out of long low VENT GRILLES set into the face of each valley's lookout
+   bank, so the breeze blows UP the valleys toward the crown (later: tree sway, morning mist). Dark grille strip
+   ~200 m long, 4 m tall, at the bank's foot; the stream's pool sits just in front of it.
+4. PEOPLE ON FOOT: narrow pale footpaths (~4 m; no lamps except low warm bollards on the edge walks):
+   EDGE WALKS along both flanks of every ridge (the crisp city edge); STREAM WALKS beside each stream to its pool,
+   then stairs up the lookout bank to a small LOOKOUT TERRACE at the lip; FOREST TRAILS across the forest along the
+   contour every ~350 m of radius (they and the streams are the FIREBREAKS: no trees within 15 m, so no forest
+   parcel is over 0.5 km2); the LIP PATH, a ring just inside the lip linking all 32 rim fin tops (fins at game
+   angles k * 11.25 deg, fin 1 = the airlock; each fin's express lift arrives at a checkpoint gatehouse at the lip).
+   Nothing (boxes, trees) in the lip zone or within 30 m of a fin top.
+5. CARS: ridge lanes + the Circuit only (valleys and crown are car-free). Lanes <= 12% grade; the last ~300 m of a
+   ridge lane down to the lip may reach 14% (a short hill street) - report it. The EAST lane is the ARRIVAL
+   BOULEVARD: straight from the airlock block's door (meet it at its current height; do not move the block) up to
+   the crown, 14 m wide with a tree-lined median, so on arrival you look straight up at the core towers. SW and NW
+   lanes 6 m with the plan's gentle wiggle. Each FREIGHT YARD gets a short spur lane to the Circuit (trucks never
+   enter the ridges). Each PARKING RAMP gets a short spur from its ridge lane.
+6. STREETS AND VIEWS: building rows run along each ridge lane and along the contour; CROSS STREETS run across the
+   ridge to the flanks and stay OPEN at both ends, so every cross street ends in a view down into a valley. Every
+   ~400 m along each ridge lane a small open PLAZA (no boxes, pale paving), alternating sides; on the SW ridge the
+   plaza at the Circuit is bigger (the market square). A ridge = the land nearest its axis (game angles: EAST 0,
+   SW 231, NW 133); its tint follows that.
+7. TRANSIT: metro entrances + shuttle stops (markers above). The metro ring runs under the Circuit; the entrances
+   sit at the mid-tower feet, so stations and landmarks coincide.
+8. VALLEY SHAFTS (the vertical stacks of the underground plan; markers only): farm valley = a PRODUCE LIFT block at
+   the grow-tower head; lake = a WATER PLANT block at the inner foot of the last dam; forest = a small maintenance
+   hatch. Dark, low, plain.
+9. NOTHING LANDS IN THE KEPT ZONE: any marker or lane point with keepD < 20 slides outward along its ray until
+   keepD >= 20 (e.g. the NW parking ramp at r 820 would sit inside the Sky Well's margin).
+10. GROUND COLOUR AT THE SEAM: the outer ground's colour blends to the kept zone's grass tone over the last 60 m, so
+   there is no colour line where the two ground meshes meet.
+11. ONE CALM NIGHT: lane lamps, bollards and windows warm and dim; only the small blue metro signs and the faint pink
+   grow towers are other colours; valleys, forest and water stay dark; the lake basins reflect the crown.
 
 ## Do NOT
 - Move or change ANYTHING in the kept zone: Downtown, the core towers, the Sky Well, the Well Tower apartment, the
@@ -279,6 +335,8 @@ dome): at most +20 draw calls, +150k triangles. Build in chunks, no frame over 5
 5. Night is calm: warm lamp dots and lit windows, dark valleys, the lake dark and reflective; no glowing roads.
 6. No light added; no shader compiled mid-flight; no frame > 50 ms; budget numbers given.
 7. Everything in the kept zone and the rim looks exactly as before.
+8. Every item in HOW THE SYSTEMS FIT TOGETHER is done; hull clearance minimum and grades reported; water never
+   flows uphill or leaks; no marker or lane inside the kept zone.
 
 ## Format for edits
 New files in full:
@@ -591,3 +649,25 @@ excerpt.js
       {
         const ventTex = canvasTex(256, 256, (g, w, h) => {
           const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+
+// ===== 33g-skycity-gemini.js lines 1987-1988 (coneY = the old hull cone; never change it) =====
+    const coneY = (rho) => -6 * S - ((C.R - rho) / (C.R * 0.68)) * 130 * S;
+    const coneGLSL = `float coneY(float rho) { return ${(-6 * S).toFixed(2)} - ((${C.R.toFixed(1)} - rho) / ${(C.R * 0.68).toFixed(1)}) * ${(130 * S).toFixed(2)}; }`;
+
+// ===== 33g-skycity-gemini.js lines 3333-3348 (hull: old cone to the knee at r 1350 + the skirt to the wall foot: move the knee) =====
+      hullSkin(hullM, "cityHull3");
+      // (stage 2) the old cone now starts at r 1350 (same slope and segments = same surface under the Sky Well,
+      // which reaches r ~1335); the new skirt takes over from there so the valleys have room above the hull
+      const rJ = 1350, yJ = coneY(rJ), yB = -136 * S;
+      add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.R * 0.32, yJ - yB, 160, 1, true).translate(0, (yJ + yB) / 2, 0), hullM), 0);
+      add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
+      // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
+      // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
+      // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
+      {
+        const WALL = 200, yF = C.lipY - WALL;
+        C.hullWall = WALL;
+        // (Round 29) The rim wall + industry/cooling band replace the old 300 m hull wall & outer rings;
+        // keep only the hull skirt from lipY - 200 inward to the old cone at r 1350.
+        add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+      }

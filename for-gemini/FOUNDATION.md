@@ -6,8 +6,9 @@ say so at the top of your reply instead of working around it.
 
 ## The world (story, locked)
 - Year ~2200. Earth below is ruined. Sky City is a floating domed refuge and a living MEMORY of today's cities.
-- ~1 million people. ~250,000 wealthy live on the SURFACE (relaxed, secure, a real-city feel, not crammed).
-  ~750,000 live in the RIM (the thick outer wall) and underground. The class split is the heart of the story.
+- ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
+  a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
+  floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
 - Vertical layers, top to bottom: dome | surface | service deck (metro, 2 mega malls, cistern, nightlife) |
   farm halls | industry | engines. The rim wraps all layers; rim homes face inward.
 - The surface is NOT solid ground to infinity: it is a deck with floors underneath. Never build anything that
@@ -18,15 +19,19 @@ say so at the top of your reply instead of working around it.
   ~45% of the surface is nature (forest valleys, a lake, parks, farms, grow towers).
 
 ## Size and coordinates (locked)
-- Dome radius R = 6000 m (12 km across). One flat section, one divot, ridges with switchbacks, the Sky Well.
+- Dome radius R = 2500 m (5 km across). The ground is a SNOW-GLOBE MOUND: ~260 m higher in the middle, falling
+  away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
+  (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
+- We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
+  Well Tower apartment and the blue core towers stay exactly as they are.
 - Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
 - `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
-  `height(u,v)`, `zone(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).
+  `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).
   Everything you build asks it where the ground is and which zone a point is in. Never copy or re-invent terrain.
 
 ## Code rules (locked)
 1. NEVER hard-code a distance or height that depends on the city's size. Scale it from R (`S = R / 3750` inside
-   the terrain module) or ask the terrain module. (Lesson: going from 7.5 km to 12 km broke every fixed number:
+   the terrain module) or ask the terrain module. (Lesson: resizing the lab broke every fixed number:
    building caps, lake bounds, colour heights, the camera's far plane.)
 2. One system = one file. Keep data/logic (pure JS, testable, seeded, deterministic) apart from drawing (three.js).
 3. New systems are first proven on their own lab page (like `landscape-lab/`), then merged into the main build.
@@ -35,7 +40,7 @@ say so at the top of your reply instead of working around it.
 5. Same seed = same city, every time. No Math.random() in placement; use the seeded generators.
 
 ## Performance gate (every round)
-- Target 60+ fps on Steven's PC (RTX-class GPU). The 12 km terrain lab runs ~85-100 fps with ~80k boxes, 2M tris.
+- Target 60+ fps on Steven's PC (RTX-class GPU). The 5 km mound lab runs ~120 fps (~400k tris, ~14k boxes + 3k rim boxes).
 - No new freezes: no frame over 50 ms while flying. Build heavy things in chunks, not all on one frame.
 - Use instancing and merged geometry; far things get cheaper versions (LOD). Report tris + draw calls added.
 

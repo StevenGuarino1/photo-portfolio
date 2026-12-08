@@ -282,7 +282,19 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
   seed vault / Earth archive idea and the 'memory of today's cities' theme).
 - Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
 
-## BUILT: 12 km terrain (2026-12-08)
+## DECIDED 2026-12-08: 5 km mound, grow in place (replaces the 12 km working size)
+- Steven: 12 km felt laggy and oversold. Now: R = 2500 m (5 km across, ~2.8x today's area), ~300,000 people
+  (~75k top, ~225k rim + below). Room from height and depth (towers, rim homes, the floors underneath).
+- SNOW-GLOBE MOUND (Steven): ground ~260 m higher in the middle, falls away to the edge, so from most places you
+  see past the lip to Earth below. Rim homes hang UNDER the lip on the hull (placeholder boxes for now). Low lip,
+  glass rail later. Built in landscape-lab/ (defaults R 2500, mound 260; ?R=3750&mound=0 = round 26). 120 fps.
+- GROW, DON'T REBUILD: crowd-lab/v2 stays the base; Sky Well + Well Tower apartment + core towers stay.
+- Gemini split: (1) speed only: freeze fix + far LOD in today's city, no visual change; (2) put the city on the
+  approved mound, clear filler districts; (3) the edge: lip + glass rail + Earth view + rim placeholders;
+  later boosters (Steven picking designs), then one district per round. Every prompt: --foundation.
+- Steven to walk the mound lab and approve the shape before round 2.
+
+## (superseded) BUILT: 12 km terrain (2026-12-08)
 - landscape-lab/ now defaults to R = 6000 (12 km across); ?R=3750 shows the old 7.5 km version. Same shapes, scaled
   1.6x (hills 1.6x taller too: max ~365 m, divot/well ~-600 m). ~80k placeholder buildings, 2M tris, 85-100 fps.
   Fixed while scaling: building cap, lake bounds, colour heights, well terraces, camera far plane (sky went black).

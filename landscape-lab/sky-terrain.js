@@ -180,6 +180,9 @@
     const seed = cfg.seed != null ? cfg.seed : 1;
     const S = R / 3750;
     const VS = S; // scale elevation proportionally with R to keep slopes invariant
+    // Snow-globe mound (2026-12-08): extra height MH at the centre falling to 0 at the edge, so the ground drops
+    // away toward the rim and you can see Earth below past the lip. 0 = the flat round-26 terrain.
+    const MH = cfg.mound != null ? cfg.mound : 0;
     const { n2, fbm } = makeNoise(seed);
 
     // ---------- Key Constants & Landmark Geometry ----------
@@ -396,7 +399,7 @@
     }
 
     // ---------- Primary Height Function (pure, smooth, deterministic) ----------
-    function height(u, v) {
+    function baseHeight(u, v) {
       const r = Math.hypot(u, v);
       const th = Math.atan2(v, u);
 
@@ -474,7 +477,7 @@
       if (r > RIM_BLEND_R0) {
         const rw = sm((r - RIM_BLEND_R0) / (230 * S));
         const outerLip = 12 * VS * sm((r - 3650 * S) / (100 * S));
-        const rH = rimHeight(th) + outerLip;
+        const rH = (MH > 0 ? 4 * VS : rimHeight(th)) + outerLip; // mound world: low lip, no rim hills
         h = h * (1 - rw) + rH * rw;
       }
 
@@ -521,6 +524,25 @@
       return h;
     }
 
+    // ---------- Snow-globe mound ----------
+    const moundR = (r) => (MH > 0 ? MH * Math.max(0, 1 - (r / R) * (r / R)) : 0);
+    const LAKE_MR = moundR(2480 * S), FLAT_MR = moundR(2580 * S), WELL_MR = moundR(Math.hypot(WELL_C[0], WELL_C[1]));
+    // Mound height here, held level under the lake, the flat section and the Sky Well (so water and terraces stay level)
+    function moundAt(u, v) {
+      if (MH <= 0) return 0;
+      let m = moundR(Math.hypot(u, v));
+      const li = lakeInfo(u, v);
+      if (li) { const w = 1 - sm(li.norm / 1.65); m = m * (1 - w) + LAKE_MR * w; }
+      const dF = flatDist(u, v);
+      if (dF < 340 * S) { const w = 1 - sm(Math.max(0, dF) / (340 * S)); m = m * (1 - w) + FLAT_MR * w; }
+      const dW = Math.hypot(u - WELL_C[0], v - WELL_C[1]);
+      if (dW < 640 * S) { const w = 1 - sm(Math.max(0, dW - 400 * S) / (240 * S)); m = m * (1 - w) + WELL_MR * w; }
+      return m;
+    }
+    function height(u, v) {
+      return baseHeight(u, v) + moundAt(u, v);
+    }
+
     // ---------- Zone Classification (pure, deterministic) ----------
     function zone(u, v) {
       const r = Math.hypot(u, v);
@@ -538,7 +560,7 @@
 
       if (flatDist(u, v) <= 0) return "flat";
 
-      const h = height(u, v);
+      const h = baseHeight(u, v);
 
       // Emerald Lake & lakeside park shoreline
       const lake = lakeInfo(u, v);
@@ -568,7 +590,7 @@
     function forestDensity(u, v) {
       const z = zone(u, v);
       if (z === "forest") {
-        const h = height(u, v);
+        const h = baseHeight(u, v);
         const treeLine = (58 + 13 * n2(u / (620 * S) + 5.1, v / (620 * S) - 3.7)) * VS;
         const edgeFade = sm((treeLine - h) / (14 * VS));
         const shoreFade = sm((h - (WATER_LEVEL + 3 * VS)) / (10 * VS));
@@ -706,7 +728,9 @@
     return {
       R,
       seed,
-      waterLevel: WATER_LEVEL,
+      waterLevel: WATER_LEVEL + LAKE_MR,
+      mound: moundAt,
+      moundHeight: MH,
       plazaRadius: PLAZA_R,
       rimRadius: RIM_ZONE_R,
       wellCenter: WELL_C,

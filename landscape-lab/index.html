@@ -98,7 +98,7 @@
     body.locked #crosshair { opacity: 1; }
   </style>
 
-  <script src="sky-terrain.js"></script>
+  <script src="sky-terrain.js?v=20261208b"></script>
   <script type="importmap">
   {
     "imports": {
@@ -126,9 +126,12 @@
 
     // ---------- Initialize Terrain Data ----------
     // Working size 2026-12-08: radius 6 km (12 km across). ?R=3750 shows the old 7.5 km version.
-    const R = Number(new URLSearchParams(location.search).get("R")) || 6000;
+    // 2026-12-08: 5 km across (R 2500) on a snow-globe mound. ?R=3750&mound=0 = the flat round-26 version.
+    const QS = new URLSearchParams(location.search);
+    const R = Number(QS.get("R")) || 2500;
     const S = R / 3750;
-    const terrain = window.SkyTerrain.make({ R, seed: 1 });
+    const MOUND = QS.has("mound") ? Number(QS.get("mound")) : 260;
+    const terrain = window.SkyTerrain.make({ R, seed: 1, mound: MOUND });
     const tStats = terrain.stats();
 
     // ---------- Deterministic Fast PRNG for Placement ----------
@@ -208,7 +211,8 @@
             vec3 zenith  = vec3(0.025, 0.068, 0.175);
             vec3 midSky  = vec3(0.085, 0.215, 0.430);
             vec3 horizon = vec3(0.365, 0.545, 0.725);
-            vec3 below   = vec3(0.075, 0.115, 0.185);
+            vec3 below   = vec3(0.30, 0.36, 0.30);   // hazy Earth far below
+            vec3 earth   = vec3(0.20, 0.26, 0.17);
 
             vec3 col;
             if (y >= 0.0) {
@@ -217,7 +221,8 @@
               col = mix(horizon, midSky, t1);
               col = mix(col, zenith, t2);
             } else {
-              col = mix(horizon, below, smoothstep(0.0, -0.22, y));
+              col = mix(horizon, below, smoothstep(0.0, -0.05, y));
+              col = mix(col, earth, smoothstep(-0.05, -0.25, y));
             }
             float sd = max(dot(normalize(vDir), uSunDir), 0.0);
             col += vec3(1.0, 0.94, 0.80) * (pow(sd, 320.0) * 1.4 + pow(sd, 18.0) * 0.16);
@@ -242,7 +247,7 @@
         b = 0.48 * (1 - t) + 0.34 * t;
       } else if (z === "well") {
         // Terraced pale limestone & cliff faces darkening into deep abyss
-        const depth = Math.max(0, 65 * S - h);
+        const depth = Math.max(0, 65 * S - (h - terrain.mound(u, v)));
         const abyssFade = Math.min(1, depth / (410 * S));
         const isCliff = Math.min(1, Math.max(0, (slopeDeg - 26) / 28));
         // Sunlit cream terrace ledges vs striated warm-grey limestone cliff walls
@@ -286,7 +291,7 @@
         b = 0.63 + m * 0.02;
       } else {
         // "city" ridges & upper slopes: sunlit upland grass + pale stone on high crests
-        const altT = Math.min(1, Math.max(0, (h - 70 * S) / (160 * S)));
+        const altT = Math.min(1, Math.max(0, (h - terrain.mound(u, v) - 70 * S) / (160 * S)));
         r = 0.49 + altT * 0.14 + m * 0.03;
         g = 0.57 + altT * 0.07 + m * 0.03;
         b = 0.38 + altT * 0.16 + m * 0.02;
@@ -994,6 +999,46 @@
       scene.add(new THREE.Mesh(ribGeo, ribMat));
     }
 
+
+    // ---------- Island hull under the lip + placeholder rim homes (2026-12-08, no detail yet) ----------
+    {
+      const edgeY = terrain.height(R - 2, 0);
+      const WALL = 300 * S;                       // vertical hull wall below the lip
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0x5d6168, roughness: 0.85, metalness: 0.2 });
+      const wall = new THREE.Mesh(new THREE.CylinderGeometry(R, R, WALL, 160, 1, true), hullMat);
+      wall.position.y = edgeY - WALL / 2;
+      scene.add(wall);
+      const under = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.22, 1600 * S, 160, 1, true), hullMat);
+      under.position.y = edgeY - WALL - 800 * S;  // tapering underside of the floating island
+      scene.add(under);
+
+      // Rim homes: rows of plain boxes stuck to the outside of the hull wall, facing out to Earth
+      const ROWS = 7, COLW = 30, rowH = 32 * S;
+      const cols = Math.floor((Math.PI * 2 * R) / COLW);
+      const rimMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshStandardMaterial({ color: 0xd9d4ca, roughness: 0.9 }), cols * ROWS);
+      const rng = makeRng(77);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+      const p3 = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+      let k = 0;
+      for (let i = 0; i < cols; i++) {
+        const a = (i / cols) * Math.PI * 2;
+        for (let j = 0; j < ROWS; j++) {
+          if (rng() < 0.12) continue;            // gaps
+          const depth = 6 + rng() * 10;           // how far it sticks out
+          const h = rowH * (0.7 + rng() * 0.25);
+          const y = edgeY - 22 * S - j * rowH - h / 2;
+          p3.set(Math.cos(a) * (R + depth / 2), y, Math.sin(a) * (R + depth / 2));
+          q.setFromAxisAngle(up, -a);
+          sc.set(depth, h, COLW * (0.75 + rng() * 0.2));
+          rimMesh.setMatrixAt(k, m4.compose(p3, q, sc));
+          rimMesh.setColorAt(k, c.setHSL(0.08, 0.08, 0.62 + rng() * 0.25));
+          k++;
+        }
+      }
+      rimMesh.count = k;
+      scene.add(rimMesh);
+    }
 
     // ---------- People for scale (1.75 m figures near the camera, deterministic per 40 m cell) ----------
     const people = (() => {

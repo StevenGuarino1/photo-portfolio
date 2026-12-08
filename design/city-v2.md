@@ -282,6 +282,10 @@ service deck | farm halls | industry | engines. The rim wraps all of it.
   seed vault / Earth archive idea and the 'memory of today's cities' theme).
 - Later: Qwen can bulk-write names, signs and smaller lore per finished district card (already decided).
 
+## NEXT (handoff 2026-12-08 ~06:00)
+Round 28 (freeze fix) is ready in for-gemini/round28-freezes/, not sent yet. After it: 29 LOD, 30 city onto the mound,
+31 rim + edge. See brain/projects.md 'START HERE NEXT CHAT'.
+
 ## DECIDED 2026-12-08: 5 km mound, grow in place (replaces the 12 km working size)
 - Steven: 12 km felt laggy and oversold. Now: R = 2500 m (5 km across, ~2.8x today's area), ~300,000 people
   (~75k top, ~225k rim + below). Room from height and depth (towers, rim homes, the floors underneath).

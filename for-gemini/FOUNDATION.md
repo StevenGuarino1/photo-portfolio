@@ -9,6 +9,15 @@ say so at the top of your reply instead of working around it.
 - ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
   a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
   floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
+- THE CORE RULE (Steven 12-09): grounded, as realistic as possible. Nothing is decoration: every square metre keeps
+  people alive or houses them, because space, food, air, water and power are all limited. No cute one-off places
+  (no lone cabins, no follies). Forest = the city's lungs, water store and memorial ground (composted dead), parks
+  also do a job. The numbers live in design/space-budget.md (run design/space_budget.py); do not contradict them:
+  food = 15 km2 of lit growing floor (mostly underground farm halls + ~30 glass grow towers), ~4 GW of power.
+- WHO LIVES WHERE, like a ship: the UPPER CITY (surface) = the founders' families, owners and senior staff; mostly
+  4-8 floor apartment blocks and townhouses, few lone houses (a lone house is a sign of real power). The CREW
+  (rim + floors below) keep the city running and live next to the farms, plants and engines they work in.
+  Everyone gets the basics (food, water, air, a bed); work earns the extras. No food markets for staples.
 - The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
   at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
   Reference sketch: design/refs/rim-sketch-2026-12-08.webp.

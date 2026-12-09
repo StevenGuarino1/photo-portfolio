@@ -4,6 +4,7 @@ One place for every decision. Written DURING the talk. Gemini prompts are cut fr
 Backup of the starting city: localhost:8000/crowd-lab/origins/ + git tag city-origins-2026-12-07.
 
 ## Story (decided 2026-12-07)
+- 12-09 UPDATE: grounded realism is the core rule; numbers in space-budget.md (300k: 75k upper city, 225k crew). See FOUNDATION.md.
 - Earth went to waste. The dome city is a refuge and a memory / celebration of today's cities.
 - Top of the dome = where the wealthy live: relaxed, secure, private, real-city feel, NOT crammed.
   Maybe one of many floating cities.

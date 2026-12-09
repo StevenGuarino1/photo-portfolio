@@ -37,6 +37,9 @@
     C.moundY = moundY;
     // (Claude 12-08, stage 2) Old filler districts off (Steven: scrap them); ?filler=1 brings them back.
     C.clear = !/[?&]filler=1/.test(location.search);
+    // (Round 42) Crown District on by default; ?crown=0 restores the old Seven Spires centre for A/B tests.
+    const USE_CROWN = !/[?&]crown=0/.test(location.search);
+    C.useCrown = USE_CROWN;
     C.domeH = 1420; // dome height over the lip: top stays at +1.1 km over the centre, ~400 m clear over the 700 m spire
     const kU = { value: 16 };
     const root = new THREE.Group();
@@ -1496,7 +1499,9 @@
         if (d < 85 || d > 135) continue;
         if (r() < 0.65) continue;
         const y = Math.min(A.t, B.t) * (0.45 + r() * 0.3);
-        boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.72, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
+        if (!USE_CROWN || (Math.hypot(A.u, A.v) > 480 && Math.hypot(B.u, B.v) > 480)) {
+          boxes.push({ u: (A.u + B.u) / 2, v: (A.v + B.v) / 2, a: Math.atan2(dv, du), sx: d * 0.72, sz: 9, y0: y, y1: y + 7.2, tone: 0x8fa3b0, style: 4 });
+        }
         nb++;
       }
       // (Organic Sky Well cafés & balconies now built in 33w-skywell.js)
@@ -1944,8 +1949,8 @@
     const glowM = farLayer(new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), "cityGlow", kU);
     C.glowM = glowM;
 
-    // Seven Spires
-    {
+    // Seven Spires (replaced by The Spine when Crown District is active; ?crown=0 restores Seven Spires)
+    if (!USE_CROWN) {
       const r = rng(906);
       const tipM = farLayer(new THREE.MeshBasicMaterial({ color: 0xfff1d6 }), "cityTip", kU);
       const spireM = farLayer(new THREE.MeshStandardMaterial({ color: 0x2c323b, roughness: 0.28, metalness: 0.9 }), "citySpire", kU);
@@ -2015,8 +2020,8 @@
           strip.rotation.y = -a;
         }
       }
-      landmarks.push({ name: "Seven Spires", u: 0, v: 0 });
     }
+    landmarks.push({ name: USE_CROWN ? "The Spine" : "Seven Spires", u: 0, v: 0 });
 
     // Organic Sky Well District + Well Tower & Viewing Apartment (33w-skywell.js)
     const [wx, wz] = toXZ(...WELL.c);
@@ -2733,6 +2738,7 @@
         trees.setColorAt(k, tc.setRGB(g2 * (0.85 + r() * 0.3), g2, g2 * (0.75 + r() * 0.3)));
       });
       add(trees, 0);
+      C.treesMesh = trees;
     }
 
     // ---------- Rooftops, Graph-Driven Traffic & Pedestrians ----------
@@ -3566,9 +3572,16 @@
       lots: [...lots, ...polyLots].filter((l) => l.dd.id === "old"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes,
     });
     C.kit = kit;
+    const downLots = [...lots, ...polyLots].filter((l) => l.dd.id === "down");
+    // (Round 42) Crown District in Downtown centre (?crown=0: old Seven Spires + skyTowers only).
+    const crown = USE_CROWN ? crownDistrict({
+      lots: downLots, faces, roads: C.roads, onRoad, downD, wellMargin,
+      e1, e2, H, toXZ, D, P, rotFor, add, farLayer, kU, setLotBoxes: C.setLotBoxes, cityU, root, C,
+    }) : null;
+    C.crown = crown;
     // Real skyscrapers in Downtown, streamed in round you (?towers=0: boxes only).
     const towers = /[?&]towers=0/.test(location.search) ? null : skyTowers({
-      lots: [...lots, ...polyLots].filter((l) => l.dd.id === "down"), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes, cityU, markSwap: C.markTowerSwap,
+      lots: downLots.filter((l) => !crown || !crown.usedLots.has(l)), e1, e2, H, toXZ, D, P, add, farLayer, kU, setLotBoxes: C.setLotBoxes, cityU, markSwap: C.markTowerSwap,
     });
     C.towers = towers;
     const setMode = (far) => {
@@ -3586,13 +3599,14 @@
         const want = d > C.RG + 2500; // (stage 1) was C.R + 2500
         if (want !== far) { far = want; setMode(far); }
         kit?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 400);
+        crown?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900, t, nightK);
         towers?.update(camera.position.x - root.position.x, camera.position.z - root.position.z, d < C.R + 900);
         C.cityU.uNight.value = nightK;
         C.cityU.uTime.value = t;
         C.cityU.uYou.value.set(me.x - root.position.x, me.z - root.position.z, 0, far ? 0 : 1);
         C.groundM.emissiveIntensity = nightK * 0.25;
         C.beaconM.color.setRGB(1, 0.15, 0.1).multiplyScalar(Math.sin(t * 2.4) > 0.6 ? 2.5 : 0.25);
-        C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
+        if (C.spireRedM) C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
         C.rim?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
         C.boosters?.update(t, nightK, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);

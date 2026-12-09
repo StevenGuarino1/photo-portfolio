@@ -45,7 +45,8 @@ def photo_data():
 
 
 def build(test=False):
-    parts = sorted(glob.glob(os.path.join(HERE, "src", "*")))
+    # Only .html/.js: installer backups (*.bak) in src/ were being bundled too, declaring everything twice (12-09).
+    parts = sorted(p for p in glob.glob(os.path.join(HERE, "src", "*")) if p.endswith((".html", ".js")))
     head = open(parts[0], encoding="utf-8").read()
     js = "\n".join(open(p, encoding="utf-8").read() for p in parts[1:])
     # (Claude 12-09) The crown building kit is ONE shared library: crown-lab/crown-kit.js is used as-is by the lab and

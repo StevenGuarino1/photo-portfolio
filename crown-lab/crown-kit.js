@@ -4290,47 +4290,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     mistTex.streak.offset.y = -((t * 0.05) % 1);
     matMist.opacity = 0.34 - 0.14 * nk;
     matMist.color.copy(MIST_DAY).lerp(MIST_NIGHT, nk);
-    for (let fi = 0; fi < animatedFans.length; fi++) {
-      const entry = animatedFans[fi];
-      const im = entry.mesh;
-      const fans = entry.fans;
-      for (let i = 0; i < fans.length; i++) {
-        const f = fans[i];
-        _dummy.position.set(f.x, f.y, f.z);
-        _dummy.quaternion.copy(f.baseQuat).multiply(_qSpin.setFromAxisAngle(_axisZ, t * f.speed + f.phase));
-        _dummy.scale.set(f.scale, f.scale, f.scale);
-        _dummy.updateMatrix();
-        im.setMatrixAt(i, _dummy.matrix);
-      }
-      im.instanceMatrix.needsUpdate = true;
-    }
-
-    // Night heartbeat pulses ascending the Spine's power/data trunks (invisible by day, zero allocations)
-    for (let pi = 0; pi < animatedPulses.length; pi++) {
-      const entry = animatedPulses[pi];
-      const im = entry.mesh;
-      const pulses = entry.pulses;
-      for (let i = 0; i < pulses.length; i++) {
-        const p = pulses[i];
-        if (nk < 0.015) {
-          _dummy.position.set(p.x, p.minY, p.z);
-          _dummy.rotation.set(0, p.rotY, 0);
-          _dummy.scale.set(0, 0, 0);
-        } else {
-          const u = ((t * p.speed + p.phase) % 1 + 1) % 1;
-          const y = p.minY + u * (p.maxY - p.minY);
-          const edge = Math.min(1, u * 18, (1 - u) * 18);
-          const breath = 0.82 + 0.24 * Math.sin(t * 2.1 + p.phase * 14.0);
-          const s = nk * edge * breath;
-          _dummy.position.set(p.x, y, p.z);
-          _dummy.rotation.set(0, p.rotY, 0);
-          _dummy.scale.set(0.56 * s, 7.6 * s, 0.56 * s);
-        }
-        _dummy.updateMatrix();
-        im.setMatrixAt(i, _dummy.matrix);
-      }
-      im.instanceMatrix.needsUpdate = true;
-    }
   }
 
   function report() {

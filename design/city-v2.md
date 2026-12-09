@@ -675,3 +675,7 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - The empty 150 m lawn round the well is gone: kept-zone buffer 150 -> 25 m (JS keepD + GLSL keepDXZ); a 60 m paved plaza ring round the rim; buildings and trees keep off it; NW ridge re-aimed at the well (compass 327).
 - The near-invisible seal under the well (5% glass) is now a framed GLASS FLOOR (steel grid every 24 m, cut-out texture: blended came out black) + a dark ring frame. View: clouds/Earth below; the main booster later (round 30 is told to keep it in view).
 - Still to do: shaft walls as windows into each floor below + a glass lift; reshape the apartment for the new rim (Steven OK'd).
+
+## ROUND 30 BOOSTERS INSTALLED (2026-12-08 late)
+- New 33s-boosters.js (Gemini): main Waterfall booster (3 stepped plates 1.1/1.25/1.4 km, fire off each step, 5 black arms clocked to leave the Sky Well view open), 6 gimballed auxiliaries in the machinery-band gaps, placeholder mist plumes, far version 4 draw calls. Hooks in 33g (build after buildRim, core vent moved under the bottom plate, update).
+- Seen from the Sky Well glass floor at night: the orange fire shows through. check.py PASS: GPU 49%, CPU 63% (was 48%), zone worst 50 ms.

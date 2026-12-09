@@ -3456,6 +3456,7 @@
         console.log(`[33g-land] minHullClearance=${minClear.toFixed(1)}m (>=14m), maxOffLaneSeamGrade=${(maxSeamGrade * 100).toFixed(1)}%`);
       }
       C.rim = buildRim({ C, root, add, farLayer, kU, cityU, toXZ, D, P });
+      C.boosters = buildBoosters({ C, root, add, farLayer, kU, cityU, toXZ, D, P, wellPtUV });
       if (C.clear) C.zones = buildZones({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
       {
         const ventTex = canvasTex(256, 256, (g, w, h) => {
@@ -3478,7 +3479,8 @@
           v.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
         }
         const core = add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.26, 64).rotateX(Math.PI / 2), ventM), 1);
-        core.position.y = -136 * S - 2;
+        core.position.y = C.boosters ? C.boosters.coreVentY : -136 * S - 2;
+        if (C.boosters) core.scale.setScalar(C.boosters.coreVentScale);
       }
     }
 
@@ -3592,6 +3594,7 @@
         C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
         C.rim?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
+        C.boosters?.update(t, nightK, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
         C.zones?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z, far);
         C.skyWell.update(t, nightK, d);
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);

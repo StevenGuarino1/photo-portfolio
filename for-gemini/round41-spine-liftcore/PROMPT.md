@@ -46,7 +46,21 @@ deterministic). Every tree/shrub through plantTree with obstacles registered; ki
 Lab: the Spine entry builds spine(1100) with its dome glass patch; its camera frames the whole height, and add one
 button "Spine Hub" that flies the camera up to look at the crown hub and fans. Label "5. The Spine (1100 m)".
 
-## Format
-FILE / <<<<<<< SEARCH / ======= / >>>>>>> REPLACE blocks, SEARCH copied exactly from the attached files (replace the
-whole spine function in one block; tower 'b' changes as small blocks). Start with acceptance lines (incl.
-kit.report() numbers and near/far tris for spine and tower b). END OF ROUND 41.
+## Extra detail (so it reads right first time)
+- Fans: 6-8 fans, each ~12-18 m across, in a ring just under the hub, turning slowly (a few rpm); slim pale
+  housings, dark blades. Trunks: air ducts ~3-4 m wide, power/data ~0.8-1.2 m, water ~1 m; pale, mid-grey, dark.
+- The mast carries the dome load, so it must not look spindly near the top: chords stay strong up to the hub,
+  the hub spokes look like they push UP into the glass (not hang from it).
+- Spine near view must stay smooth at 1100 m: merge the lattice; instance repeated clamps, fan blades, doors.
+- Lift doors: 1.1 m wide x 2.3 m tall; indicator strip glows warm at night (emissive, no lights).
+
+## Format (STRICT: Steven installs your reply with a script, no human fixes it)
+- For each WHOLE function you replace or add (spine, liftCore, any new helper): write a line
+  `FUNCTION: name` then ONE ```js fence holding the complete `function name(...) { ... }` (2-space indent, at the
+  same level as the other builders inside makeCrownKit). New helpers go in as FUNCTION blocks too.
+- For small changes (tower 'b', the returned kit object, update(), index.html): `FILE: crown-lab/crown-kit.js` or
+  `FILE: crown-lab/index.html`, then <<<<<<< SEARCH / ======= / >>>>>>> REPLACE blocks. Keep each SEARCH short
+  (3-12 lines) and copied EXACTLY from the attached files, unique in the file. Never put a SEARCH inside a FUNCTION.
+- Do not rename anything that exists. Do not touch other buildings.
+- Start with acceptance lines (incl. kit.report() numbers, near/far tris for spine and tower b). End with the line
+  END OF ROUND 41.

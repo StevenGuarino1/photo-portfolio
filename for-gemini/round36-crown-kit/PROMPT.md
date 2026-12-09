@@ -19,6 +19,10 @@ morning to work and back down at night. Every building has a real job (FOUNDATIO
   Usable floors only: no floor plate narrower than ~20 m (lift core + rooms must fit).
 - NO RAIN: open-sided floors, roofless terraces, floors that step out into space. Flat working roofs (gardens,
   solar skins, air-scrubber fins). No gutters, pitched roofs, chimneys.
+- GLASS, USED WELL (not everywhere): at 18 km up the sun is fierce, so real buildings here would shade their glass.
+  Every facade = glass behind a layer of pale vertical FINS / louvres / deep floor-edge overhangs / planting. This
+  is the realism AND the beauty: depth, shadow lines, rhythm. Bare glass curtain walls only on a few hero faces.
+  Mix of facade surfaces: ~40% glass seen head-on, the rest fins, slab edges, timber soffits, green.
 - Colour (one family so the whole crown matches): LIGHT, GLASS, AIR. Clear to faintly warm glass, pale warm-white
   structure and cables, light timber-tone soffits, and lots of living green (planted terraces, roof gardens) as the
   life and colour. Alive and vibrant, not grey. Warm lit windows at night.
@@ -57,24 +61,43 @@ morning to work and back down at night. Every building has a real job (FOUNDATIO
      Every base extends 8 m below y = 0 (a plinth), so it can later sit on sloped ground.
      Seeded rng only (no Math.random). One shared material set for the whole kit; merge geometry per material.
      Windows: one shared canvas texture + emissive map for night (nightK 0..1 fades them in).
-     Glass: mostly OPAQUE reflective glass (window texture + env reflection) for towers; real transparency only
-     where you must see through (lift shafts, control floor, canopies), to avoid sorting problems and cost.
+     GLASS = THE SMART CHEAP WAY (this matters most for how good it looks):
+       * Tower glass is OPAQUE: MeshStandardMaterial, low roughness, one shared PMREM environment
+         (RoomEnvironment) for reflections, plus INTERIOR MAPPING (fake rooms with depth seen through the glass,
+         done in the fragment shader from the window grid: back wall, floor, ceiling, seeded room tint; some
+         rooms lit at night from a seeded hash). Opaque, so no sorting, full depth, cheap, and it reads as
+         real glass with life behind it. Add it with onBeforeCompile and CHAIN any existing onBeforeCompile
+         (the game later wraps materials with its own: const prev = m.onBeforeCompile; m.onBeforeCompile =
+         (s, r) => { prev && prev(s, r); ...yours }). Use `position`/uv in the vertex stage, not `transformed`
+         before <begin_vertex>.
+       * Real transparency ONLY where you must see through: lift shafts, the control floor, canopies. Keep
+         those few, thin, and depthWrite false.
+       * Mullions/fins come from geometry (instanced), not texture, so they cast shadow lines.
+     Repeated parts (fins, planters, cable anchors, balcony rails, lift cars) are InstancedMesh.
+     Write a small set of shared helpers (floor-slab stack, fin array, cable, planter strip, interior-mapped
+     glass band) and build every building from them, so the kit is consistent and the file stays compact.
      No THREE lights inside buildings. No per-frame allocations in update().
   `crown-lab/index.html`: three.js 0.187 via importmap (https://unpkg.com/three@0.187.0/build/three.module.js and
      https://unpkg.com/three@0.187.0/examples/jsm/ for OrbitControls + RoomEnvironment). Lays every building out
      in a row on a flat pale pad, with a 1.8 m person and a 2.5 m narrow car next to each for scale. On screen:
      labels, each building's note and stats, a day/night toggle, a "far versions" toggle, a "spread 3 seeded
      towers of each variant" toggle, and camera buttons: sky view, street eye view (1.7 m), per-building focus.
-     Sun + sky light only.
+     Sun + sky light only. Corner readout: fps, total draw calls, total triangles.
 - Budget per building near: <= 25k tris, <= 6 draw calls (towers and spine <= 40k). Far version <= 2k tris.
 - Units metres, y up. Floor height 3.6 m.
+
+## Priority (if you cannot finish everything at full quality, finish fewer, fully)
+Order: helpers + glass material, 6 towers, 3 lift hub, 1 control centre, 5 spine, 8 mid-rise, 2 council, 4
+hospital, 7 sky bridge. Stop cleanly and list what is left rather than rushing the rest. Steven prefers 4 great
+buildings over 8 thin ones.
 
 ## ACCEPTANCE CHECK (answer each line at the top)
 1. All 8 builders done and shown on the lab page with stats + notes.
 2. Each looks future (slender/cabled/open), not like an Earth copy; no fire escapes or safety clutter.
 3. The lift hub's shafts clearly go down below the ground.
 4. Day and night both look calm; far versions keep the silhouette; seeded towers look different from each other.
-5. Reality check (FOUNDATION): anything that would not work in real life, listed.
+5. Glass: opaque interior-mapped glass on towers; transparency only on the few see-through parts; shading fins.
+6. Reality check (FOUNDATION): anything that would not work in real life, listed.
 
 ## Format
 Each file as `FILE: <path> (NEW)` then the whole file. End with a short summary and END OF ROUND 36.

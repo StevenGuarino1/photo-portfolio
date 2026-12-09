@@ -498,6 +498,116 @@ function buildZones(ctx) {
   // Build car lane ribbon mesh + Circuit bridge slab & piers + Arrival Boulevard median
   const laneGeo = makeGeoBuilder(true);
   const bridgeGeo = makeGeoBuilder(true);
+
+  // (Round 33) Safe vertex-colored pushV + oriented-normal quad helper shared by organic streets & earth dams
+  const pushVC = (g, x, y, z, nx, ny, nz, u, v, c) => g.pushV(x, y, z, nx, ny, nz, u, v, c[0], c[1], c[2]);
+
+  const addQuadOriented = (g, p0, p1, p2, p3, nx, ny, nz, c0, c1 = c0, c2 = c1, c3 = c0) => {
+    const e1x = p1[0] - p0[0], e1y = p1[1] - p0[1], e1z = p1[2] - p0[2];
+    const e2x = p2[0] - p0[0], e2y = p2[1] - p0[1], e2z = p2[2] - p0[2];
+    const cx = e1y * e2z - e1z * e2y;
+    const cy = e1z * e2x - e1x * e2z;
+    const cz = e1x * e2y - e1y * e2x;
+    const i0 = pushVC(g, p0[0], p0[1], p0[2], nx, ny, nz, 0, 0, c0);
+    const i1 = pushVC(g, p1[0], p1[1], p1[2], nx, ny, nz, 1, 0, c1);
+    const i2 = pushVC(g, p2[0], p2[1], p2[2], nx, ny, nz, 1, 1, c2);
+    const i3 = pushVC(g, p3[0], p3[1], p3[2], nx, ny, nz, 0, 1, c3);
+    if (cx * nx + cy * ny + cz * nz >= 0) g.addQuad(i0, i1, i2, i3);
+    else g.addQuad(i0, i3, i2, i1);
+  };
+
+  // (Round 33) Organic hill-town street network, irregular squares & lots (pure data from 33y-streets.js)
+  const _organicTrunks = [
+    { pts: circuitPts, width: 10, closed: true, kind: "circuit" },
+    ...ridgeLanes.map((l) => ({ pts: l.pts, width: l.width, closed: false, kind: "ridge", ri: l.ri })),
+    ...spurs.map((s) => ({ pts: s.pts, width: s.width || 6, closed: false, kind: "spur" })),
+    ...terraceStreets.filter((t) => t && t.pts && t.pts.length >= 2).map((t) => ({ pts: t.pts, width: t.width || 6, closed: false, kind: "terrace", ri: t.ri })),
+  ];
+  const organicNet = makeStreets(land, C, { trunks: _organicTrunks, keepD, seed: 33202612 });
+  console.log("[33y-streets]", organicNet.stats);
+
+  // Draw organic branch streets (pale asphalt), alleys & stair lanes (pale stone + stair treads) into laneGeo
+  const branchCol = [0.55, 0.56, 0.59];
+  const curbCol = [0.66, 0.65, 0.62];
+  const alleyCol = [0.74, 0.72, 0.67];
+  const stairColO = [0.71, 0.69, 0.64];
+  const sqCol = [0.78, 0.76, 0.70];
+
+  for (let si = 0; si < organicNet.streets.length; si++) {
+    const st = organicNet.streets[si];
+    const pts = st.pts;
+    if (pts.length < 2) continue;
+    const hw = st.width * 0.5;
+    const col = st.kind === "branch" ? branchCol : st.kind === "alley" ? alleyCol : stairColO;
+    const skirtCol = st.kind === "branch" ? curbCol : alleyCol;
+    const yLift = st.kind === "branch" ? 0.16 : 0.14;
+    const skirtDrop = 1.1;
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i < pts.length; i++) {
+      const pPrev = pts[Math.max(0, i - 1)];
+      const pNext = pts[Math.min(pts.length - 1, i + 1)];
+      let tx = pNext.u - pPrev.u, ty = pNext.v - pPrev.v;
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      const nx = -ty, ny = tx;
+      const lu = pts[i].u + nx * hw, lv = pts[i].v + ny * hw;
+      const ru = pts[i].u - nx * hw, rv = pts[i].v - ny * hw;
+      const [lx, lz] = toXZ(lu, lv);
+      const [rx, rz] = toXZ(ru, rv);
+      const yMid = H(pts[i].u, pts[i].v);
+      const yL = Math.max(H(lu, lv), yMid - 0.35) + yLift;
+      const yR = Math.max(H(ru, rv), yMid - 0.35) + yLift;
+      leftPts.push([lx, yL, lz]);
+      rightPts.push([rx, yR, rz]);
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const l0 = leftPts[i], r0 = rightPts[i], r1 = rightPts[i + 1], l1 = leftPts[i + 1];
+      addQuadOriented(laneGeo, l0, r0, r1, l1, 0, 1, 0, col);
+      const l0b = [l0[0], l0[1] - skirtDrop, l0[2]];
+      const l1b = [l1[0], l1[1] - skirtDrop, l1[2]];
+      const r0b = [r0[0], r0[1] - skirtDrop, r0[2]];
+      const r1b = [r1[0], r1[1] - skirtDrop, r1[2]];
+      const sx = r0[0] - l0[0], sz = r0[2] - l0[2];
+      const sl = Math.hypot(sx, sz) || 1;
+      addQuadOriented(laneGeo, l0, l1, l1b, l0b, -sx / sl, 0, -sz / sl, skirtCol);
+      addQuadOriented(laneGeo, r0, r0b, r1b, r1, sx / sl, 0, sz / sl, skirtCol);
+      if (st.kind === "stair") {
+        const a = pts[i], b = pts[i + 1];
+        const [ax, az] = toXZ(a.u, a.v);
+        const [bx, bz] = toXZ(b.u, b.v);
+        const segLen = Math.hypot(bx - ax, bz - az);
+        const nTreads = Math.max(2, Math.floor(segLen / 1.9));
+        const rot = Math.atan2(-(bz - az), bx - ax);
+        const run = segLen / nTreads;
+        for (let t = 0; t < nTreads; t++) {
+          const f = (t + 0.5) / nTreads;
+          const tu = a.u + (b.u - a.u) * f, tv = a.v + (b.v - a.v) * f;
+          const [tx, tz] = toXZ(tu, tv);
+          laneGeo.addBox(tx, H(tu, tv) + 0.04, tz, run * 0.96, 0.52, st.width * 0.94, rot, stairColO);
+        }
+      }
+    }
+  }
+
+  // Irregular paved squares (piazzas)
+  for (let qi = 0; qi < organicNet.squares.length; qi++) {
+    const sq = organicNet.squares[qi];
+    const [cx, cz] = toXZ(sq.u, sq.v);
+    const cPt = [cx, H(sq.u, sq.v) + 0.22, cz];
+    const ring = sq.pts.map((p) => { const [px, pz] = toXZ(p.u, p.v); return [px, H(p.u, p.v) + 0.20, pz]; });
+    const nR = ring.length;
+    for (let k = 0; k < nR; k++) {
+      const a = ring[k], b = ring[(k + 1) % nR];
+      const mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
+      addQuadOriented(laneGeo, cPt, a, mid, b, 0, 1, 0, sqCol);
+      const ab = [a[0], a[1] - 1.4, a[2]];
+      const bb = [b[0], b[1] - 1.4, b[2]];
+      const ox = mid[0] - cx, oz = mid[2] - cz;
+      const ol = Math.hypot(ox, oz) || 1;
+      addQuadOriented(laneGeo, a, b, bb, ab, ox / ol, 0, oz / ol, curbCol);
+    }
+  }
   const medianGeo = makeGeoBuilder(false);
   const medianTrees = [];
 
@@ -607,16 +717,23 @@ function buildZones(ctx) {
       }
     }
 
-    // Stone Dam across the lower end of each basin (crest = level + 2 m, walkway on top)
+    // (Round 33) Grassy EARTH DAM (~1:3 sloped downstream embankment, stone crest walkway, central stone spillway)
     const damT = b.damT;
     const rDam = damT * R;
     const acDam = land.valleyAxisTh(2, damT);
     const wDam = (80 * S + 430 * S * damT) * land.VAL[2][3];
-    const maxAngDam = ((wDam * 1.25) / Math.max(1, rDam)) * (180 / Math.PI);
+    const maxAngDam = ((wDam * 1.28) / Math.max(1, rDam)) * (180 / Math.PI);
     const nSeg = 48;
-    const damCol = [0.56, 0.55, 0.52];
-    const walkCol = [0.74, 0.72, 0.68];
+    const damCol = [0.58, 0.56, 0.52];
+    const walkCol = [0.76, 0.74, 0.69];
+    const grassTopCol = [0.36, 0.51, 0.27];
+    const grassMidCol = [0.32, 0.47, 0.24];
+    const reedCol = [0.45, 0.59, 0.30];
     const nextLvl = bi < 2 ? land.lakes[bi + 1].level : b.level - 6.0;
+    const spillHalfW = 38 * S;
+    const [_x10, _z10] = toXZ(1, 0), [_x01, _z01] = toXZ(0, 1);
+    const _detXZ = _x10 * _z01 - _z10 * _x01 || 1;
+    const xzToUV = (x, z) => [(_z01 * x - _x01 * z) / _detXZ, (-_z10 * x + _x10 * z) / _detXZ];
 
     for (let k = 0; k < nSeg; k++) {
       const f0 = (k / nSeg) * 2 - 1, f1 = ((k + 1) / nSeg) * 2 - 1;
@@ -626,65 +743,151 @@ function buildZones(ctx) {
       const [u1, v1] = land.toGameUV(rDam, th1);
       const [um, vm] = land.toGameUV(rDam, thm);
       const gm = H(um, vm);
-      if (gm > b.crest + 2.5) continue; // well inside solid valley walls
+      if (gm > b.crest + 3.0) continue;
 
       const [x0, z0] = toXZ(u0, v0), [x1, z1] = toXZ(u1, v1);
       const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
-      const segLen = Math.hypot(x1 - x0, z1 - z0) + 1.2;
+      const segLen = Math.hypot(x1 - x0, z1 - z0) + 1.0;
       const rot = Math.atan2(-(z1 - z0), x1 - x0);
       const [outX, outZ] = toXZ(um / (rDam || 1), vm / (rDam || 1));
+      const [o0x, o0z] = toXZ(u0 / (rDam || 1), v0 / (rDam || 1));
+      const [o1x, o1z] = toXZ(u1 / (rDam || 1), v1 / (rDam || 1));
 
       if (bi < 2) {
-        // Tall stepped gravity stone dam (~32-36 m) with 12 m walkway on top
-        const floorY = Math.min(gm, nextLvl - 4.0) - 4.0;
-        const damH = Math.max(4.0, b.crest - floorY);
-        // Core dam wall
-        damGeo.addBox(mx, floorY + damH * 0.5, mz, segLen, damH, 14.0, rot, damCol);
-        // Sloped downstream buttress steps
-        const steps = 4;
-        for (let st = 0; st < steps; st++) {
-          const frac = (st + 1) / steps;
-          const stepH = damH * (1 - frac * 0.78);
-          const off = 7.0 + frac * damH * 0.55;
-          damGeo.addBox(mx + outX * off, floorY + stepH * 0.5, mz + outZ * off, segLen, stepH, damH * 0.24, rot, damCol);
-        }
-        // Top walkway slab + low stone parapets
-        damGeo.addBox(mx, b.crest + 0.15, mz, segLen, 0.5, 11.5, rot, walkCol);
-        damGeo.addBox(mx - outX * 5.2, b.crest + 0.85, mz - outZ * 5.2, segLen, 1.0, 0.8, rot, damCol);
-        damGeo.addBox(mx + outX * 5.2, b.crest + 0.85, mz + outZ * 5.2, segLen, 1.0, 0.8, rot, damCol);
+        const dropH = Math.max(4.5, b.crest - nextLvl);
+        const runOut = dropH * 3.0;
+        const runIn = Math.min(22.0, dropH * 0.75);
+        const dCenter = Math.abs(fm) * wDam * 1.28;
+        const inSpill = dCenter < spillHalfW;
 
-        // Stepped Cascade down the central ~140 m of each inner dam face
-        const dCenter = Math.abs(fm) * wDam * 1.25;
-        if (dCenter < 72 * S) {
-          const spillTop = b.level - 0.1;
-          const spillBot = nextLvl + 0.1;
-          const dropH = Math.max(4, spillTop - spillBot);
-          const cardLen = Math.hypot(dropH, dropH * 0.58);
-          const cTopX = mx + outX * 6.5, cTopZ = mz + outZ * 6.5;
-          const cBotX = mx + outX * (7.5 + dropH * 0.58), cBotZ = mz + outZ * (7.5 + dropH * 0.58);
-          const tx = (x1 - x0) / (segLen - 1.2 || 1), tz = (z1 - z0) / (segLen - 1.2 || 1);
+        const cTopL0 = [x0 - o0x * 5.0, b.crest, z0 - o0z * 5.0];
+        const cTopL1 = [x1 - o1x * 5.0, b.crest, z1 - o1z * 5.0];
+        const cTopR0 = [x0 + o0x * 5.0, b.crest, z0 + o0z * 5.0];
+        const cTopR1 = [x1 + o1x * 5.0, b.crest, z1 + o1z * 5.0];
+        addQuadOriented(damGeo, cTopL0, cTopR0, cTopR1, cTopL1, 0, 1, 0, inSpill ? damCol : grassTopCol);
+        damGeo.addBox(mx, b.crest + 0.14, mz, segLen, 0.36, 5.6, rot, walkCol);
+        damGeo.addBox(mx - outX * 2.9, b.crest + 0.45, mz - outZ * 2.9, segLen, 0.45, 0.45, rot, damCol);
+        damGeo.addBox(mx + outX * 2.9, b.crest + 0.45, mz + outZ * 2.9, segLen, 0.45, 0.45, rot, damCol);
+
+        const uToe0 = [x0 - o0x * (5.0 + runIn), b.level - 2.6, z0 - o0z * (5.0 + runIn)];
+        const uToe1 = [x1 - o1x * (5.0 + runIn), b.level - 2.6, z1 - o1z * (5.0 + runIn)];
+        addQuadOriented(damGeo, uToe0, cTopL0, cTopL1, uToe1, -outX * 0.32, 0.94, -outZ * 0.32, reedCol, inSpill ? damCol : grassTopCol, inSpill ? damCol : grassTopCol, reedCol);
+
+        const nStrips = 5;
+        const toeY = nextLvl - 2.4;
+        const slopeNY = 0.948, slopeNO = 0.316;
+        const shade = 0.95 + 0.08 * Math.sin(k * 1.7 + bi * 2.3);
+        const stripCol = (frac) => {
+          if (inSpill) return damCol;
+          const a = frac < 0.72 ? grassTopCol : grassMidCol;
+          const bC = frac < 0.72 ? grassMidCol : reedCol;
+          const t = frac < 0.72 ? (frac / 0.72) : ((frac - 0.72) / 0.28);
+          return [(a[0] + (bC[0] - a[0]) * t) * shade, (a[1] + (bC[1] - a[1]) * t) * shade, (a[2] + (bC[2] - a[2]) * t) * shade];
+        };
+        for (let st = 0; st < nStrips; st++) {
+          const t0 = st / nStrips, t1 = (st + 1) / nStrips;
+          const e0 = t0 * t0 * (3 - 2 * t0) * 0.22 + t0 * 0.78;
+          const e1 = t1 * t1 * (3 - 2 * t1) * 0.22 + t1 * 0.78;
+          const off0 = 5.0 + runOut * t0;
+          const off1 = 5.0 + runOut * t1;
+          const recess = inSpill ? 0.45 : 0.0;
+          const yA = b.crest * (1 - e0) + toeY * e0 - recess;
+          const yB = b.crest * (1 - e1) + toeY * e1 - recess;
+          const p00 = [x0 + o0x * off0, yA, z0 + o0z * off0];
+          const p10 = [x1 + o1x * off0, yA, z1 + o1z * off0];
+          const p11 = [x1 + o1x * off1, yB, z1 + o1z * off1];
+          const p01 = [x0 + o0x * off1, yB, z0 + o0z * off1];
+          const cA = stripCol(t0), cB = stripCol(t1);
+          addQuadOriented(damGeo, p00, p01, p11, p10, outX * slopeNO, slopeNY, outZ * slopeNO, cA, cB, cB, cA);
+        }
+
+        const segW = (2 / nSeg) * wDam * 1.28;
+        if (Math.abs(dCenter - spillHalfW) < segW * 0.65) {
+          for (let st = 0; st < 4; st++) {
+            const frac = (st + 0.5) / 4;
+            const off = 5.0 + runOut * frac;
+            const yWall = b.crest * (1 - frac) + nextLvl * frac + 0.4;
+            damGeo.addBox(mx + outX * off, yWall, mz + outZ * off, 1.8, 2.2, runOut * 0.28, rot, damCol);
+          }
+        }
+
+        if (inSpill) {
+          const spillTop = b.level - 0.08;
+          const spillBot = nextLvl + 0.12;
+          const spillDrop = Math.max(4, spillTop - spillBot);
+          const spillRun = spillDrop * 2.85;
+          const cardLen = Math.hypot(spillDrop, spillRun);
+          const cTopX = mx + outX * 5.2, cTopZ = mz + outZ * 5.2;
+          const cBotX = mx + outX * (5.2 + spillRun), cBotZ = mz + outZ * (5.2 + spillRun);
+          const tx = (x1 - x0) / (segLen - 1.0 || 1), tz = (z1 - z0) / (segLen - 1.0 || 1);
           const hs = segLen * 0.52;
-          // Outward sloped normal
-          const nx = outX * 0.85, ny = 0.52, nz = outZ * 0.85;
+          const nx = outX * 0.33, ny = 0.94, nz = outZ * 0.33;
           const v0i = cascadeGeo.pushV(cTopX - tx * hs, spillTop, cTopZ - tz * hs, nx, ny, nz, 0, 0);
           const v1i = cascadeGeo.pushV(cTopX + tx * hs, spillTop, cTopZ + tz * hs, nx, ny, nz, 1, 0);
-          const v2i = cascadeGeo.pushV(cBotX + tx * hs, spillBot, cBotZ + tz * hs, nx, ny, nz, 1, cardLen * 0.08);
-          const v3i = cascadeGeo.pushV(cBotX - tx * hs, spillBot, cBotZ - tz * hs, nx, ny, nz, 0, cardLen * 0.08);
+          const v2i = cascadeGeo.pushV(cBotX + tx * hs, spillBot, cBotZ + tz * hs, nx, ny, nz, 1, cardLen * 0.06);
+          const v3i = cascadeGeo.pushV(cBotX - tx * hs, spillBot, cBotZ - tz * hs, nx, ny, nz, 0, cardLen * 0.06);
           cascadeGeo.addQuad(v0i, v1i, v2i, v3i);
           cascadeGeo.addQuad(v0i, v3i, v2i, v1i);
-          // Crest & plunge-pool white foam strips
-          foamGeo.addBox(cTopX, spillTop + 0.15, cTopZ, segLen, 0.45, 3.2, rot);
-          foamGeo.addBox(cBotX + outX * 2.5, spillBot + 0.12, cBotZ + outZ * 2.5, segLen, 0.35, 6.5, rot);
+          foamGeo.addBox(cTopX, spillTop + 0.14, cTopZ, segLen, 0.36, 2.8, rot);
+          foamGeo.addBox(mx + outX * (5.2 + spillRun * 0.52), (spillTop + spillBot) * 0.5 + 0.12, mz + outZ * (5.2 + spillRun * 0.52), segLen * 0.9, 0.24, 2.4, rot);
+          foamGeo.addBox(cBotX + outX * 2.5, spillBot + 0.12, cBotZ + outZ * 2.5, segLen, 0.32, 6.2, rot);
         }
       } else {
-        // Infinity Lake rock dam low stone wall + walkway to level + 2 m
-        const wallTop = Math.max(gm + 1.1, b.crest);
-        const wallBot = gm - 3.5;
-        const wallH = Math.max(2.5, wallTop - wallBot);
-        damGeo.addBox(mx, wallBot + wallH * 0.5, mz, segLen, wallH, 7.5, rot, damCol);
-        damGeo.addBox(mx, wallTop + 0.1, mz, segLen, 0.4, 6.2, rot, walkCol);
+        const wallTop = Math.max(gm + 1.0, b.crest);
+        const bermOut = 14.0, bermIn = 10.0;
+        const cL0 = [x0 - o0x * 3.2, wallTop, z0 - o0z * 3.2];
+        const cL1 = [x1 - o1x * 3.2, wallTop, z1 - o1z * 3.2];
+        const cR0 = [x0 + o0x * 3.2, wallTop, z0 + o0z * 3.2];
+        const cR1 = [x1 + o1x * 3.2, wallTop, z1 + o1z * 3.2];
+        const tOut0 = [x0 + o0x * (3.2 + bermOut), gm - 2.8, z0 + o0z * (3.2 + bermOut)];
+        const tOut1 = [x1 + o1x * (3.2 + bermOut), gm - 2.8, z1 + o1z * (3.2 + bermOut)];
+        const tIn0 = [x0 - o0x * (3.2 + bermIn), b.level - 2.0, z0 - o0z * (3.2 + bermIn)];
+        const tIn1 = [x1 - o1x * (3.2 + bermIn), b.level - 2.0, z1 - o1z * (3.2 + bermIn)];
+        addQuadOriented(damGeo, cL0, cR0, cR1, cL1, 0, 1, 0, grassTopCol);
+        addQuadOriented(damGeo, cR0, tOut0, tOut1, cR1, outX * 0.35, 0.93, outZ * 0.35, grassTopCol, grassMidCol, grassMidCol, grassTopCol);
+        addQuadOriented(damGeo, tIn0, cL0, cL1, tIn1, -outX * 0.35, 0.93, -outZ * 0.35, reedCol, grassTopCol, grassTopCol, reedCol);
+        damGeo.addBox(mx, wallTop + 0.12, mz, segLen, 0.34, 4.8, rot, walkCol);
       }
     }
+
+    // Soft light-green reed / meadow shore margin (~10 m wide) ringing each lake shore
+    const addReedShoreEdge = (edgePts, inwardPts) => {
+      for (let i = 0; i < edgePts.length - 1; i++) {
+        const a = edgePts[i], c = edgePts[i + 1];
+        const ai = inwardPts[i], ci = inwardPts[i + 1];
+        const [au, av] = xzToUV(a.x, a.z);
+        const [cu, cv] = xzToUV(c.x, c.z);
+        if (Math.hypot((au + cu) * 0.5, (av + cv) * 0.5) > rDam - 8) continue;
+        let ox0 = a.x - ai.x, oz0 = a.z - ai.z;
+        const l0 = Math.hypot(ox0, oz0) || 1;
+        ox0 /= l0; oz0 /= l0;
+        let ox1 = c.x - ci.x, oz1 = c.z - ci.z;
+        const l1 = Math.hypot(ox1, oz1) || 1;
+        ox1 /= l1; oz1 /= l1;
+        const mx0 = a.x + ox0 * 5.0, mz0 = a.z + oz0 * 5.0;
+        const mx1 = c.x + ox1 * 5.0, mz1 = c.z + oz1 * 5.0;
+        const ex0 = a.x + ox0 * 10.5, ez0 = a.z + oz0 * 10.5;
+        const ex1 = c.x + ox1 * 10.5, ez1 = c.z + oz1 * 10.5;
+        const [mu0, mv0] = xzToUV(mx0, mz0), [mu1, mv1] = xzToUV(mx1, mz1);
+        const [eu0, ev0] = xzToUV(ex0, ez0), [eu1, ev1] = xzToUV(ex1, ez1);
+        const pA0 = [a.x - ox0 * 1.2, b.level + 0.04, a.z - oz0 * 1.2];
+        const pA1 = [c.x - ox1 * 1.2, b.level + 0.04, c.z - oz1 * 1.2];
+        const pM0 = [mx0, Math.max(b.level + 0.14, H(mu0, mv0) + 0.18), mz0];
+        const pM1 = [mx1, Math.max(b.level + 0.14, H(mu1, mv1) + 0.18), mz1];
+        const pE0 = [ex0, Math.max(b.level + 0.08, H(eu0, ev0) + 0.12), ez0];
+        const pE1 = [ex1, Math.max(b.level + 0.08, H(eu1, ev1) + 0.12), ez1];
+        addQuadOriented(damGeo, pA0, pM0, pM1, pA1, 0, 1, 0, reedCol, reedCol, reedCol, reedCol);
+        addQuadOriented(damGeo, pM0, pE0, pE1, pM1, 0, 1, 0, reedCol, grassTopCol, grassTopCol, reedCol);
+      }
+    };
+    const leftEdge = [], leftIn = [], rightEdge = [], rightIn = [];
+    for (let it = 0; it <= nt; it++) {
+      leftEdge.push(grid[it][0]); leftIn.push(grid[it][1]);
+      rightEdge.push(grid[it][nd]); rightIn.push(grid[it][nd - 1]);
+    }
+    addReedShoreEdge(leftEdge, leftIn);
+    addReedShoreEdge(rightEdge, rightIn);
+    addReedShoreEdge(grid[0], grid[1]);
   }
 
   // Dark reflective lake material with subtle wind ripples + warm-blue crown reflection at night
@@ -1538,10 +1741,6 @@ function buildZones(ctx) {
   // Helper: place a grounded box (all 4 corners validated inside allowed build zones)
   const tryAddBuilding = (u, v, bw, bd, floors, rotRadUV, forceBucket = -1, isLandmark = false) => {
     // Vary block length 0.7-1.3x to break up ring regularity from above
-    if (!isLandmark) {
-      const lenScale = 0.7 + rand() * 0.6;
-      if (bw >= bd) bw *= lenScale; else bd *= lenScale;
-    }
     const hw = bw * 0.5, hd = bd * 0.5;
     const cu = Math.cos(rotRadUV), su = Math.sin(rotRadUV);
     // All 4 corners + centre must stay in allowed buildable city zone & outside kept zone
@@ -1560,6 +1759,7 @@ function buildZones(ctx) {
       const [pu, pv] = corners[c];
       if (keepD(pu, pv) < 12) return false;
       if (C.wellMargin(pu, pv) < 60) return false; // (Claude 12-08) open plaza ring round the Sky Well
+      if (!isLandmark && (organicNet.nearStreet(pu, pv, 0.8) || organicNet.nearSquare(pu, pv, 0.8))) return false; // (Round 33)
       const zc = land.zone(pu, pv);
       if (!isLandmark && zc !== "dense" && zc !== "homes" && zc !== "villas" && zc !== "civic") return false;
       if (zc === "lip" || zc === "lake" || zc === "stream") return false;
@@ -1617,81 +1817,16 @@ function buildZones(ctx) {
     }
   }
 
-  // (Round 32) Monaco/Genoa step-building bands lining all 3 terrace steps inside city ridges
-  for (let si = 0; si < land.STEPS.length; si++) {
-    const c = land.STEPS[si][0];
-    for (const dt of [-0.004, 0.004]) {
-      const rStep = (c + dt) * R;
-      const circum = 2 * Math.PI * rStep;
-      const nArc = Math.max(40, Math.floor(circum / (36 * S)));
-      const da = (Math.PI * 2) / nArc;
-      const aOff = rand() * da;
-      for (let k = 0; k < nArc; k++) {
-        const a = aOff + k * da + (rand() - 0.5) * da * 0.18;
-        const rr = rStep + (rand() - 0.5) * 4 * S;
-        const u = Math.cos(a) * rr, v = Math.sin(a) * rr;
-        const z = land.zone(u, v);
-        if (z !== "homes" && z !== "villas") continue;
-        tryAddBuilding(u, v, 16 + rand() * 6, 22 + rand() * 8, 3, a);
-      }
-    }
+  // (Round 33) Organic hill-town lots oriented to their streets (replaces the polar rings & step bands)
+  for (let qi = 0; qi < organicNet.squares.length; qi++) {
+    const sq = organicNet.squares[qi];
+    plazas.push({ u: sq.u, v: sq.v, r: sq.r });
   }
-
-  // Polar-contour rings: boxes sit along the contour & ridge lane with ~12 m open cross-streets
-  let rBand = 670 * S;
-  while (rBand < 2410 * S) {
-    const t = rBand / R;
-    // Zone-adaptive ring depth + open cross-street gap (12-16 m)
-    const bandDepth = t < 0.48 ? 64 * S : t < 0.8 ? 46 * S : 30 * S;
-    const crossStreet = t < 0.48 ? 14 * S : t < 0.8 ? 13 * S : 18 * S;
-    const rMid = rBand + bandDepth * 0.5;
-    const circum = 2 * Math.PI * rMid;
-    const arcPitch = t < 0.48 ? 72 * S : t < 0.8 ? 50 * S : 44 * S;
-    const nArc = Math.max(24, Math.floor(circum / arcPitch));
-    const da = (Math.PI * 2) / nArc;
-    const aOff = rand() * da;
-
-    for (let k = 0; k < nArc; k++) {
-      const a = aOff + k * da + (rand() - 0.5) * da * 0.18;
-      const rSeg = rMid + (rand() - 0.5) * 11 * S; // radial jitter per arc segment to break up ring regularity
-      const u = Math.cos(a) * rSeg, v = Math.sin(a) * rSeg;
-      if (keepD(u, v) < 16) continue;
-      const z = land.zone(u, v);
-      if (z !== "dense" && z !== "homes" && z !== "villas" && z !== "civic") continue;
-
-      if (z === "dense") {
-        // 6-10 floors, Parisian-style ~60-84 m perimeter blocks (split into 2 wings round a small court)
-        const f1 = 6 + Math.floor(rand() * 5);
-        const f2 = 6 + Math.floor(rand() * 5);
-        const wTot = (56 + rand() * 24) * S;
-        const dWing = (18 + rand() * 8) * S;
-        const ca = Math.cos(a), sa = Math.sin(a);
-        tryAddBuilding(u - ca * 16 * S, v - sa * 16 * S, dWing, wTot * 0.92, f1, a);
-        tryAddBuilding(u + ca * 16 * S, v + sa * 16 * S, dWing, wTot * 0.86, f2, a);
-      } else if (z === "civic") {
-        // 3-6 floors, big low campus buildings round open courtyards
-        const fl = 3 + Math.floor(rand() * 4);
-        const bw = (32 + rand() * 22) * S;
-        const bd = (46 + rand() * 32) * S;
-        tryAddBuilding(u, v, bw, bd, fl, a, 3);
-      } else if (z === "homes") {
-        // 4-6 floors, mid-ridge residential blocks with ~12 m streets
-        const fl = 4 + Math.floor(rand() * 3);
-        const bw = (22 + rand() * 14) * S;
-        const bd = (28 + rand() * 16) * S;
-        const ju = (rand() - 0.5) * 4 * S, jv = (rand() - 0.5) * 4 * S;
-        tryAddBuilding(u + ju, v + jv, bw, bd, fl, a);
-      } else if (z === "villas") {
-        // 2-3 floors, wider gaps & gardens between
-        if (rand() < 0.24) continue; // garden openings
-        const fl = 2 + Math.floor(rand() * 2);
-        const bw = (15 + rand() * 9) * S;
-        const bd = (16 + rand() * 11) * S;
-        const ju = (rand() - 0.5) * 8 * S, jv = (rand() - 0.5) * 8 * S;
-        tryAddBuilding(u + ju, v + jv, bw, bd, fl, a + (rand() - 0.5) * 0.16);
-      }
-    }
-    rBand += bandDepth + crossStreet;
+  const MAX_ORGANIC_BOXES = 3450;
+  let placedBoxes = 0;
+  for (let li = 0; li < organicNet.lots.length && placedBoxes < MAX_ORGANIC_BOXES; li++) {
+    const lot = organicNet.lots[li];
+    if (tryAddBuilding(lot.u, lot.v, lot.bw, lot.bd, lot.floors, lot.rotRadUV, lot.bucket)) placedBoxes++;
   }
 
   // Shared calm night-window shader material factory (1 per ridge tint + civic)

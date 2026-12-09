@@ -155,22 +155,22 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 0.96;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const daySky = new THREE.Color(0xdbe6ef);
-    const nightSky = new THREE.Color(0x101826);
+    const daySky = new THREE.Color(0xcadbe9);
+    const nightSky = new THREE.Color(0x0b1220);
     scene.background = daySky.clone();
-    scene.fog = new THREE.Fog(daySky.clone(), 900, 3200);
+    scene.fog = new THREE.Fog(daySky.clone(), 950, 3400);
 
     // One shared PMREM RoomEnvironment for crisp opaque tower glass reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = 0.68;
 
     const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 5500);
     camera.position.set(10, 220, 620);
@@ -184,11 +184,11 @@
     controls.update();
 
     // ---------- Sun + Sky Light ONLY (constant light count; intensities fade smoothly) ----------
-    const hemiLight = new THREE.HemisphereLight(0xeef5fc, 0x9aa39b, 0.92);
+    const hemiLight = new THREE.HemisphereLight(0xdcebfa, 0x7b786f, 0.62);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.2);
-    sunLight.position.set(360, 520, 340);
+    const sunLight = new THREE.DirectionalLight(0xfff1da, 1.65);
+    sunLight.position.set(420, 460, 310);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 60;
@@ -209,15 +209,15 @@
       const c = document.createElement('canvas');
       c.width = 512; c.height = 512;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#e6e2da';
+      ctx.fillStyle = '#9b968d';
       ctx.fillRect(0, 0, 512, 512);
-      ctx.strokeStyle = 'rgba(90, 96, 102, 0.14)';
+      ctx.strokeStyle = 'rgba(55, 58, 62, 0.18)';
       ctx.lineWidth = 2;
       for (let i = 0; i <= 512; i += 64) {
         ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(70, 78, 86, 0.24)';
+      ctx.strokeStyle = 'rgba(42, 46, 50, 0.30)';
       ctx.lineWidth = 3;
       ctx.strokeRect(0, 0, 512, 512);
       const tex = new THREE.CanvasTexture(c);
@@ -333,12 +333,15 @@
       farRoot.add(far);
 
       // Scale person (1.8 m) + narrow electric car (2.5 m) beside every building
-      scene.add(makeScalePair(x + eyeOffset.x, z + eyeOffset.z));
+      scene.add(makeScalePair(x + eyeOffset.x - 5, z + eyeOffset.z));
 
+      // Place Street Eye (1.7 m) cleanly 28–36 m clear in front of the building's front face, looking up
+      const streetDist = 30;
+      const lookUpY = Math.min(82, Math.max(14, labelY * 0.24));
       entries.push({
         id, label, x, z, building, far,
-        eyePos: new THREE.Vector3(x + eyeOffset.x - 4, 1.7, z + eyeOffset.z + 10),
-        eyeTarget: new THREE.Vector3(x, Math.min(35, labelY * 0.35), z),
+        eyePos: new THREE.Vector3(x + eyeOffset.x + 8, 1.7, z + eyeOffset.z + streetDist),
+        eyeTarget: new THREE.Vector3(x, lookUpY, z),
         camPos: new THREE.Vector3(x + camDist * 0.42, camDist * 0.42 + labelY * 0.28, z + camDist),
         camTarget: new THREE.Vector3(x, labelY * 0.42, z),
         labelPos: new THREE.Vector3(x, labelY + 12, z),
@@ -348,15 +351,15 @@
     }
 
     // Row layout along X (generous breathing room so every silhouette reads clearly)
-    registerItem('control',  '1. Control Centre', kit.controlCentre(),            -470, 0, { x: 0,  z: 44 },  135, 38);
-    registerItem('council',  '2. Council Hall',   kit.councilHall(),              -355, 0, { x: 0,  z: 36 },  115, 25);
+    registerItem('control',  '1. Control Centre', kit.controlCentre(),            -470, 0, { x: 0,  z: 45 },  135, 38);
+    registerItem('council',  '2. Council Hall',   kit.councilHall(),              -355, 0, { x: 0,  z: 35 },  115, 25);
     registerItem('lift',     '3. Central Lift Hub', kit.liftHub(80),            LIFT_X, 0, { x: 0,  z: 74 },  175, 44);
-    registerItem('hospital', '4. Main Hospital',  kit.hospital(),                  -65, 0, { x: 0,  z: 34 },  135, 40);
+    registerItem('hospital', '4. Main Hospital',  kit.hospital(),                  -65, 0, { x: 0,  z: 35 },  135, 40);
     registerItem('midrise',  '8. Crown Mid-Rise', kit.midRise(7),                   32, 0, { x: 0,  z: 22 },  105, 48);
 
     // Sky Bridge displayed at y = 26 m between two minimal reference tower-dock stubs on the lab pad
     const bridgeX = 116;
-    const stubMat = new THREE.MeshStandardMaterial({ color: 0xd9d4ca, roughness: 0.78 });
+    const stubMat = new THREE.MeshStandardMaterial({ color: 0xc2bcb0, roughness: 0.78 });
     for (const sx of [bridgeX - 30, bridgeX + 30]) {
       const stub = new THREE.Mesh(new THREE.BoxGeometry(5, 38, 12), stubMat);
       stub.position.set(sx, 19, 0);
@@ -364,12 +367,12 @@
       scene.add(stub);
     }
     const bridgeObj = kit.skyBridge({ x: -27.5, y: 26, z: 0 }, { x: 27.5, y: 26, z: 0 });
-    registerItem('bridge',   '7. Sky Bridge',     bridgeObj,                   bridgeX, 0, { x: 0,  z: 18 },   92, 34);
+    registerItem('bridge',   '7. Sky Bridge',     bridgeObj,                   bridgeX, 0, { x: 0,  z: 14 },   92, 34);
 
     registerItem('towerA',   '6a. Tower: Cable Needle',  kit.tower('a', 290, 11),  206, 0, { x: 0,  z: 26 },  330, 315);
-    registerItem('towerB',   '6b. Tower: Lattice Garden',kit.tower('b', 270, 22),  282, 0, { x: 0,  z: 26 },  315, 280);
-    registerItem('towerC',   '6c. Tower: Hung Blocks',   kit.tower('c', 250, 33),  358, 0, { x: 0,  z: 26 },  300, 265);
-    registerItem('spine',    '5. The Spine (600 m)',     kit.spine(600),           468, 0, { x: 0,  z: 32 },  620, 615);
+    registerItem('towerB',   '6b. Tower: Lattice Garden',kit.tower('b', 270, 22),  282, 0, { x: 0,  z: 24 },  315, 280);
+    registerItem('towerC',   '6c. Tower: Hung Blocks',   kit.tower('c', 250, 33),  358, 0, { x: 0,  z: 28 },  300, 265);
+    registerItem('spine',    '5. The Spine (600 m)',     kit.spine(600),           468, 0, { x: 0,  z: 30 },  620, 615);
 
     // ---------- "Spread 3 seeded towers of each variant" comparison group (built up front -> zero hitch) ----------
     const spreadNear = new THREE.Group();
@@ -529,12 +532,12 @@
     // ---------- Animation & Performance Readout Loop ----------
     const _proj = new THREE.Vector3();
     const _tmpCol = new THREE.Color();
-    const sunDayCol = new THREE.Color(0xfff6e8);
+    const sunDayCol = new THREE.Color(0xfff1da);
     const sunNightCol = new THREE.Color(0x88a8d4);
-    const hemiSkyDay = new THREE.Color(0xeef5fc);
-    const hemiSkyNight = new THREE.Color(0x1f2e47);
-    const hemiGndDay = new THREE.Color(0x9aa39b);
-    const hemiGndNight = new THREE.Color(0x141a24);
+    const hemiSkyDay = new THREE.Color(0xdcebfa);
+    const hemiSkyNight = new THREE.Color(0x243652);
+    const hemiGndDay = new THREE.Color(0x7b786f);
+    const hemiGndNight = new THREE.Color(0x0f1520);
 
     const fpsEl = document.getElementById('stat-fps');
     const dcEl = document.getElementById('stat-dc');
@@ -555,12 +558,12 @@
       scene.fog.color.copy(_tmpCol);
 
       sunLight.color.copy(sunDayCol).lerp(sunNightCol, nk);
-      sunLight.intensity = THREE.MathUtils.lerp(2.2, 0.32, nk);
+      sunLight.intensity = THREE.MathUtils.lerp(1.65, 0.26, nk);
       hemiLight.color.copy(hemiSkyDay).lerp(hemiSkyNight, nk);
       hemiLight.groundColor.copy(hemiGndDay).lerp(hemiGndNight, nk);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.36, nk);
-      scene.environmentIntensity = THREE.MathUtils.lerp(0.85, 0.22, nk);
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(1.05, 1.15, nk);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.28, nk);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.68, 0.16, nk);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(0.96, 1.08, nk);
 
       // Update Crown Kit (interior glass nightK + Lift Hub cars + Spine pods)
       kit.update(t, nk);

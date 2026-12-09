@@ -18,7 +18,7 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 - [x] Amphitheatre (public seating stair facing the city, chamber under it behind glass) + small circular glowing lantern on the top rim (landmark at night)
 - Later, maybe: lantern's bright top ring is hidden under its roof overhang; tiered shrubs are small lumps
 
-## Round 41: structure
+## Round 41: structure (prompt sent 12-09)
 - [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top
 - [ ] Sky-garden core = lift core (lift doors, lobby strip, exit door per floor); reusable liftCore()
 
@@ -37,3 +37,6 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 
 ## Approved (frozen with reference shots)
 (none yet)
+
+## Redesign wishlist (Steven, later; one building per round, after rounds 41-43)
+- (add a line whenever a building bugs you)

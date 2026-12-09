@@ -140,6 +140,15 @@ Steven's screenshots if he attached them. Fix every point. Same rules and budget
    shelves, plants, a meeting table, a bed; some rooms nearly empty). Each room picks a seeded set; silhouettes are
    lit warm at night in lit rooms, soft by day. No people yet. Still one draw call, opaque, cheap.
 
+## Notes
+- Hoist cables follow the moving cars: one instanced cable per car, its length/scale updated in update(t) (no
+  per-frame allocations). Pods on the spine move along their rail the same way.
+- Furniture atlas: one 1024 px canvas, ~8 cells, simple clean silhouettes in the kit's palette (no clutter).
+- Keep builder signatures, layout, budgets and the chained onBeforeCompile. Bump customProgramCacheKey.
+
+## Priority (if you can't finish all at full quality, finish fewer, fully, and list what's left)
+2 framing, 1 sky gardens, 6 trees, 5 colour, 3 lift cars, 4 spine pods, 8 furniture, 7 far versions.
+
 ## Format
 SEARCH/REPLACE blocks (FILE / <<<<<<< SEARCH / ======= / >>>>>>> REPLACE, SEARCH copied exactly) against the
 attached files. If more than ~40% of crown-kit.js changes, send it whole instead (FILE: crown-lab/crown-kit.js

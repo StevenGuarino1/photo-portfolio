@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sky City v2 — Round 36: Crown Building Kit Lab</title>
+  <title>Sky City v2 — Round 38: Crown Building Kit Lab</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -112,11 +112,12 @@
 
   <div id="hud-top">
     <div id="title-panel" class="panel">
-      <h1>Sky City v2 — Crown Building Kit (Round 36)</h1>
-      <p>Light, glass, air &amp; living green &middot; Scale props beside every building: 1.8 m person &amp; 2.5 m narrow electric car</p>
+      <h1>Sky City v2 — Crown Building Kit (Round 38)</h1>
+      <p>Warm light stone, mid blue-grey glass &amp; living green &middot; Scale props beside every building: 1.8 m person &amp; 2.5 m narrow electric car</p>
       <div id="controls">
         <button id="btn-night">Night Mode</button>
         <button id="btn-far">Far Versions (LOD)</button>
+        <button id="btn-sbs">Near | Far Side by Side</button>
         <button id="btn-spread">Spread 3× Seeded Towers</button>
         <button id="btn-labels" class="active">Labels</button>
         <button id="btn-sky">Sky View</button>
@@ -157,11 +158,11 @@
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.96;
+    renderer.toneMappingExposure = 1.00;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const daySky = new THREE.Color(0xcadbe9);
+    const daySky = new THREE.Color(0xd2e2f0);
     const nightSky = new THREE.Color(0x0b1220);
     scene.background = daySky.clone();
     scene.fog = new THREE.Fog(daySky.clone(), 950, 3400);
@@ -170,7 +171,7 @@
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
-    scene.environmentIntensity = 0.68;
+    scene.environmentIntensity = 0.78;
 
     const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 5500);
     camera.position.set(10, 220, 620);
@@ -184,10 +185,10 @@
     controls.update();
 
     // ---------- Sun + Sky Light ONLY (constant light count; intensities fade smoothly) ----------
-    const hemiLight = new THREE.HemisphereLight(0xdcebfa, 0x7b786f, 0.62);
+    const hemiLight = new THREE.HemisphereLight(0xe4f0fc, 0x848178, 0.74);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff1da, 1.65);
+    const sunLight = new THREE.DirectionalLight(0xfff3de, 1.85);
     sunLight.position.set(420, 460, 310);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
@@ -209,7 +210,7 @@
       const c = document.createElement('canvas');
       c.width = 512; c.height = 512;
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#9b968d';
+      ctx.fillStyle = '#a8a39a';
       ctx.fillRect(0, 0, 512, 512);
       ctx.strokeStyle = 'rgba(55, 58, 62, 0.18)';
       ctx.lineWidth = 2;
@@ -431,7 +432,18 @@
       for (const b of focusBtnsEl.querySelectorAll('button')) {
         b.classList.toggle('active', b.dataset.id === entry.id);
       }
-      if (doFly) flyTo(entry.camPos, entry.camTarget);
+      if (doFly) {
+        if (showSideBySide) {
+          // 3/4 side comparison framing BOTH the near building (z=0) and its far LOD (z=-130)
+          const d = entry.camPos.z * 0.92;
+          flyTo(
+            new THREE.Vector3(entry.x + d * 0.95, entry.camPos.y * 0.88, -65 + d * 0.55),
+            new THREE.Vector3(entry.x, entry.camTarget.y, -65)
+          );
+        } else {
+          flyTo(entry.camPos, entry.camTarget);
+        }
+      }
     }
 
     for (const entry of entries) {
@@ -453,8 +465,13 @@
     function updateKitSum() {
       let t = 0, d = 0;
       for (const e of entries) {
-        t += showFar ? e.stats.farTris : e.stats.tris;
-        d += showFar ? e.stats.farDrawCalls : e.stats.drawCalls;
+        if (showSideBySide) {
+          t += e.stats.tris + e.stats.farTris;
+          d += e.stats.drawCalls + e.stats.farDrawCalls;
+        } else {
+          t += showFar ? e.stats.farTris : e.stats.tris;
+          d += showFar ? e.stats.farDrawCalls : e.stats.drawCalls;
+        }
       }
       document.getElementById('stat-kit').textContent = `${t.toLocaleString()} tris / ${d} DCs`;
     }
@@ -463,11 +480,13 @@
     let nightTarget = 0;
     let nightCurrent = 0;
     let showFar = false;
+    let showSideBySide = false;
     let showSpread = false;
     let showLabels = true;
 
     const btnNight = document.getElementById('btn-night');
     const btnFar = document.getElementById('btn-far');
+    const btnSbs = document.getElementById('btn-sbs');
     const btnSpread = document.getElementById('btn-spread');
     const btnLabels = document.getElementById('btn-labels');
 
@@ -478,22 +497,46 @@
     });
 
     function syncVisibility() {
-      nearRoot.visible = !showFar;
-      farRoot.visible = showFar;
-      spreadNear.visible = showSpread && !showFar;
-      spreadFar.visible = showSpread && showFar;
+      if (showSideBySide) {
+        nearRoot.visible = true;
+        farRoot.visible = true;
+        farRoot.position.z = -130;
+        spreadNear.visible = false;
+        spreadFar.visible = false;
+      } else {
+        farRoot.position.z = 0;
+        nearRoot.visible = !showFar;
+        farRoot.visible = showFar;
+        spreadNear.visible = showSpread && !showFar;
+        spreadFar.visible = showSpread && showFar;
+      }
+      btnFar.classList.toggle('active', showFar && !showSideBySide);
+      btnSbs.classList.toggle('active', showSideBySide);
+      btnSpread.classList.toggle('active', showSpread && !showSideBySide);
       updateKitSum();
     }
 
     btnFar.addEventListener('click', () => {
+      showSideBySide = false;
       showFar = !showFar;
-      btnFar.classList.toggle('active', showFar);
       syncVisibility();
     });
 
+    btnSbs.addEventListener('click', () => {
+      showSideBySide = !showSideBySide;
+      if (showSideBySide) {
+        showFar = false;
+        showSpread = false;
+      }
+      syncVisibility();
+      if (showSideBySide) {
+        flyTo(new THREE.Vector3(380, 220, 260), new THREE.Vector3(120, 65, -65));
+      }
+    });
+
     btnSpread.addEventListener('click', () => {
+      showSideBySide = false;
       showSpread = !showSpread;
-      btnSpread.classList.toggle('active', showSpread);
       syncVisibility();
       if (showSpread) {
         flyTo(new THREE.Vector3(282, 240, 290), new THREE.Vector3(282, 115, -85));
@@ -532,11 +575,11 @@
     // ---------- Animation & Performance Readout Loop ----------
     const _proj = new THREE.Vector3();
     const _tmpCol = new THREE.Color();
-    const sunDayCol = new THREE.Color(0xfff1da);
+    const sunDayCol = new THREE.Color(0xfff3de);
     const sunNightCol = new THREE.Color(0x88a8d4);
-    const hemiSkyDay = new THREE.Color(0xdcebfa);
+    const hemiSkyDay = new THREE.Color(0xe4f0fc);
     const hemiSkyNight = new THREE.Color(0x243652);
-    const hemiGndDay = new THREE.Color(0x7b786f);
+    const hemiGndDay = new THREE.Color(0x848178);
     const hemiGndNight = new THREE.Color(0x0f1520);
 
     const fpsEl = document.getElementById('stat-fps');
@@ -558,12 +601,12 @@
       scene.fog.color.copy(_tmpCol);
 
       sunLight.color.copy(sunDayCol).lerp(sunNightCol, nk);
-      sunLight.intensity = THREE.MathUtils.lerp(1.65, 0.26, nk);
+      sunLight.intensity = THREE.MathUtils.lerp(1.85, 0.26, nk);
       hemiLight.color.copy(hemiSkyDay).lerp(hemiSkyNight, nk);
       hemiLight.groundColor.copy(hemiGndDay).lerp(hemiGndNight, nk);
-      hemiLight.intensity = THREE.MathUtils.lerp(0.62, 0.28, nk);
-      scene.environmentIntensity = THREE.MathUtils.lerp(0.68, 0.16, nk);
-      renderer.toneMappingExposure = THREE.MathUtils.lerp(0.96, 1.08, nk);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.74, 0.28, nk);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.78, 0.16, nk);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(1.00, 1.08, nk);
 
       // Update Crown Kit (interior glass nightK + Lift Hub cars + Spine pods)
       kit.update(t, nk);

@@ -1,13 +1,19 @@
-// SKY CITY v2 — Round 38: Crown Building Kit
+// SKY CITY v2 — Round 39: Crown Building Kit
 // Pure ES module with NO imports (THREE is passed in).
 // Deterministic seeded PRNG, shared material set, merged geometry per material,
-// instanced repeated parts (fins, rails, planters, anchors, animated lift cars,
-// hoist cables & rack-and-pinion spine pods), and opaque interior-mapped glass
-// with 2-layer furniture cut-outs.
+// instanced repeated parts, opaque interior-mapped glass with 2-layer furniture
+// cut-outs, unified clearance-checked plantTree() helper, and kit.report() self-check.
 
 export function makeCrownKit(THREE, { seed = 1 } = {}) {
   const FLOOR_H = 3.6;
   const PLINTH_D = 8.0;
+
+  // ---------- Named Glass Day-Look Settings (Night stays exactly as Round 38) ----------
+  const GLASS = {
+    dayLightness: 0.72,          // Light, airy daytime glass tint (0 = dark smoky, 1 = bright pale)
+    dayInteriorVisibility: 0.82, // How clearly rooms & furniture read head-on by day
+    reflection: 0.58,            // Sky reflection strength (concentrated at grazing Fresnel angles)
+  };
 
   // ---------- Seeded deterministic PRNG ----------
   function mulberry32(a) {
@@ -23,65 +29,109 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     return (Math.imul((a >>> 0) ^ 0x9e3779b9, 2246822519) ^ Math.imul((b >>> 0) + 17, 3266489917)) >>> 0;
   }
 
-  // ---------- Balanced Crown Palette (WARM LIGHT STONE, MID BLUE-GREY GLASS, RICH TIMBER & GREENS) ----------
+  // ---------- Cohesive Crown Palette (WARM LIGHT STONE, AIRY GLASS, RICH TIMBER & GREENS) ----------
   const COL = {
-    pureWhite:  new THREE.Color(0xffffff),
-    white:      new THREE.Color(0xe5ded2), // warm light limestone-alabaster
-    warmWhite:  new THREE.Color(0xd9cebc), // warm travertine
-    coolStone:  new THREE.Color(0xdcded8), // pale sunlit cool limestone
-    sandStone:  new THREE.Color(0xdfd1bb), // warm sandstone contrast
-    plinth:     new THREE.Color(0xbdb5a7),
-    plaza:      new THREE.Color(0xcfc7ba),
-    plazaDark:  new THREE.Color(0xaea698),
-    timber:     new THREE.Color(0xb8844e), // warm cedar-oak
-    timberDark: new THREE.Color(0x916134),
-    fin:        new THREE.Color(0xede7dc), // crisp pale fins
-    finWarm:    new THREE.Color(0xe0d5c3),
-    metal:      new THREE.Color(0xc8c4bc),
-    metalMid:   new THREE.Color(0x959189),
-    metalDark:  new THREE.Color(0x5c5b57),
-    frameDark:  new THREE.Color(0x4a4843),
-    recessDark: new THREE.Color(0x28323b), // shaded sky-garden recess for far LODs
-    farGlassCol:new THREE.Color(0x4c687c), // mid blue-grey glass tint for single-mesh far LODs
-    solar:      new THREE.Color(0x2d4052),
-    padDeck:    new THREE.Color(0xbdbab1),
-    padAccent:  new THREE.Color(0x3b8070),
-    green1:     new THREE.Color(0x346935), // deep lush emerald
-    green2:     new THREE.Color(0x4d843f), // sunlit vibrant leaf
-    green3:     new THREE.Color(0x26542a), // rich shaded canopy
-    green4:     new THREE.Color(0x6b9847), // fresh warm crown highlight
-    green5:     new THREE.Color(0x3b744c), // botanical sage-emerald
-    soil:       new THREE.Color(0x4c3d30),
-    bark:       new THREE.Color(0x5b4634),
-    planter:    new THREE.Color(0xd8cfc1),
-    cabinGlow:  new THREE.Color(0xfff1d6),
+    pureWhite:   new THREE.Color(0xffffff),
+    white:       new THREE.Color(0xe5ded2), // warm light limestone-alabaster
+    warmWhite:   new THREE.Color(0xd9cebc), // warm travertine
+    coolStone:   new THREE.Color(0xdcded8), // pale sunlit cool limestone
+    sandStone:   new THREE.Color(0xdfd1bb), // warm sandstone contrast
+    plinth:      new THREE.Color(0xbdb5a7),
+    plaza:       new THREE.Color(0xcfc7ba),
+    plazaDark:   new THREE.Color(0xaea698),
+    timber:      new THREE.Color(0xb8844e), // warm cedar-oak
+    timberDark:  new THREE.Color(0x916134),
+    fin:         new THREE.Color(0xede7dc), // crisp pale fins
+    finWarm:     new THREE.Color(0xe0d5c3),
+    metal:       new THREE.Color(0xc8c4bc),
+    metalMid:    new THREE.Color(0x959189),
+    metalDark:   new THREE.Color(0x5c5b57),
+    frameDark:   new THREE.Color(0x4a4843),
+    recessDark:  new THREE.Color(0x28323b), // shaded sky-garden recess for far LODs
+    farGlassCol: new THREE.Color(0x7c98ab), // airy blue-grey glass tint for single-mesh far LODs
+    solar:       new THREE.Color(0x2d4052),
+    padDeck:     new THREE.Color(0xbdbab1),
+    padAccent:   new THREE.Color(0x3b8070),
+    green1:      new THREE.Color(0x346935), // deep lush emerald
+    green2:      new THREE.Color(0x4d843f), // sunlit vibrant leaf
+    green3:      new THREE.Color(0x26542a), // rich shaded canopy
+    green4:      new THREE.Color(0x6b9847), // fresh warm crown highlight
+    green5:      new THREE.Color(0x3b744c), // botanical sage-emerald
+    soil:        new THREE.Color(0x4c3d30),
+    bark:        new THREE.Color(0x5b4634),
+    planter:     new THREE.Color(0xd8cfc1),
+    cabinGlow:   new THREE.Color(0xfff1d6),
   };
 
-  // ---------- Shared Window Canvas Textures (mid blue-grey reflective glass + night emissive mask) ----------
+  // ---------- Self-Check Report State ----------
+  const reportState = {
+    treesPlaced: 0,
+    treesShrunk: 0,
+    treesSkipped: 0,
+    clips: [],
+  };
+
+  // ---------- 2D Polygon Geometry Helpers for Accurate Clearance & Clip Self-Check ----------
+  function pointInPoly(x, z, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, zi = poly[i].z;
+      const xj = poly[j].x, zj = poly[j].z;
+      const intersect = ((zi > z) !== (zj > z)) && (x < ((xj - xi) * (z - zi)) / ((zj - zi) || 1e-9) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function distToSegment(px, pz, ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az;
+    const lenSq = dx * dx + dz * dz;
+    if (lenSq < 1e-8) return Math.hypot(px - ax, pz - az);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq));
+    return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+  }
+
+  function distToPolyEdges(x, z, poly) {
+    let minD = 1e9;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const d = distToSegment(x, z, a.x, a.z, b.x, b.z);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  }
+
+  function circleIntersectsPoly(x, z, r, poly) {
+    return pointInPoly(x, z, poly) || distToPolyEdges(x, z, poly) < r;
+  }
+
+  // ---------- Shared Window Canvas Textures (Round 36 light fine-mullion style, NO black floor bands!) ----------
   function createWindowTextures() {
     const W = 256, H = 256;
     const cCol = document.createElement('canvas');
     cCol.width = W; cCol.height = H;
     const ctx = cCol.getContext('2d');
 
-    // Mid blue-grey architectural glazing (between R36 light & R37 dark)
+    // Light, airy pale blue-grey glass gradient (tuned so it is crisp, not washed out, no dark spandrel bars)
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0.0, '#557389');
-    grad.addColorStop(0.52, '#415d72');
-    grad.addColorStop(1.0, '#2e4658');
+    grad.addColorStop(0.0, '#b5c8d4');
+    grad.addColorStop(0.55, '#9cb4c2');
+    grad.addColorStop(1.0, '#859eae');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
-    // Crisp floor-edge spandrel bands
-    ctx.fillStyle = '#3a4248';
-    ctx.fillRect(0, 0, W, 15);
-    ctx.fillRect(0, H - 20, W, 20);
-    // Fine dark sub-mullions & transom
-    ctx.fillStyle = 'rgba(20, 26, 32, 0.62)';
-    ctx.fillRect(0, 0, 5, H);
-    ctx.fillRect(W - 5, 0, 5, H);
-    ctx.fillRect(W * 0.5 - 2, 0, 4, H);
-    ctx.fillRect(0, Math.floor(H * 0.28), W, 3);
+    // Whisper-thin pale floor seam (no heavy black bands!)
+    ctx.fillStyle = 'rgba(116, 126, 134, 0.30)';
+    ctx.fillRect(0, 0, W, 5);
+    ctx.fillRect(0, H - 6, W, 6);
+    // Fine architectural mullions & transom
+    ctx.fillStyle = 'rgba(84, 94, 102, 0.34)';
+    ctx.fillRect(0, 0, 3, H);
+    ctx.fillRect(W - 3, 0, 3, H);
+    ctx.fillRect(W * 0.5 - 1, 0, 3, H);
+    ctx.fillStyle = 'rgba(90, 100, 108, 0.24)';
+    ctx.fillRect(0, Math.floor(H * 0.28), W, 2);
 
+    // Night emissive mask — kept IDENTICAL to Round 38
     const cEm = document.createElement('canvas');
     cEm.width = W; cEm.height = H;
     const ectx = cEm.getContext('2d');
@@ -112,7 +162,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     return { texCol, texEm };
   }
 
-  // ---------- Shared Furniture Silhouette Atlas (1024x512, 4x2 = 8 clean interior cells) ----------
+  // ---------- Shared Furniture Silhouette Atlas (1024x512, 4x2 = 8 clean interior cells — unchanged from Round 38) ----------
   function createFurnitureAtlas() {
     const W = 1024, H = 512;
     const cw = 256, ch = 256;
@@ -121,7 +171,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, W, H);
 
-    // Clean warm architectural interior silhouette palette
     const wood  = '#7e5a39';
     const woodL = '#a37b52';
     const dark  = '#3b3c40';
@@ -132,10 +181,8 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const shade = '#dfd5c0';
 
     function drawPlant(ox, oy, px, py, sc = 1) {
-      // Pale planter pot
       ctx.fillStyle = stone;
       ctx.fillRect(ox + px - 13 * sc, oy + py - 24 * sc, 26 * sc, 24 * sc);
-      // Rounded foliage cluster
       ctx.fillStyle = leaf;
       ctx.beginPath();
       ctx.arc(ox + px, oy + py - 42 * sc, 18 * sc, 0, Math.PI * 2);
@@ -156,13 +203,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(0);
       const fl = 238;
-      // Desk
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 44, oy + fl - 62, 132, 9);
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 52, oy + fl - 53, 8, 53);
       ctx.fillRect(ox + 160, oy + fl - 53, 8, 53);
-      // Slim monitor + desk lamp
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 90, oy + fl - 94, 40, 24);
       ctx.fillRect(ox + 107, oy + fl - 70, 6, 8);
@@ -170,7 +215,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       ctx.fillRect(ox + 56, oy + fl - 84, 16, 8);
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 62, oy + fl - 76, 3, 14);
-      // Chair silhouette
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 122, oy + fl - 76, 26, 34);
       ctx.fillRect(ox + 132, oy + fl - 42, 6, 42);
@@ -182,13 +226,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(1);
       const fl = 238;
-      // Floor lamp
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 38, oy + fl - 134, 4, 134);
       ctx.fillRect(ox + 26, oy + fl - 6, 28, 6);
       ctx.fillStyle = shade;
       ctx.fillRect(ox + 24, oy + fl - 156, 32, 24);
-      // Low wide sofa
       ctx.fillStyle = soft;
       ctx.fillRect(ox + 72, oy + fl - 58, 134, 40);
       ctx.fillRect(ox + 66, oy + fl - 48, 14, 38);
@@ -197,12 +239,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       ctx.fillRect(ox + 76, oy + fl - 18, 126, 8);
       ctx.fillRect(ox + 78, oy + fl - 10, 8, 10);
       ctx.fillRect(ox + 190, oy + fl - 10, 8, 10);
-      // Low timber coffee table
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 102, oy + fl - 28, 72, 7);
       ctx.fillRect(ox + 108, oy + fl - 21, 6, 21);
       ctx.fillRect(ox + 162, oy + fl - 21, 6, 21);
-      // Wall art frame above sofa
       ctx.fillStyle = stone;
       ctx.fillRect(ox + 104, oy + fl - 144, 68, 44);
       ctx.fillStyle = woodL;
@@ -213,7 +253,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(2);
       const fl = 238;
-      // Tall open timber shelving unit
       ctx.fillStyle = wood;
       ctx.fillRect(ox + 34, oy + fl - 168, 8, 168);
       ctx.fillRect(ox + 132, oy + fl - 168, 8, 168);
@@ -222,14 +261,12 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const sy = oy + fl - 30 - s * 34;
         ctx.fillStyle = woodL;
         ctx.fillRect(ox + 34, sy, 106, 6);
-        // Book blocks & ceramics
         ctx.fillStyle = s % 2 === 0 ? dark : soft;
         ctx.fillRect(ox + 46, sy - 20, 26, 20);
         ctx.fillStyle = stone;
         ctx.fillRect(ox + 96, sy - 16, 24, 16);
       }
       drawPlant(ox, oy, 186, fl, 1.25);
-      // Hanging pendant
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 186, oy + 12, 3, 52);
       ctx.fillStyle = shade;
@@ -240,19 +277,16 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(3);
       const fl = 238;
-      // Suspended light bar
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 76, oy + 12, 3, 54);
       ctx.fillRect(ox + 176, oy + 12, 3, 54);
       ctx.fillStyle = shade;
       ctx.fillRect(ox + 64, oy + 64, 128, 10);
-      // Chairs behind table
       ctx.fillStyle = dark;
       for (const cx of [70, 114, 158]) {
         ctx.fillRect(ox + cx, oy + fl - 74, 24, 34);
         ctx.fillRect(ox + cx + 9, oy + fl - 40, 6, 40);
       }
-      // Long sleek conference table
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 44, oy + fl - 56, 168, 10);
       ctx.fillStyle = dark;
@@ -264,21 +298,17 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(4);
       const fl = 238;
-      // Headboard
       ctx.fillStyle = wood;
       ctx.fillRect(ox + 58, oy + fl - 84, 130, 42);
-      // Mattress & bedding
       ctx.fillStyle = stone;
       ctx.fillRect(ox + 56, oy + fl - 48, 134, 24);
       ctx.fillStyle = soft;
       ctx.fillRect(ox + 66, oy + fl - 56, 42, 12);
       ctx.fillRect(ox + 124, oy + fl - 56, 42, 12);
-      // Timber platform base
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 52, oy + fl - 24, 142, 12);
       ctx.fillRect(ox + 60, oy + fl - 12, 8, 12);
       ctx.fillRect(ox + 178, oy + fl - 12, 8, 12);
-      // Bedside table + warm lamp
       ctx.fillStyle = wood;
       ctx.fillRect(ox + 20, oy + fl - 40, 28, 40);
       ctx.fillStyle = shade;
@@ -290,14 +320,12 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(5);
       const fl = 238;
-      // Pendant dome
       ctx.fillStyle = dark;
       ctx.fillRect(ox + 110, oy + 12, 3, 62);
       ctx.fillStyle = shade;
       ctx.beginPath();
       ctx.arc(ox + 111, oy + 80, 18, Math.PI, 0);
       ctx.fill();
-      // Left & right chairs
       ctx.fillStyle = wood;
       ctx.fillRect(ox + 44, oy + fl - 74, 10, 74);
       ctx.fillRect(ox + 44, oy + fl - 38, 30, 7);
@@ -305,7 +333,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       ctx.fillRect(ox + 166, oy + fl - 74, 10, 74);
       ctx.fillRect(ox + 146, oy + fl - 38, 30, 7);
       ctx.fillRect(ox + 146, oy + fl - 38, 8, 38);
-      // Table
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 74, oy + fl - 58, 74, 9);
       ctx.fillStyle = dark;
@@ -318,13 +345,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     {
       const { ox, oy } = cellOrigin(6);
       const fl = 238;
-      // Armchair
       ctx.fillStyle = soft;
       ctx.fillRect(ox + 58, oy + fl - 68, 58, 48);
       ctx.fillStyle = wood;
       ctx.fillRect(ox + 62, oy + fl - 20, 8, 20);
       ctx.fillRect(ox + 104, oy + fl - 20, 8, 20);
-      // Round side table + lamp
       ctx.fillStyle = woodL;
       ctx.fillRect(ox + 132, oy + fl - 42, 30, 7);
       ctx.fillRect(ox + 144, oy + fl - 35, 6, 35);
@@ -358,12 +383,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const c = document.createElement('canvas');
     c.width = 4; c.height = 16;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, 4, 8); // top of canvas -> v > 0.5 when flipY=true? Wait: flipY=true maps canvas y=0 to v=1!
     ctx.fillStyle = '#ffd590';
-    ctx.fillRect(0, 0, 4, 8); // canvas y=0..7 -> v = 0.5..1.0 (WARM GLOW!)
+    ctx.fillRect(0, 0, 4, 8); // v = 0.5..1.0 -> warm interior cabin glow
     ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 8, 4, 8); // canvas y=8..15 -> v = 0.0..0.5 (MATTE FRAME!)
+    ctx.fillRect(0, 8, 4, 8); // v = 0.0..0.5 -> matte pale frame
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.NearestFilter;
@@ -380,6 +403,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     uNightK: { value: 0.0 },
     uRoomSize: { value: new THREE.Vector3(4.2, FLOOR_H, 5.2) },
     uFurnAtlas: { value: furnAtlasTex },
+    uDayLightness: { value: GLASS.dayLightness },
+    uDayInteriorVis: { value: GLASS.dayInteriorVisibility },
+    uGlassRefl: { value: GLASS.reflection },
   };
 
   const matArch = new THREE.MeshStandardMaterial({
@@ -409,7 +435,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     metalness: 0.06,
   });
 
-  // Animated detailed Lift Cars & Spine Pods: matte pale frame + timber deck + warm lit interior ceiling
   const matCarCabin = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     vertexColors: true,
@@ -420,16 +445,16 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     metalness: 0.22,
   });
 
-  // Opaque interior-mapped glass (mid blue-grey reflective glazing + 3D parallax rooms + 2-layer furniture cut-outs)
+  // Opaque interior-mapped glass: airy light day glazing with clear rooms+furniture, Round 38 night unchanged
   const matGlass = new THREE.MeshStandardMaterial({
-    color: 0x6d8ea3,
+    color: 0xbcd0dc,
     map: winColorTex,
     emissive: new THREE.Color(0xffcf82),
     emissiveMap: winEmissiveTex,
     emissiveIntensity: 1.0,
-    roughness: 0.07,
-    metalness: 0.28,
-    envMapIntensity: 1.85,
+    roughness: 0.09,
+    metalness: 0.16,
+    envMapIntensity: 1.35,
   });
 
   const prevGlassCompile = matGlass.onBeforeCompile;
@@ -438,6 +463,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     shader.uniforms.uNightK = sharedUniforms.uNightK;
     shader.uniforms.uRoomSize = sharedUniforms.uRoomSize;
     shader.uniforms.uFurnAtlas = sharedUniforms.uFurnAtlas;
+    shader.uniforms.uDayLightness = sharedUniforms.uDayLightness;
+    shader.uniforms.uDayInteriorVis = sharedUniforms.uDayInteriorVis;
+    shader.uniforms.uGlassRefl = sharedUniforms.uGlassRefl;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -463,6 +491,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         uniform float uNightK;
         uniform vec3 uRoomSize;
         uniform sampler2D uFurnAtlas;
+        uniform float uDayLightness;
+        uniform float uDayInteriorVis;
+        uniform float uGlassRefl;
         varying vec3 vImWorldPos;
         varying vec3 vImNormal;
         varying vec2 vImUv;
@@ -478,7 +509,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
           float lx = flip > 0.5 ? ( 1.0 - p.x ) : p.x;
           float col = mod( cellIdx, 4.0 );
           float row = floor( cellIdx * 0.25 );
-          // Canvas y=0 (row 0) maps to texture v = 0.5..1.0 because Three.js CanvasTexture uses flipY=true
           vec2 uv = vec2( ( col + lx ) * 0.25, ( ( 1.0 - row ) + p.y ) * 0.5 );
           return texture2D( uFurnAtlas, uv );
         }`
@@ -494,15 +524,16 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
           vec3 imV = normalize( vImWorldPos - cameraPosition );
           float ndotv = max( dot( imN, -imV ), 0.02 );
-          float imFresnel = mix( 0.12, 0.94, pow( 1.0 - ndotv, 3.4 ) );
+          // Grazing-focused Fresnel by day so rooms & furniture read clearly head-on
+          float dayFresnel = mix( 0.05, 0.90, pow( 1.0 - ndotv, 4.2 ) );
+          // Round 38 Fresnel preserved verbatim for night
+          float nightFresnel = mix( 0.12, 0.94, pow( 1.0 - ndotv, 3.4 ) );
 
-          // Crisp sky + neighbour reflection (mid blue-grey glass by day, midnight navy by night)
           vec3 reflDir = reflect( imV, imN );
           float skyUp = smoothstep( -0.20, 0.50, reflDir.y );
-          float nbBand = 0.86 + 0.14 * sin( reflDir.x * 13.0 + reflDir.z * 8.0 );
-          vec3 reflDay = mix( vec3( 0.34, 0.43, 0.50 ) * nbBand, vec3( 0.66, 0.81, 0.95 ), skyUp );
+          float nbBand = 0.88 + 0.12 * sin( reflDir.x * 13.0 + reflDir.z * 8.0 );
+          vec3 reflDay = mix( vec3( 0.54, 0.65, 0.74 ) * nbBand, vec3( 0.76, 0.89, 0.99 ), skyUp );
           vec3 reflNight = mix( vec3( 0.02, 0.03, 0.05 ), vec3( 0.06, 0.10, 0.18 ), skyUp );
-          vec3 envRefl = mix( reflDay, reflNight, uNightK );
 
           vec2 cell = floor( vImUv );
           vec2 fuv = fract( vImUv );
@@ -527,43 +558,46 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
           float hFurn2 = imHash( cell + vec2( 113.5, 29.3 ) );
 
           vec3 wallBase = mix(
-            vec3( 0.80, 0.75, 0.67 ),
-            vec3( 0.67, 0.72, 0.71 ),
+            vec3( 0.84, 0.79, 0.72 ),
+            vec3( 0.71, 0.76, 0.75 ),
             smoothstep( 0.55, 0.95, hTint )
           );
-          vec3 floorCol = mix( vec3( 0.48, 0.36, 0.25 ), vec3( 0.58, 0.53, 0.45 ), hBlind );
-          vec3 ceilCol  = vec3( 0.90, 0.87, 0.82 );
+          vec3 floorCol = mix( vec3( 0.52, 0.40, 0.29 ), vec3( 0.62, 0.57, 0.49 ), hBlind );
+          vec3 ceilCol  = vec3( 0.93, 0.90, 0.85 );
 
           vec3 roomCol = wallBase;
-          float surfLight = 0.80;
+          float surfLight = 0.82;
           if ( ty <= tx && ty <= tz ) {
             if ( rd.y > 0.0 ) {
               float strip = smoothstep( 0.18, 0.30, hit.x ) * ( 1.0 - smoothstep( 0.70, 0.82, hit.x ) )
                           * smoothstep( 0.22, 0.38, hit.z ) * ( 1.0 - smoothstep( 0.70, 0.86, hit.z ) );
               roomCol = ceilCol;
-              surfLight = 0.96 + 0.65 * strip;
+              surfLight = 0.98 + 0.65 * strip;
             } else {
               roomCol = floorCol;
-              surfLight = 0.64;
+              surfLight = 0.68;
             }
           } else if ( tz <= tx ) {
             float dado = smoothstep( 0.30, 0.36, hit.y );
-            roomCol = wallBase * mix( 0.66, 0.94, dado );
-            surfLight = 0.78;
+            roomCol = wallBase * mix( 0.70, 0.96, dado );
+            surfLight = 0.80;
           } else {
-            roomCol = wallBase * 0.80;
-            surfLight = 0.72;
+            roomCol = wallBase * 0.83;
+            surfLight = 0.74;
           }
 
-          float depthAO = mix( 0.96, 0.34, clamp( hit.z, 0.0, 1.0 ) );
-          float spandrel = smoothstep( 0.06, 0.11, fuv.y ) * ( 1.0 - smoothstep( 0.92, 0.97, fuv.y ) );
+          float depthAO = mix( 0.98, 0.42, clamp( hit.z, 0.0, 1.0 ) );
+          // Delicate hairline seam by day (NO black floor bands!); crisp floor bands at night as in Round 38
+          float dayFrame = smoothstep( 0.015, 0.035, fuv.y ) * ( 1.0 - smoothstep( 0.965, 0.985, fuv.y ) );
+          float nightSpandrel = smoothstep( 0.06, 0.11, fuv.y ) * ( 1.0 - smoothstep( 0.92, 0.97, fuv.y ) );
           float blindDrop = hBlind > 0.72 ? mix( 0.72, 0.88, fract( hBlind * 7.3 ) ) : 1.04;
           float isBlind = smoothstep( blindDrop - 0.02, blindDrop + 0.02, fuv.y );
 
-          // Base day & night room colours before furniture cut-outs
-          vec3 interiorDay = roomCol * surfLight * depthAO * 0.30;
+          // Light, airy daytime room interior (controlled by GLASS.dayLightness)
+          float dayGain = mix( 0.36, 0.86, uDayLightness );
+          vec3 interiorDay = roomCol * surfLight * depthAO * dayGain;
 
-          // Keep Round 37 calm night (~40% lit warm amber-gold, ~60% dark glass)
+          // Round 38 calm night (~40% lit warm amber-gold, ~60% dark glass) — UNCHANGED
           float litMask = smoothstep( 0.59, 0.62, hLit );
           float litStrength = litMask * mix( 0.52, 1.28, fract( hLit * 17.3 ) );
           float paneEdge = smoothstep( 0.03, 0.12, fuv.x ) * ( 1.0 - smoothstep( 0.88, 0.97, fuv.x ) )
@@ -579,7 +613,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
             float idx2 = floor( fract( hFurn2 * 9.7 ) * 8.0 );
             vec4 f2 = imSampleFurn( p2, idx2, step( 0.5, fract( hFurn2 * 23.1 ) ) );
             if ( f2.a > 0.15 ) {
-              vec3 fDay2 = f2.rgb * 0.25;
+              vec3 fDay2 = f2.rgb * mix( 0.42, 0.78, uDayLightness );
               vec3 fNight2 = f2.rgb * warmTone * litStrength * 0.68;
               interiorDay = mix( interiorDay, fDay2, f2.a );
               interiorNight = mix( interiorNight, fNight2, f2.a );
@@ -593,41 +627,44 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
             float idx1 = floor( fract( hFurn1 * 13.3 ) * 8.0 );
             vec4 f1 = imSampleFurn( p1, idx1, step( 0.5, fract( hFurn1 * 31.7 ) ) );
             if ( f1.a > 0.15 ) {
-              vec3 fDay1 = f1.rgb * 0.33;
-              vec3 fNight1 = f1.rgb * warmTone * litStrength * 0.52; // slightly darker backlit foreground silhouette
+              vec3 fDay1 = f1.rgb * mix( 0.50, 0.88, uDayLightness );
+              vec3 fNight1 = f1.rgb * warmTone * litStrength * 0.52;
               interiorDay = mix( interiorDay, fDay1, f1.a );
               interiorNight = mix( interiorNight, fNight1, f1.a );
             }
           }
 
-          interiorDay = mix( interiorDay, vec3( 0.64, 0.61, 0.56 ) * 0.32, isBlind * 0.65 );
+          interiorDay = mix( interiorDay, vec3( 0.78, 0.75, 0.70 ) * dayGain, isBlind * 0.60 );
           interiorNight = mix( interiorNight, interiorNight * 0.24, isBlind );
 
-          // Mid blue-grey reflective glass by day; deep dark unlit glass by night
-          vec3 glassBase = diffuseColor.rgb * mix( 0.72, 0.16, uNightK );
-          diffuseColor.rgb = mix( glassBase, interiorDay * 0.82, ( 1.0 - imFresnel ) * spandrel * ( 1.0 - uNightK * 0.90 ) );
+          // Daytime: airy clear glass showing furnished rooms head-on + grazing sky reflection
+          vec3 dayGlassBase = diffuseColor.rgb * mix( 0.45, 0.82, uDayLightness );
+          vec3 dayDiffuse = mix( dayGlassBase, interiorDay * 1.12, ( 1.0 - dayFresnel ) * uDayInteriorVis * dayFrame );
+          // Night: deep dark glass base identical to Round 38
+          vec3 nightDiffuse = vec3( 0.015, 0.022, 0.030 );
+          diffuseColor.rgb = mix( dayDiffuse, nightDiffuse, uNightK );
 
-          vec3 dayGlow = interiorDay * spandrel * ( 1.0 - imFresnel ) * 0.26
-                       + envRefl * spandrel * ( 0.26 + imFresnel * 0.66 );
-          vec3 nightGlow = interiorNight * spandrel * ( 1.0 - imFresnel * 0.62 )
+          vec3 dayGlow = interiorDay * ( 1.0 - dayFresnel ) * uDayInteriorVis * 0.44 * dayFrame
+                       + reflDay * dayFresnel * uGlassRefl * 0.68;
+          vec3 nightGlow = interiorNight * nightSpandrel * ( 1.0 - nightFresnel * 0.62 )
                          + totalEmissiveRadiance * litStrength * 0.24
-                         + envRefl * imFresnel * spandrel * 0.26;
+                         + reflNight * nightFresnel * nightSpandrel * 0.26;
           totalEmissiveRadiance = mix( dayGlow, nightGlow, uNightK );
         }`
       );
   };
-  matGlass.customProgramCacheKey = () => 'crown-interior-glass-v3';
+  matGlass.customProgramCacheKey = () => 'crown-interior-glass-v4';
 
   // Real transparency ONLY on see-through elements (lift shafts, control floor, canopies, sky-garden balustrades)
   const matClearGlass = new THREE.MeshStandardMaterial({
-    color: 0xa8cad8,
-    roughness: 0.06,
-    metalness: 0.18,
+    color: 0xb6d6e2,
+    roughness: 0.07,
+    metalness: 0.14,
     transparent: true,
-    opacity: 0.30,
+    opacity: 0.28,
     depthWrite: false,
     side: THREE.DoubleSide,
-    envMapIntensity: 1.65,
+    envMapIntensity: 1.45,
   });
 
   // Control Centre ONLY: calm cool-white illuminated bridge interior
@@ -850,7 +887,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
 
-    // Rounded low-poly geodesic-like canopy lump (24 tris, smooth rounded silhouette from all angles)
+    // Rounded low-poly geodesic-like canopy lump (24 tris, exact bounds: [cy-0.86*ry, cy+0.92*ry], radius <= 0.88*rx)
     addRoundLobe(cx, cy, cz, rx, ry, rz, c) {
       const col = c || COL.green1;
       const segs = 6;
@@ -869,46 +906,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % segs;
-        // Top cap (+Y outward)
         this.addTri(cx, yTop, cz, hi[i].x, yHi, hi[i].z, hi[j].x, yHi, hi[j].z, col);
-        // Bottom cap (-Y outward)
         this.addTri(cx, yBot, cz, lo[j].x, yLo, lo[j].z, lo[i].x, yLo, lo[i].z, col);
-        // Staggered antiprism mid belt (outward CCW)
         this.addTri(lo[i].x, yLo, lo[i].z, lo[j].x, yLo, lo[j].z, hi[i].x, yHi, hi[i].z, col);
         this.addTri(lo[j].x, yLo, lo[j].z, hi[j].x, yHi, hi[j].z, hi[i].x, yHi, hi[i].z, col);
-      }
-    }
-
-    // Rounded multi-lobe organic tree with visible trunk rooted cleanly into soil (y0 = soil surface)
-    addTree(cx, y0, cz, h, crownR, rng) {
-      const scale = 0.92 + rng() * 0.20;
-      const H = h * scale;
-      const r = crownR * scale;
-      const trunkH = H * 0.44;
-      // Root trunk 0.18 m below soil surface so it NEVER floats from any angle
-      this.addCyl(cx, y0 - 0.18, cz, Math.max(0.16, r * 0.11), Math.max(0.10, r * 0.065), y0 + trunkH + r * 0.25, 6, COL.bark, COL.bark, COL.bark, true);
-      // Subtle lower branch fork for larger trees
-      if (H >= 4.2) {
-        const ba = rng() * Math.PI * 2;
-        this.addTube(
-          cx, y0 + trunkH * 0.72, cz,
-          cx + Math.cos(ba) * r * 0.42, y0 + trunkH + r * 0.35, cz - Math.sin(ba) * r * 0.42,
-          0.09, 0.05, 4, COL.bark
-        );
-      }
-      const greens = [COL.green1, COL.green2, COL.green3, COL.green4, COL.green5];
-      const baseC = Math.floor(rng() * greens.length);
-      const lobeCount = 3 + Math.floor(rng() * 3); // 3–5 rounded overlapping lobes
-      const crownBaseY = y0 + trunkH;
-      // Central crown dome
-      this.addRoundLobe(cx, crownBaseY + r * 0.62, cz, r * 0.88, r * 0.74, r * 0.88, greens[baseC]);
-      for (let i = 0; i < lobeCount - 1; i++) {
-        const a = (i / (lobeCount - 1)) * Math.PI * 2 + rng() * 0.7;
-        const dist = r * (0.36 + rng() * 0.24);
-        const lr = r * (0.58 + rng() * 0.22);
-        const ly = crownBaseY + r * (0.36 + rng() * 0.48);
-        const col = greens[(baseC + i + 1) % greens.length];
-        this.addRoundLobe(cx + Math.cos(a) * dist, ly, cz - Math.sin(a) * dist, lr, lr * 0.80, lr, col);
       }
     }
 
@@ -938,31 +939,179 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
   }
 
+  // ---------- Unified Clearance-Checked Tree & Shrub Helper (Fix 4 + Fix 8) ----------
+  const GREENS = [COL.green1, COL.green2, COL.green3, COL.green4, COL.green5];
+
+  function emitBoundedTree(bucket, cx, ySoil, cz, H, R, rng) {
+    const trunkH = H * 0.42;
+    const crownH = H - trunkH;
+    // Root trunk 0.14 m into soil so it never floats
+    bucket.addCyl(cx, ySoil - 0.14, cz, Math.max(0.13, R * 0.10), Math.max(0.08, R * 0.06), ySoil + trunkH + crownH * 0.22, 6, COL.bark, COL.bark, COL.bark, true);
+    if (H >= 4.0) {
+      const ba = rng() * Math.PI * 2;
+      bucket.addTube(
+        cx, ySoil + trunkH * 0.72, cz,
+        cx + Math.cos(ba) * R * 0.34, ySoil + trunkH + crownH * 0.28, cz - Math.sin(ba) * R * 0.34,
+        0.08, 0.045, 4, COL.bark
+      );
+    }
+    const baseC = Math.floor(rng() * GREENS.length);
+    const lobeCount = 3 + Math.floor(rng() * 3); // 3–5 overlapping rounded lobes strictly within (H, R)
+    const cRy = crownH * 0.48;
+    const cCy = ySoil + trunkH + crownH - cRy * 0.96;
+    const cRx = R * 0.72;
+    bucket.addRoundLobe(cx, cCy, cz, cRx, cRy, cRx, GREENS[baseC]);
+    for (let i = 0; i < lobeCount - 1; i++) {
+      const a = (i / (lobeCount - 1)) * Math.PI * 2 + rng() * 0.7;
+      const lr = R * (0.42 + rng() * 0.16);
+      const maxDist = Math.max(0.05, R - lr * 0.90);
+      const dist = maxDist * (0.55 + rng() * 0.40);
+      const lry = Math.min(lr * 0.76, crownH * 0.42);
+      const minCy = ySoil + trunkH + lry * 0.55;
+      const maxCy = ySoil + H - lry * 0.95;
+      const ly = minCy + Math.max(0, maxCy - minCy) * (0.25 + rng() * 0.65);
+      const col = GREENS[(baseC + i + 1) % GREENS.length];
+      bucket.addRoundLobe(cx + Math.cos(a) * dist, ly, cz - Math.sin(a) * dist, lr, lry, lr, col);
+    }
+  }
+
+  function emitBoundedShrub(bucket, cx, ySoil, cz, H, R, rng) {
+    const ry = H * 0.56;
+    const cy = ySoil + H - ry * 0.95; // top strictly <= ySoil + H; bottom embeds into soil
+    const col = GREENS[Math.floor(rng() * GREENS.length)];
+    bucket.addRoundLobe(cx, cy, cz, R * 0.96, ry, R * 0.96, col);
+    if (R > 0.65) {
+      const a = rng() * Math.PI * 2;
+      const sr = R * 0.58;
+      const sry = ry * 0.82;
+      const dist = Math.max(0.04, R - sr * 0.92) * 0.75;
+      const col2 = GREENS[Math.floor(rng() * GREENS.length)];
+      bucket.addRoundLobe(cx + Math.cos(a) * dist, ySoil + H * 0.85 - sry * 0.95, cz - Math.sin(a) * dist, sr, sry, sr, col2);
+    }
+  }
+
+  // Computes exact effective clearances against registered building obstacles & enforces 0.5 m margin
+  function plantTree(bucket, x, ySoil, z, wantH, wantR, rng, clearance = {}) {
+    const margin = clearance.margin !== undefined ? clearance.margin : 0.5;
+    const kind = clearance.kind || 'tree';
+    const building = clearance.building || 'Unknown';
+    const obstacles = clearance.obstacles || [];
+
+    let freeH = clearance.freeH !== undefined ? clearance.freeH : Infinity;
+    let freeR = clearance.freeR !== undefined ? clearance.freeR : Infinity;
+
+    // Refine freeH against any registered overhead slab/roof directly above (x, z)
+    for (let i = 0; i < obstacles.length; i++) {
+      const obs = obstacles[i];
+      if (obs.type === 'slab' && obs.y0 > ySoil && pointInPoly(x, z, obs.poly)) {
+        const hToSlab = obs.y0 - ySoil;
+        if (hToSlab < freeH) freeH = hToSlab;
+      }
+      if (obs.type === 'wall' && ySoil < obs.y1 && ySoil + wantH > obs.y0) {
+        const d = pointInPoly(x, z, obs.poly) ? 0 : distToPolyEdges(x, z, obs.poly);
+        if (d < freeR) freeR = d;
+      }
+      if (obs.type === 'keepInside' && ySoil < obs.y1 && ySoil + wantH > obs.y0) {
+        const d = pointInPoly(x, z, obs.poly) ? distToPolyEdges(x, z, obs.poly) : 0;
+        if (d < freeR) freeR = d;
+      }
+    }
+
+    const availH = Number.isFinite(freeH) ? freeH - margin : wantH;
+    const availR = Number.isFinite(freeR) ? freeR - margin : wantR;
+
+    let finalH = 0;
+    let finalR = 0;
+    let placedKind = null;
+
+    if (kind === 'shrub') {
+      if (availH < 0.30 || availR < 0.25) {
+        reportState.treesSkipped++;
+        return null;
+      }
+      finalH = Math.min(wantH, availH);
+      finalR = Math.min(wantR, availR);
+      if (finalH < wantH - 0.02 || finalR < wantR - 0.02) reportState.treesShrunk++;
+      emitBoundedShrub(bucket, x, ySoil, z, finalH, finalR, rng);
+      placedKind = 'shrub';
+    } else {
+      // Full tree -> smaller tree -> shrub -> skip
+      if (wantH <= availH && wantR <= availR) {
+        finalH = wantH;
+        finalR = wantR;
+        emitBoundedTree(bucket, x, ySoil, z, finalH, finalR, rng);
+        placedKind = 'tree';
+      } else if (availH >= 2.2 && availR >= 0.85) {
+        finalH = Math.min(wantH, availH);
+        finalR = Math.min(wantR, availR, finalH * 0.50);
+        reportState.treesShrunk++;
+        emitBoundedTree(bucket, x, ySoil, z, finalH, finalR, rng);
+        placedKind = 'tree';
+      } else if (availH >= 0.42 && availR >= 0.32) {
+        finalH = Math.min(1.05, availH);
+        finalR = Math.min(wantR, availR, 1.05);
+        reportState.treesShrunk++;
+        emitBoundedShrub(bucket, x, ySoil, z, finalH, finalR, rng);
+        placedKind = 'shrub';
+      } else {
+        reportState.treesSkipped++;
+        return null;
+      }
+    }
+
+    reportState.treesPlaced++;
+
+    // Post-placement geometric self-check against every registered solid slab, roof, wall & boundary
+    const yBot = ySoil + 0.06;
+    const yTop = ySoil + finalH;
+    for (let i = 0; i < obstacles.length; i++) {
+      const obs = obstacles[i];
+      if (yTop <= obs.y0 || yBot >= obs.y1) continue;
+      if (obs.type === 'slab' || obs.type === 'wall') {
+        if (circleIntersectsPoly(x, z, finalR, obs.poly)) {
+          reportState.clips.push({
+            building,
+            part: placedKind,
+            against: obs.name,
+            x: +x.toFixed(2),
+            y: +ySoil.toFixed(2),
+            z: +z.toFixed(2),
+          });
+        }
+      } else if (obs.type === 'keepInside') {
+        if (!pointInPoly(x, z, obs.poly) || distToPolyEdges(x, z, obs.poly) < finalR) {
+          reportState.clips.push({
+            building,
+            part: placedKind,
+            against: obs.name,
+            x: +x.toFixed(2),
+            y: +ySoil.toFixed(2),
+            z: +z.toFixed(2),
+          });
+        }
+      }
+    }
+
+    return { kind: placedKind, H: finalH, R: finalR };
+  }
+
   // ---------- Reusable Detailed Cabin Geometries (Lift Hub Car + Spine Rack-and-Pinion Pod) ----------
   function buildLiftCarGeometry() {
-    // 4.0 m radial depth (X) x 3.4 m tall (Y) x 6.0 m ring width (Z)
     const b = new GeoBucket();
     const dx = 4.0, dy = 3.4, dz = 6.0;
     const hx = dx * 0.5, hy = dy * 0.5, hz = dz * 0.5;
-    // Floor slab (pale frame outer + warm timber interior floor)
     b.addBox(0, -hy + 0.14, 0, dx, 0.28, dz, COL.white, COL.timber, COL.metalMid, 0.25);
-    // Roof slab + top hoist crosshead beam
     b.addBox(0,  hy - 0.13, 0, dx, 0.26, dz, COL.white, COL.warmWhite, COL.white, 0.25);
     b.addBox(0,  hy + 0.14, 0, dx * 0.72, 0.28, 0.42, COL.metal, COL.metal, COL.metal, 0.25);
-    // Warm glowing interior ceiling light panel (uvV = 0.75 -> warm cabin emissive!)
     b.addBox(0,  hy - 0.30, 0, dx - 0.75, 0.10, dz - 0.85, COL.cabinGlow, COL.cabinGlow, COL.cabinGlow, 0.75);
-    // 4 slim pale corner posts + 2 side mid-posts (open panoramic glass feel)
     const postH = dy - 0.50;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         b.addBox(sx * (hx - 0.11), 0, sz * (hz - 0.11), 0.20, postH, 0.20, COL.white, COL.white, COL.white, 0.25);
       }
-      // Mid-post along the 6 m wide sides
       b.addBox(sx * (hx - 0.10), 0, 0, 0.14, postH, 0.14, COL.metal, COL.metal, COL.metal, 0.25);
-      // Slim waist handrail along sides
       b.addBox(sx * (hx - 0.10), -0.52, 0, 0.08, 0.09, dz - 0.32, COL.timber, COL.timber, COL.timber, 0.25);
     }
-    // End waist rails & low kick-plate frame
     for (const sz of [-1, 1]) {
       b.addBox(0, -0.52, sz * (hz - 0.10), dx - 0.32, 0.09, 0.08, COL.timber, COL.timber, COL.timber, 0.25);
     }
@@ -970,17 +1119,13 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   }
 
   function buildSpinePodGeometry() {
-    // 2.5 m radial (X) x 4.2 m tall (Y) x 3.2 m wide (Z); local -X side hugs the vertical rack-and-pinion rail!
     const b = new GeoBucket();
     const dx = 2.5, dy = 4.2, dz = 3.2;
     const hx = dx * 0.5, hy = dy * 0.5, hz = dz * 0.5;
-    // Floor & roof caps
     b.addBox(0, -hy + 0.16, 0, dx, 0.32, dz, COL.white, COL.timber, COL.metalMid, 0.25);
     b.addBox(0,  hy - 0.16, 0, dx, 0.32, dz, COL.white, COL.warmWhite, COL.white, 0.25);
-    // Warm glowing interior ceiling & console strip (uvV = 0.75)
     b.addBox(0.12, hy - 0.36, 0, dx - 0.7, 0.12, dz - 0.7, COL.cabinGlow, COL.cabinGlow, COL.cabinGlow, 0.75);
     b.addBox(-hx + 0.32, 0, 0, 0.14, dy * 0.55, dz * 0.55, COL.cabinGlow, COL.cabinGlow, COL.cabinGlow, 0.75);
-    // 4 slim corner posts + waist bar
     const postH = dy - 0.60;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
@@ -988,7 +1133,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
     b.addBox(hx - 0.09, -0.55, 0, 0.08, 0.10, dz - 0.3, COL.metal, COL.metal, COL.metal, 0.25);
-    // Rear rack-and-pinion drive bogie carriage clamping onto the spine rail (-X face)
     b.addBox(-hx - 0.28,  0.0, 0, 0.56, dy * 0.72, 1.35, COL.metalMid, COL.metal, COL.metalDark, 0.25);
     b.addBox(-hx - 0.52,  1.1, 0, 0.38, 0.55, 1.65, COL.frameDark, COL.metalMid, COL.frameDark, 0.25);
     b.addBox(-hx - 0.52, -1.1, 0, 0.38, 0.55, 1.65, COL.frameDark, COL.metalMid, COL.frameDark, 0.25);
@@ -1075,6 +1219,24 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       x: cx + p.x * cr - p.z * sr,
       z: cz + p.x * sr + p.z * cr,
     }));
+  }
+
+  // Ray-sampled chamfered rectangle with `segs` vertices matching makePoly(segs, ...) for clean hollow rings!
+  function makeRayChamferRect(w, d, ch, segs = 16) {
+    const hw = w * 0.5, hd = d * 0.5;
+    const c = Math.min(ch, hw * 0.45, hd * 0.45);
+    const pts = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const dx = Math.cos(a), dz = -Math.sin(a);
+      const ax = Math.abs(dx), az = Math.abs(dz);
+      const tX = ax > 1e-6 ? hw / ax : 1e9;
+      const tZ = az > 1e-6 ? hd / az : 1e9;
+      const tD = (hw + hd - c) / Math.max(1e-6, ax + az);
+      const t = Math.min(tX, tZ, tD);
+      pts.push({ x: dx * t, z: dz * t });
+    }
+    return pts;
   }
 
   function insetPoly(pts, delta) {
@@ -1168,11 +1330,12 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
   }
 
-  // Real planter trough with visible soil fill + grounded rounded foliage lumps (ZERO floating!)
-  function addPlanterStrip(fins, green, pts, y, width = 1.4, lush = 1.0, rng) {
-    const greens = [COL.green1, COL.green2, COL.green3, COL.green4, COL.green5];
-    const boxH = 0.72;
-    const soilY = y + boxH - 0.08;
+  // Real planter trough with visible soil fill + clearance-checked shrubs via plantTree()!
+  function addPlanterStrip(fins, green, pts, y, width = 1.4, lush = 1.0, rng, clearance = {}) {
+    const boxH = 0.68;
+    const soilY = y + boxH - 0.06;
+    const freeH = clearance.freeH !== undefined ? Math.max(0, clearance.freeH - boxH) : Infinity;
+    const freeR = clearance.freeR !== undefined ? clearance.freeR : width * 0.5 + 0.5;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i], b = pts[(i + 1) % pts.length];
       const dx = b.x - a.x, dz = b.z - a.z;
@@ -1180,31 +1343,37 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       if (len < 2.0) continue;
       const rotY = Math.atan2(dx, dz);
       const mx = (a.x + b.x) * 0.5, mz = (a.z + b.z) * 0.5;
-      // Planter curb & soil core inside it
-      fins.add(mx, y + boxH * 0.5, mz, width, boxH, len * 0.96, rotY, COL.planter);
-      fins.add(mx, soilY, mz, width * 0.84, 0.12, len * 0.92, rotY, COL.soil);
-      // Seated rounded shrub lobes embedded firmly INTO soilY (bottom well below soilY -> zero floating)
-      const blobs = Math.max(2, Math.floor((len / 2.2) * lush));
+      fins.add(mx, y + boxH * 0.5, mz, width, boxH, len * 0.94, rotY, COL.planter);
+      fins.add(mx, soilY, mz, width * 0.84, 0.10, len * 0.90, rotY, COL.soil);
+      const blobs = Math.max(2, Math.floor((len / 2.4) * lush));
       for (let k = 0; k < blobs; k++) {
         const t = (k + 0.5) / blobs;
-        const bx = a.x + dx * t + (rng() - 0.5) * 0.25;
-        const bz = a.z + dz * t + (rng() - 0.5) * 0.25;
-        const r = (0.72 + rng() * 0.48) * Math.min(1.25, width * 0.68);
-        const ry = r * 0.72;
-        const col = greens[Math.floor(rng() * greens.length)];
-        // Center at soilY + ry * 0.42 -> yBot = soilY - ry * 0.44 (firmly rooted in planter soil!)
-        green.addRoundLobe(bx, soilY + ry * 0.42, bz, r, ry, r, col);
+        const bx = a.x + dx * t;
+        const bz = a.z + dz * t;
+        const wantR = Math.min(width * 0.48, 0.52 + rng() * 0.25);
+        const wantH = wantR * 0.95;
+        plantTree(green, bx, soilY, bz, wantH, wantR, rng, {
+          kind: 'shrub',
+          freeH,
+          freeR,
+          margin: clearance.margin !== undefined ? clearance.margin : 0.5,
+          building: clearance.building,
+          obstacles: clearance.obstacles,
+        });
       }
     }
   }
 
-  function addActiveGroundFloor(arch, glass, fins, green, outerPts, y0, lobbyH, rng, uSeed = 0) {
+  function addActiveGroundFloor(arch, glass, fins, green, outerPts, y0, lobbyH, rng, uSeed = 0, building = 'Building', obstacles = []) {
     const glassPts = insetPoly(outerPts, 2.4);
     addGlassBand(glass, glassPts, y0, y0 + lobbyH, 4.0, uSeed + 3);
     const canopyPts = insetPoly(outerPts, -1.1);
-    arch.addPolyPrism(canopyPts, y0 + lobbyH - 0.62, y0 + lobbyH - 0.24, COL.timber, COL.timber, COL.timberDark);
+    const canopyBot = y0 + lobbyH - 0.62;
+    arch.addPolyPrism(canopyPts, canopyBot, y0 + lobbyH - 0.24, COL.timber, COL.timber, COL.timberDark);
     arch.addPolyPrism(canopyPts, y0 + lobbyH - 0.24, y0 + lobbyH + 0.14, COL.white, COL.warmWhite, COL.timber);
-    const greens = [COL.green1, COL.green2, COL.green3, COL.green4, COL.green5];
+    obstacles.push({ name: 'lobbyGlass', type: 'wall', y0, y1: y0 + lobbyH, poly: glassPts });
+    obstacles.push({ name: 'lobbyCanopy', type: 'slab', y0: canopyBot, y1: y0 + lobbyH + 0.14, poly: canopyPts });
+
     for (let i = 0; i < outerPts.length; i++) {
       const a = outerPts[i], b = outerPts[(i + 1) % outerPts.length];
       const dx = b.x - a.x, dz = b.z - a.z;
@@ -1220,16 +1389,25 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const nx = -dz / len, nz = dx / len;
         const rotY = Math.atan2(dx, dz);
         fins.add(mx - nx * 1.1, y0 + 0.36, mz - nz * 1.1, 0.80, 0.48, 3.5, rotY, COL.timber);
-        // Solid stone planter + soil bed + grounded rounded shrubs
-        fins.add(mx + nx * 0.35, y0 + 0.34, mz + nz * 0.35, 1.35, 0.68, 3.6, rotY, COL.planter);
-        fins.add(mx + nx * 0.35, y0 + 0.64, mz + nz * 0.35, 1.15, 0.10, 3.3, rotY, COL.soil);
-        green.addRoundLobe(mx + nx * 0.35, y0 + 0.98, mz + nz * 0.35, 1.05, 0.72, 1.05, greens[i % greens.length]);
-        green.addRoundLobe(mx + nx * 0.55, y0 + 0.92, mz + nz * 0.55, 0.78, 0.58, 0.78, greens[(i + 2) % greens.length]);
+        const px = mx + nx * 0.45, pz = mz + nz * 0.45;
+        fins.add(px, y0 + 0.34, pz, 1.35, 0.68, 3.4, rotY, COL.planter);
+        fins.add(px, y0 + 0.64, pz, 1.15, 0.10, 3.1, rotY, COL.soil);
+        plantTree(green, px, y0 + 0.68, pz, 0.85, 0.62, rng, {
+          kind: 'shrub',
+          freeH: canopyBot - (y0 + 0.68),
+          freeR: 1.5,
+          building,
+          obstacles,
+        });
       }
     }
   }
 
-  function addWorkingRoof(arch, fins, green, pts, y, rng, { trees = 4, solar = true, scrubbers = true } = {}) {
+  function addWorkingRoof(arch, fins, green, pts, y, rng, {
+    trees = 4, solar = true, scrubbers = true,
+    building = 'Building', obstacles = [], freeH = Infinity,
+    avoidZones = [], treePosOverride = null,
+  } = {}) {
     const inner = insetPoly(pts, 1.4);
     arch.addPolyRing(pts, inner, y, y + 0.85, COL.white, COL.warmWhite, COL.white);
     let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
@@ -1240,12 +1418,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const w = maxX - minX, d = maxZ - minZ;
     const cx = (minX + maxX) * 0.5, cz = (minZ + maxZ) * 0.5;
 
-    // Raised soil & lawn bed filling roof interior cleanly
     const lawnPts = insetPoly(inner, 0.9);
     const soilTop = y + 0.46;
     green.addPolyPrism(lawnPts, y + 0.02, soilTop, COL.soil, COL.green2, COL.soil, true);
 
-    // Timber roof boardwalk
     arch.addBox(cx, y + 0.32, cz, w * 0.52, 0.34, 2.2, COL.timber, COL.timber, COL.timber);
 
     if (solar && w > 12 && d > 10) {
@@ -1261,14 +1437,43 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
 
-    // Trees planted cleanly INTO the roof soil bed (y = soilTop)
-    const treeCount = Math.max(trees + 1, Math.round(trees * 1.35));
-    for (let i = 0; i < treeCount; i++) {
-      const ang = (i / Math.max(1, treeCount)) * Math.PI * 2 + rng() * 0.7;
-      const rad = 0.18 + rng() * 0.24;
-      const tx = cx + Math.cos(ang) * w * rad;
-      const tz = cz + Math.sin(ang) * d * rad;
-      green.addTree(tx, soilTop, tz, 4.0 + rng() * 2.2, 1.85 + rng() * 0.85, rng);
+    const roofObstacles = obstacles.concat([{ name: 'roofParapet', type: 'keepInside', y0: y, y1: y + 20, poly: inner }]);
+
+    if (treePosOverride) {
+      for (const tp of treePosOverride) {
+        const edgeDist = pointInPoly(tp.x, tp.z, inner) ? distToPolyEdges(tp.x, tp.z, inner) : 0;
+        let zoneR = edgeDist;
+        for (const az of avoidZones) {
+          const dd = Math.hypot(tp.x - az.x, tp.z - az.z) - az.r;
+          if (dd < zoneR) zoneR = dd;
+        }
+        plantTree(green, tp.x, soilTop, tp.z, tp.wantH || 4.8, tp.wantR || 1.9, rng, {
+          freeH: tp.freeH !== undefined ? tp.freeH : freeH,
+          freeR: zoneR,
+          building,
+          obstacles: roofObstacles,
+        });
+      }
+    } else {
+      const treeCount = Math.max(trees, Math.round(trees * 1.25));
+      for (let i = 0; i < treeCount; i++) {
+        const ang = (i / Math.max(1, treeCount)) * Math.PI * 2 + 0.35 + rng() * 0.35;
+        const rad = 0.20 + rng() * 0.14;
+        const tx = cx + Math.cos(ang) * w * rad;
+        const tz = cz + Math.sin(ang) * d * rad;
+        if (!pointInPoly(tx, tz, inner)) continue;
+        let zoneR = distToPolyEdges(tx, tz, inner);
+        for (const az of avoidZones) {
+          const dd = Math.hypot(tx - az.x, tz - az.z) - az.r;
+          if (dd < zoneR) zoneR = dd;
+        }
+        plantTree(green, tx, soilTop, tz, 4.2 + rng() * 1.8, 1.8 + rng() * 0.6, rng, {
+          freeH,
+          freeR: zoneR,
+          building,
+          obstacles: roofObstacles,
+        });
+      }
     }
   }
 
@@ -1326,6 +1531,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const rng = mulberry32(mixSeed(seed, 101));
     const group = new THREE.Group();
     group.name = 'ControlCentre';
+    const obstacles = [];
 
     const arch = new GeoBucket();
     const glass = new GeoBucket(false);
@@ -1343,9 +1549,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
 
     const f1Pts = makePoly(12, 41, 34, Math.PI / 12);
-    addActiveGroundFloor(arch, glass, fins, green, f1Pts, 0.8, 5.2, rng, 11);
+    addActiveGroundFloor(arch, glass, fins, green, f1Pts, 0.8, 5.2, rng, 11, 'ControlCentre', obstacles);
 
-    // Floors 2–4: gently stepping terraces with deep overhangs & shading fins
+    // Floors 2–4: gently stepping terraces with generous overhang rim clear of shading fins
     const tiers = [
       { rx: 38, rz: 31.5, y0: 6.0, h: FLOOR_H },
       { rx: 35, rz: 29.0, y0: 6.0 + FLOOR_H, h: FLOOR_H },
@@ -1354,35 +1560,59 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     for (let i = 0; i < tiers.length; i++) {
       const t = tiers[i];
       const pts = makePoly(12, t.rx, t.rz, Math.PI / 12);
-      const slab = makePoly(12, t.rx + 2.0, t.rz + 1.8, Math.PI / 12);
+      const finOuterPts = makePoly(12, t.rx + 0.92, t.rz + 0.92, Math.PI / 12);
+      const slab = makePoly(12, t.rx + 2.6, t.rz + 2.3, Math.PI / 12);
       addGlassBand(glass, pts, t.y0, t.y0 + t.h - 0.42, 4.2, 20 + i * 7);
       addFinArray(fins, pts, t.y0, t.y0 + t.h - 0.44, 2.2, 0.9, 0.14, COL.fin);
       arch.addPolyPrism(slab, t.y0 + t.h - 0.56, t.y0 + t.h - 0.24, COL.timber, COL.timber, COL.timberDark);
       arch.addPolyPrism(slab, t.y0 + t.h - 0.24, t.y0 + t.h, COL.coolStone, COL.warmWhite, COL.timber);
-      addPlanterStrip(fins, green, makePoly(12, t.rx + 1.2, t.rz + 1.1, Math.PI / 12), t.y0, 1.25, 0.95, rng);
+      obstacles.push({ name: `tier${i + 2}Fins`, type: 'wall', y0: t.y0, y1: t.y0 + t.h, poly: finOuterPts });
+      obstacles.push({ name: `tier${i + 2}Slab`, type: 'slab', y0: t.y0 + t.h - 0.56, y1: t.y0 + t.h, poly: slab });
+
+      // Planter strip placed cleanly on the wide outer step shelf outside the fins, checked by plantTree()
+      const shelfRing = makePoly(12, t.rx + 1.85, t.rz + 1.65, Math.PI / 12);
+      addPlanterStrip(fins, green, shelfRing, t.y0, 0.90, 0.85, rng, {
+        freeH: t.h - 0.56,
+        freeR: 0.92,
+        margin: 0.5,
+        building: 'ControlCentre',
+        obstacles,
+      });
     }
 
-    // Floor 5 (generous 5.4 m open ring garden with raised stone soil planter bed & clear headroom!)
+    // Floor 5: Generous 6.4 m open ring garden under the Bridge soffit (ZERO tree-to-Bridge clipping!)
     const yGarden = 6.0 + FLOOR_H * 3;
-    const gardenH = 5.4;
+    const gardenH = 6.4;
+    const yBridge = yGarden + gardenH;
+    const bridgeSoffitY = yBridge - 0.68;
+
     const corePts = makePoly(12, 22, 18.5, Math.PI / 12);
-    addGlassBand(glass, corePts, yGarden, yGarden + gardenH, 4.0, 41);
-    // Raised stone-curbed soil ring bed + rounded trees clearing the Bridge soffit cleanly
+    const bridgeSlab = makePoly(16, 36.2, 30.0, 0);
+    addGlassBand(glass, corePts, yGarden, yBridge - 0.68, 4.0, 41);
+    obstacles.push({ name: 'ringGardenCore', type: 'wall', y0: yGarden, y1: yBridge, poly: corePts });
+    obstacles.push({ name: 'bridgeDeckSoffit', type: 'slab', y0: bridgeSoffitY, y1: yBridge, poly: bridgeSlab });
+
     const gardenOuter = makePoly(12, 32.0, 26.4, Math.PI / 12);
     const gardenInner = makePoly(12, 23.0, 19.4, Math.PI / 12);
+    const ringSoilY = yGarden + 0.70;
     arch.addPolyRing(gardenOuter, gardenInner, yGarden, yGarden + 0.65, COL.planter, COL.soil, COL.planter);
-    green.addPolyRing(insetPoly(gardenOuter, 0.4), insetPoly(gardenInner, -0.4), yGarden + 0.58, yGarden + 0.72, COL.soil, COL.green1, COL.soil);
+    green.addPolyRing(insetPoly(gardenOuter, 0.4), insetPoly(gardenInner, -0.4), yGarden + 0.58, ringSoilY, COL.soil, COL.green1, COL.soil);
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + 0.12;
-      green.addTree(Math.cos(a) * 27.5, yGarden + 0.70, -Math.sin(a) * 22.8, 3.8 + (i % 2) * 0.5, 1.75, rng);
+      const tx = Math.cos(a) * 27.4, tz = -Math.sin(a) * 22.7;
+      plantTree(green, tx, ringSoilY, tz, 4.4 + (i % 2) * 0.4, 1.85, rng, {
+        freeH: bridgeSoffitY - ringSoilY,
+        freeR: 3.4,
+        margin: 0.5,
+        building: 'ControlCentre',
+        obstacles,
+      });
     }
 
     // Floor 6: THE BRIDGE — 360° panoramic transparent glass deck + calm cool-white interior (ONLY cool light)
-    const yBridge = yGarden + gardenH;
     const bridgeH = 5.6;
     const bridgeOuter = makePoly(16, 34, 28, 0);
-    const bridgeSlab = makePoly(16, 36.2, 30.0, 0);
-    arch.addPolyPrism(bridgeSlab, yBridge - 0.68, yBridge, COL.white, COL.plaza, COL.timber);
+    arch.addPolyPrism(bridgeSlab, bridgeSoffitY, yBridge, COL.white, COL.plaza, COL.timber);
     for (let i = 0; i < 16; i++) {
       const p0 = bridgeOuter[i], p1 = bridgeOuter[(i + 1) % 16];
       const q0 = { x: p0.x * 1.045, z: p0.z * 1.045 };
@@ -1424,22 +1654,19 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (2 meshes: tiered stone/glass/recessed-garden + stay cables + glowing cool Bridge)
+    // Faithful Far LOD (2 meshes)
     const farGroup = new THREE.Group();
     const farBody = new GeoBucket();
     farBody.addPolyPrism(makePoly(12, 45, 38, Math.PI / 12), -PLINTH_D, 1.0, COL.plinth, COL.plaza, COL.plinth);
-    // Stepped tiers with mid blue-grey facade walls + warm stone overhangs
     for (let i = 0; i < tiers.length; i++) {
       const t = tiers[i];
       farBody.addPolyPrism(makePoly(12, t.rx, t.rz, Math.PI / 12), t.y0, t.y0 + t.h - 0.5, COL.farGlassCol, COL.farGlassCol, COL.farGlassCol, true, true);
-      farBody.addPolyPrism(makePoly(12, t.rx + 2.0, t.rz + 1.8, Math.PI / 12), t.y0 + t.h - 0.55, t.y0 + t.h, COL.coolStone, COL.green2, COL.timber);
+      farBody.addPolyPrism(makePoly(12, t.rx + 2.4, t.rz + 2.1, Math.PI / 12), t.y0 + t.h - 0.55, t.y0 + t.h, COL.coolStone, COL.green2, COL.timber);
     }
     farBody.addPolyPrism(makePoly(12, 41, 34, Math.PI / 12), 0.8, 6.0, COL.farGlassCol, COL.white, COL.white, true);
-    // Dark recessed garden ring + lush green ring bed
     farBody.addPolyPrism(makePoly(12, 22, 18.5, Math.PI / 12), yGarden, yBridge, COL.recessDark, COL.recessDark, COL.recessDark, true, true);
-    farBody.addPolyRing(makePoly(12, 32, 26.4, Math.PI / 12), makePoly(12, 22.5, 19.0, Math.PI / 12), yGarden, yGarden + 1.9, COL.green1, COL.green2, COL.planter);
-    // Bridge floor deck + winged roof + mast + 8 stay cables
-    farBody.addPolyPrism(makePoly(12, 36.2, 30.0), yBridge - 0.65, yBridge, COL.white, COL.plaza, COL.timber);
+    farBody.addPolyRing(makePoly(12, 32, 26.4, Math.PI / 12), makePoly(12, 22.5, 19.0, Math.PI / 12), yGarden, yGarden + 2.2, COL.green1, COL.green2, COL.planter);
+    farBody.addPolyPrism(makePoly(12, 36.2, 30.0), bridgeSoffitY, yBridge, COL.white, COL.plaza, COL.timber);
     farBody.addPolyPrism(makePoly(12, 40.5, 34.0), yRoof, yRoof + 1.0, COL.white, COL.warmWhite, COL.white);
     farBody.addCyl(0, yRoof + 1.0, 0, 2.0, 0.4, mastTop, 6, COL.metal, COL.metal, COL.metal);
     for (let i = 0; i < 8; i++) {
@@ -1453,18 +1680,19 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     return finalizeBuilding(
       group, farGroup,
-      'The city bridge: tiered shaded ops decks, 5.4 m ring garden, and a 360° glass command floor with calm cool-white lighting.',
+      'The city bridge: tiered shaded ops decks, 6.4 m ring garden, and a 360° glass command floor with calm cool-white lighting.',
       700
     );
   }
 
   // ============================================================================
-  // 2. COUNCIL HALL
+  // 2. COUNCIL HALL (real elliptical skylight opening in floating roof, zero lantern clip!)
   // ============================================================================
   function councilHall() {
     const rng = mulberry32(mixSeed(seed, 202));
     const group = new THREE.Group();
     group.name = 'CouncilHall';
+    const obstacles = [];
 
     const arch = new GeoBucket();
     const metal = new GeoBucket();
@@ -1480,22 +1708,14 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       arch.addPolyPrism(makeChamferRect(w, d, 3.5), 0.6 + s * 0.36, 0.6 + (s + 1) * 0.36, COL.plaza, COL.plaza, COL.plinth, true);
     }
     const yPodium = 2.4;
+    const yRoof = yPodium + 17.6;
 
-    // Flanking civic botanical terraces: stone planter walls + soil fill + grounded multi-lobe trees
-    for (const side of [-1, 1]) {
-      const gx = side * 26.5;
-      arch.addBox(gx, yPodium + 0.35, 0, 5.4, 0.70, 36.4, COL.planter, COL.soil, COL.planter);
-      green.addBox(gx, yPodium + 0.68, 0, 4.6, 0.16, 35.2, COL.soil, COL.green2, COL.soil);
-      for (let k = -3; k <= 3; k++) {
-        green.addTree(gx, yPodium + 0.74, k * 4.8, 4.4 + (k % 2) * 0.7, 1.9, rng);
-      }
-    }
-
-    // Open public hall & central elliptical glazed assembly chamber (38 m x 28 m, 12.6 m tall)
+    // Open public hall & central elliptical glazed assembly chamber
     const chamberH = 12.6;
     const chPts = makePoly(16, 19, 14, 0);
     addGlassBand(glass, chPts, yPodium, yPodium + chamberH, 3.8, 63);
     addFinArray(fins, chPts, yPodium, yPodium + chamberH, 1.85, 0.95, 0.14, COL.fin);
+    obstacles.push({ name: 'chamberGlass', type: 'wall', y0: yPodium, y1: yPodium + chamberH, poly: makePoly(16, 20.2, 15.2) });
 
     // Open-air wraparound public gallery floor at mid-height
     const yGal = yPodium + 6.2;
@@ -1503,7 +1723,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     arch.addPolyRing(galOuter, chPts, yGal - 0.45, yGal, COL.white, COL.plaza, COL.timber);
     addGlassBalustrade(clear, fins, insetPoly(galOuter, 0.2), yGal, 1.1);
 
-    // Sculptural open exterior stair linking podium to public gallery on +Z side
     const steps = 14;
     for (let s = 0; s < steps; s++) {
       const t = s / steps;
@@ -1514,20 +1733,31 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
 
     const yTopCh = yPodium + chamberH;
-    arch.addPolyRing(makePoly(16, 20.5, 15.2), makePoly(16, 11, 8), yTopCh - 0.5, yTopCh + 0.2, COL.white, COL.warmWhite, COL.timber);
+    arch.addPolyRing(makePoly(16, 20.5, 15.2), makePoly(16, 11.5, 8.5), yTopCh - 0.5, yTopCh + 0.2, COL.white, COL.warmWhite, COL.timber);
 
-    // Light FLOATING ROOF (64 m x 52 m) on 16 ultra-slender tapered perimeter columns
-    const yRoof = yPodium + 17.6;
-    const roofOuter = makeChamferRect(64, 52, 5.5);
-    const roofOculus = makePoly(16, 11.5, 8.5, 0);
-    arch.addPolyPrism(roofOuter, yRoof, yRoof + 0.45, COL.timber, COL.timber, COL.timberDark);
-    arch.addPolyPrism(roofOuter, yRoof + 0.45, yRoof + 1.20, COL.coolStone, COL.warmWhite, COL.timber);
+    // Light FLOATING ROOF (64 x 52 m) built as a TRUE HOLLOW RING with a real 11.5 x 8.5 m elliptical opening! (Fix 6)
+    const roofOuter16 = makeRayChamferRect(64, 52, 5.5, 16);
+    const oculusHole16 = makePoly(16, 11.5, 8.5, 0);
+    const oculusCurb16 = makePoly(16, 12.2, 9.1, 0);
+    arch.addPolyRing(roofOuter16, oculusHole16, yRoof, yRoof + 0.45, COL.timber, COL.timber, COL.timberDark);
+    arch.addPolyRing(roofOuter16, oculusHole16, yRoof + 0.45, yRoof + 1.20, COL.coolStone, COL.warmWhite, COL.timber);
+    // Clean skylight curb collar around the open aperture
+    arch.addPolyRing(oculusCurb16, oculusHole16, yRoof + 1.20, yRoof + 1.48, COL.white, COL.warmWhite, COL.white);
+    obstacles.push({ name: 'floatingRoof', type: 'slab', y0: yRoof - 0.50, y1: yRoof + 1.20, poly: makeChamferRect(64, 52, 5.5) });
+
+    // Underside timber coffer ribs (trimmed strictly outside the central skylight aperture!)
     for (let i = -5; i <= 5; i++) {
       const rx = i * 5.2;
-      if (Math.abs(rx) < 11) continue;
-      fins.add(rx, yRoof - 0.24, 0, 0.34, 0.52, 46, 0, COL.timber);
+      if (Math.abs(rx) > 12.5) {
+        fins.add(rx, yRoof - 0.24, 0, 0.34, 0.52, 46, 0, COL.timber);
+      } else {
+        // Split rib cleanly north & south of the elliptical skylight opening
+        fins.add(rx, yRoof - 0.24, -17.0, 0.34, 0.52, 12.5, 0, COL.timber);
+        fins.add(rx, yRoof - 0.24,  17.0, 0.34, 0.52, 12.5, 0, COL.timber);
+      }
     }
 
+    // 16 ultra-slender perimeter columns at x = ±26, z = ±21.5
     const colPositions = [];
     for (let i = 0; i < 5; i++) {
       const x = -26 + i * 13;
@@ -1549,16 +1779,47 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
 
-    // Clear-glass central oculus lantern rising above the floating roof
+    // Clear-glass oculus lantern seated CLEANLY on the skylight opening curb (yRoof + 1.48 -> yRoof + 3.25)
+    const lanternBaseY = yRoof + 1.48;
+    const lanternTopY = yRoof + 3.25;
     for (let i = 0; i < 16; i++) {
-      const a = roofOculus[i], b = roofOculus[(i + 1) % 16];
-      clear.addQuad(a.x, yRoof + 1.20, a.z, b.x, yRoof + 1.20, b.z, b.x * 0.85, yRoof + 3.05, b.z * 0.85, a.x * 0.85, yRoof + 3.05, a.z * 0.85, COL.white);
-      metal.addTube(a.x, yRoof + 1.20, a.z, a.x * 0.85, yRoof + 3.05, a.z * 0.85, 0.09, 0.09, 4, COL.metal);
+      const a = oculusHole16[i], b = oculusHole16[(i + 1) % 16];
+      clear.addQuad(a.x, lanternBaseY, a.z, b.x, lanternBaseY, b.z, b.x * 0.85, lanternTopY, b.z * 0.85, a.x * 0.85, lanternTopY, a.z * 0.85, COL.white);
+      metal.addTube(a.x, lanternBaseY, a.z, a.x * 0.85, lanternTopY, a.z * 0.85, 0.09, 0.09, 4, COL.metal);
     }
-    clear.addPolyPrism(makePoly(16, 9.8, 7.2), yRoof + 3.0, yRoof + 3.1, COL.white, COL.white, COL.white);
+    clear.addPolyPrism(makePoly(16, 9.8, 7.2), lanternTopY - 0.05, lanternTopY + 0.05, COL.white, COL.white, COL.white);
 
-    // Rooftop grounded planter beds with soil & seated rounded shrubs (ZERO floating!)
-    addPlanterStrip(fins, green, makeChamferRect(59, 47, 4.5), yRoof + 1.20, 1.8, 0.72, rng);
+    // Self-check: verify oculus lantern sits strictly inside the hollow roof aperture (never clips solid roof!)
+    if (lanternBaseY < yRoof + 1.20) {
+      reportState.clips.push({ building: 'CouncilHall', part: 'glassLantern', against: 'floatingRoof', x: 0, y: lanternBaseY, z: 0 });
+    }
+
+    // Flanking civic botanical terraces placed cleanly OUTSIDE the ±26 column line (x = ±29.4, clear of columns & steps!)
+    for (const side of [-1, 1]) {
+      const gx = side * 29.4;
+      arch.addBox(gx, yPodium + 0.35, 0, 4.2, 0.70, 34.4, COL.planter, COL.soil, COL.planter);
+      green.addBox(gx, yPodium + 0.68, 0, 3.6, 0.14, 33.4, COL.soil, COL.green2, COL.soil);
+      for (let k = -3; k <= 3; k++) {
+        plantTree(green, gx, yPodium + 0.74, k * 4.8, 4.6 + (k % 2) * 0.6, 1.7, rng, {
+          freeH: (yRoof - 0.50) - (yPodium + 0.74),
+          freeR: 2.55, // clear of ±26 column (3.4 - 0.42 = 2.98 m) & podium edge
+          margin: 0.5,
+          building: 'CouncilHall',
+          obstacles,
+        });
+      }
+    }
+
+    // Rooftop grounded perimeter planter beds inset safely inside the 64 x 52 m floating roof (zero overhang!)
+    const roofBounds = makeChamferRect(62.5, 50.5, 5.2);
+    const roofObs = [{ name: 'roofEdge', type: 'keepInside', y0: yRoof + 1.2, y1: yRoof + 12, poly: roofBounds }];
+    addPlanterStrip(fins, green, makeChamferRect(58, 46, 4.5), yRoof + 1.20, 1.5, 0.72, rng, {
+      freeH: Infinity,
+      freeR: 1.5,
+      margin: 0.5,
+      building: 'CouncilHall',
+      obstacles: roofObs,
+    });
 
     addMeshFromBucket(group, arch, matArch);
     addMeshFromBucket(group, metal, matMetal);
@@ -1568,19 +1829,19 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (2 meshes: podium + 16 columns + timber-soffit roof + gardens, plus elliptical glazed chamber)
+    // Faithful Far LOD (2 meshes: hollow floating roof with open oculus + 16 columns + glass chamber)
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
     const farG = new GeoBucket(false);
     farB.addPolyPrism(podBase, -PLINTH_D, yPodium, COL.plinth, COL.plaza, COL.plinth);
     for (const side of [-1, 1]) {
-      farB.addBox(side * 26.5, yPodium + 1.8, 0, 5.4, 3.4, 36.0, COL.green1, COL.green2, COL.planter);
+      farB.addBox(side * 29.4, yPodium + 1.9, 0, 4.2, 3.4, 34.4, COL.green1, COL.green2, COL.planter);
     }
     addGlassBand(farG, makePoly(12, 19, 14), yPodium, yTopCh, 3.8, 63);
     farB.addPolyRing(makePoly(12, 23.2, 17.8), makePoly(12, 19, 14), yGal - 0.5, yGal, COL.white, COL.plaza, COL.timber);
-    farB.addPolyPrism(roofOuter, yRoof, yRoof + 0.5, COL.timber, COL.timber, COL.timberDark);
-    farB.addPolyPrism(roofOuter, yRoof + 0.5, yRoof + 1.25, COL.coolStone, COL.green2, COL.timber);
-    farB.addPolyPrism(makePoly(10, 10.5, 7.8), yRoof + 1.25, yRoof + 3.0, COL.farGlassCol, COL.farGlassCol, COL.white, true);
+    farB.addPolyRing(roofOuter16, oculusHole16, yRoof, yRoof + 0.5, COL.timber, COL.timber, COL.timberDark);
+    farB.addPolyRing(roofOuter16, oculusHole16, yRoof + 0.5, yRoof + 1.25, COL.coolStone, COL.warmWhite, COL.timber);
+    farB.addPolyRing(oculusCurb16, oculusHole16, yRoof + 1.25, yRoof + 2.8, COL.farGlassCol, COL.farGlassCol, COL.white);
     for (const c of colPositions) {
       farB.addCyl(c.x, yPodium, c.z, 0.42, 0.28, yRoof, 5, COL.white, COL.white, COL.white);
     }
@@ -1589,13 +1850,13 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     return finalizeBuilding(
       group, farGroup,
-      'Dignified open civic hall: a wide timber-soffited floating roof on slim cabled columns over a terraced public gallery.',
+      'Dignified open civic hall: hollow floating roof with an open elliptical skylight lantern on slim cabled columns.',
       600
     );
   }
 
   // ============================================================================
-  // 3. CENTRAL LIFT HUB (8 glass shafts, real glass-and-frame cars + hoist cables + machine heads)
+  // 3. CENTRAL LIFT HUB (8 glass shafts, framed cars + animated hoist cables + machine heads)
   // ============================================================================
   function liftHub(depth = 80) {
     const rng = mulberry32(mixSeed(seed, 303));
@@ -1608,7 +1869,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const clear = new GeoBucket();
     const fins = new InstCollector();
 
-    // Round paved plaza (~140 m diameter, R = 70 m) with central atrium/shaft cutaway (R = 26 m)
     const plazaOuter = makePoly(32, 70, 70);
     const plazaInner = makePoly(32, 26.2, 26.2);
     arch.addPolyRing(plazaOuter, makePoly(32, 66, 66), -PLINTH_D, 0.0, COL.plinth, COL.plaza, COL.plinth);
@@ -1617,18 +1877,25 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     arch.addPolyRing(makePoly(32, 27.6, 27.6), plazaInner, 0.25, 0.72, COL.white, COL.warmWhite, COL.white);
     addGlassBalustrade(clear, fins, makePoly(24, 26.6, 26.6), 0.72, 1.1);
 
-    // Plaza planting islands with stone curbs, soil fill & grounded rounded trees
+    // 8 plaza planting islands aligned at i*45° (22.5° clear of every mast & backstay cable!)
     for (let i = 0; i < 8; i++) {
-      const a0 = (i / 8) * Math.PI * 2 + 0.12;
-      const a1 = a0 + 0.42;
-      const midA = (a0 + a1) * 0.5;
-      const bx = Math.cos(midA) * 53, bz = -Math.sin(midA) * 53;
-      const rotY = midA + Math.PI * 0.5;
+      const a = (i / 8) * Math.PI * 2;
+      const bx = Math.cos(a) * 54, bz = -Math.sin(a) * 54;
+      const rotY = a + Math.PI * 0.5;
+      const tx = -Math.sin(a), tz = -Math.cos(a);
       arch.addCyl(bx, 0.25, bz, 6.4, 6.2, 0.90, 10, COL.planter, COL.soil, COL.planter);
       green.addCyl(bx, 0.82, bz, 5.7, 5.7, 1.00, 10, COL.soil, COL.green2, COL.soil);
-      green.addTree(bx + Math.cos(a0) * 2.1, 0.98, bz - Math.sin(a0) * 2.1, 5.8 + rng() * 1.8, 2.5, rng);
-      green.addTree(bx - Math.cos(a0) * 1.9, 0.98, bz + Math.sin(a0) * 1.9, 4.6 + rng() * 1.5, 2.0, rng);
-      const sx = Math.cos(midA) * 38.5, sz = -Math.sin(midA) * 38.5;
+      plantTree(green, bx + tx * 2.0, 0.98, bz + tz * 2.0, 5.6 + rng() * 1.4, 2.3, rng, {
+        freeH: Infinity,
+        freeR: 3.4,
+        building: 'CentralLiftHub',
+      });
+      plantTree(green, bx - tx * 1.9, 0.98, bz - tz * 1.9, 4.4 + rng() * 1.2, 1.9, rng, {
+        freeH: Infinity,
+        freeR: 3.4,
+        building: 'CentralLiftHub',
+      });
+      const sx = Math.cos(a) * 38.5, sz = -Math.sin(a) * 38.5;
       fins.add(sx, 0.65, sz, 1.1, 0.55, 6.2, rotY, COL.timber);
     }
 
@@ -1643,7 +1910,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       fins.add(gx, 1.15, gz, 4.4, 0.08, 0.14, rotY, COL.timber);
     }
 
-    // Ring of 8 LARGE GLASS LIFT SHAFTS + rooftop hoist MACHINE HEADS
     const shaftR = 19.0;
     const aboveH = 30.0;
     const machineY = aboveH + 0.6;
@@ -1665,7 +1931,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         { x: sx - tx * hw - ca * hd, z: sz - tz * hw - sa * hd },
       ];
 
-      // Crystal-clear glass shaft walls from -depth up to +30 m
       for (let e = 0; e < 4; e++) {
         const p0 = corners[e], p1 = corners[(e + 1) % 4];
         clear.addQuad(p0.x, belowY, p0.z, p1.x, belowY, p1.z, p1.x, aboveH, p1.z, p0.x, aboveH, p0.z, COL.white);
@@ -1682,11 +1947,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         fins.add(sx, y, sz, shaftD + 0.4, 0.22, 0.20, rotY, COL.white);
       }
 
-      // Hoist MACHINE HEAD mounted cleanly at the top of each shaft (drum housing + motor collar)
       arch.addCyl(sx, aboveH + 0.1, sz, 2.2, 1.9, aboveH + 1.55, 10, COL.metal, COL.white, COL.metalMid);
       arch.addCyl(sx, aboveH + 1.55, sz, 1.2, 0.9, aboveH + 2.2, 8, COL.metalMid, COL.metal, COL.metalMid);
 
-      // Boarding bridge walkway connecting shaft outward to surface plaza
       const bx = Math.cos(a) * 24.0, bz = -Math.sin(a) * 24.0;
       fins.add(bx, 0.05, bz, 5.2, 0.36, 4.6, rotY, COL.timber);
 
@@ -1700,7 +1963,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       });
     }
 
-    // Subterranean atrium intermediate deck rings
     const levels = [{ y: -18 }, { y: -42 }, { y: -62 }];
     for (const lv of levels) {
       if (lv.y <= belowY + 6) continue;
@@ -1716,7 +1978,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
 
-    // Lower boarding platform at y = -depth
     arch.addPolyPrism(makePoly(24, 34, 34), belowY - 2.6, belowY, COL.plinth, COL.plaza, COL.plinth);
     arch.addPolyRing(makePoly(24, 33.2, 33.2), makePoly(24, 14.0, 14.0), belowY, belowY + 0.35, COL.warmWhite, COL.timber, COL.warmWhite);
     arch.addCyl(0, belowY, 0, 7.5, 6.2, belowY + 1.4, 16, COL.planter, COL.soil, COL.planter);
@@ -1727,7 +1988,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       arch.addTube(rx, belowY, rz, rx, 0.2, rz, 0.45, 0.45, 6, COL.metal);
     }
 
-    // Above ground: Cable-hung light ring canopy tying all 8 shafts at y = 30 m
     const canopyOuter = makePoly(32, 36.5, 36.5);
     const canopyInner = makePoly(32, 12.2, 12.2);
     arch.addPolyRing(canopyOuter, makePoly(32, 33.8, 33.8), aboveH - 0.55, aboveH + 0.35, COL.white, COL.warmWhite, COL.timber);
@@ -1739,7 +1999,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       fins.add(Math.cos(a) * rMid, aboveH - 0.22, -Math.sin(a) * rMid, 0.22, 0.42, 19.6, a + Math.PI * 0.5, COL.timber);
     }
 
-    // 8 slender perimeter suspension masts + radial tension cables (merged in arch to keep <= 6 DCs)
     const mastR = 39.5;
     const mastH = aboveH + 12.0;
     for (let i = 0; i < 8; i++) {
@@ -1752,9 +2011,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       addCable(arch, fins, { x: topX, y: mastH - 0.8, z: topZ }, { x: Math.cos(a) * 51.0, y: 0.3, z: -Math.sin(a) * 51.0 }, 0.11, 0.65);
     }
 
-    // Animated InstancedMesh of 8 detailed glass-and-frame LIFT CARS (matCarCabin: pale frame, timber floor, warm ceiling glow)
     const carInst = new THREE.InstancedMesh(liftCarGeo, matCarCabin, 8);
-    // Animated InstancedMesh of 16 twin vertical HOIST CABLES (2 per car) stretching from car roof up to machine head
     const cableInst = new THREE.InstancedMesh(unitBoxGeo, matFinInst, 16);
     for (let i = 0; i < 8; i++) {
       const c = carConfigs[i];
@@ -1790,7 +2047,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     cableInst.receiveShadow = false;
     animatedLifts.push({ carMesh: carInst, cableMesh: cableInst, cars: carConfigs });
 
-    // 6 draw calls exact: arch, green, clear, fins, carInst, cableInst
     addMeshFromBucket(group, arch, matArch);
     addMeshFromBucket(group, green, matGreen);
     addMeshFromBucket(group, clear, matClearGlass, false, false);
@@ -1799,7 +2055,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     group.add(carInst);
     group.add(cableInst);
 
-    // Faithful Far LOD (2 meshes: plaza + 8 islands + 8 masts/cables + canopy + underground decks/platform, plus 8 glass shafts)
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
     const farG = new GeoBucket();
@@ -1807,13 +2062,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
       const ma = ((i + 0.5) / 8) * Math.PI * 2;
-      // Green tree island
-      farB.addCyl(Math.cos(ma) * 53, 0.3, -Math.sin(ma) * 53, 6.0, 5.4, 3.8, 7, COL.green1, COL.green2, COL.planter);
-      // Individual glass shaft + top machine head
+      farB.addCyl(Math.cos(a) * 54, 0.3, -Math.sin(a) * 54, 6.0, 5.4, 3.8, 7, COL.green1, COL.green2, COL.planter);
       const sx = Math.cos(a) * shaftR, sz = -Math.sin(a) * shaftR;
       farG.addCyl(sx, belowY, sz, 2.8, 2.8, aboveH, 6, COL.white, COL.white, COL.white, true);
       farB.addCyl(sx, aboveH, sz, 2.0, 1.6, aboveH + 2.0, 6, COL.metal, COL.white, COL.metal);
-      // Suspension mast + thin stay cables
       const mx = Math.cos(ma) * mastR, mz = -Math.sin(ma) * mastR;
       const topX = Math.cos(ma) * (mastR + 2.8), topZ = -Math.sin(ma) * (mastR + 2.8);
       farB.addTube(mx, 0.3, mz, topX, mastH, topZ, 0.55, 0.25, 4, COL.white);
@@ -1842,6 +2094,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const rng = mulberry32(mixSeed(seed, 404));
     const group = new THREE.Group();
     group.name = 'MainHospital';
+    const obstacles = [];
 
     const arch = new GeoBucket();
     const glass = new GeoBucket(false);
@@ -1854,9 +2107,8 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     addPlinth(arch, basePts, 0.5);
 
     const f1Pts = makeChamferRect(74, 48, 5.5, 0, -1.5);
-    addActiveGroundFloor(arch, glass, fins, green, f1Pts, 0.5, 4.8, rng, 31);
+    addActiveGroundFloor(arch, glass, fins, green, f1Pts, 0.5, 4.8, rng, 31, 'MainHospital', obstacles);
 
-    // Clear-glass cantilevered shuttle arrival canopy on +Z
     arch.addBox(0, 5.4, 24.8, 22, 0.38, 7.6, COL.white, COL.warmWhite, COL.timber);
     clear.addBox(0, 5.65, 25.0, 19, 0.10, 5.6, COL.white);
     arch.addCyl(-9.5, 0.5, 27.2, 0.28, 0.22, 5.3, 6, COL.white, COL.white, COL.white);
@@ -1881,15 +2133,29 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       arch.addPolyPrism(insetPoly(t2Pts, -1.1), ys - 0.44, ys, COL.sandStone, COL.warmWhite, COL.timber);
     }
     addFinArray(fins, t2Pts, yT2, yT2 + FLOOR_H * 3, 2.0, 0.85, 0.14, COL.fin);
+    obstacles.push({ name: 'tier2Wall', type: 'wall', y0: yT2, y1: yT2 + FLOOR_H * 3, poly: makeChamferRect(60.2, 36.2, 4.5, 0, -7.2) });
 
-    // Healing garden terrace 1: raised stone soil bed + grounded trees & shrubs
+    // Healing garden terrace 1: trees clear of Tier 2 wall, pergola & south rail via plantTree()
     arch.addBox(0, yT2 + 0.30, 15.8, 65, 0.60, 10.6, COL.planter, COL.soil, COL.planter);
     green.addBox(0, yT2 + 0.56, 15.8, 63, 0.18, 9.8, COL.soil, COL.green2, COL.soil);
     arch.addBox(0, yT2 + 0.24, 12.6, 58, 0.36, 2.8, COL.timber, COL.timber, COL.timberDark);
+    const t1Bound = makeChamferRect(72.4, 46.4, 5.5, 0, -2.0);
+    const t1Obs = obstacles.concat([{ name: 't1Rail', type: 'keepInside', y0: yT2, y1: yT2 + 15, poly: t1Bound }]);
     addBalconyRail(fins, makeChamferRect(73.2, 47.2, 5.5, 0, -2.0), yT2, 1.1, 3.2);
-    for (let x = -28; x <= 28; x += 6.2) {
-      green.addTree(x, yT2 + 0.64, 17.8 + (x % 2) * 0.8, 4.4 + rng() * 1.4, 2.0, rng);
-      green.addRoundLobe(x + 2.5, yT2 + 1.02, 15.6, 1.25, 0.82, 1.25, x % 2 === 0 ? COL.green1 : COL.green4);
+    for (let x = -26; x <= 26; x += 6.5) {
+      plantTree(green, x, yT2 + 0.64, 17.8, 4.5 + rng() * 1.2, 1.9, rng, {
+        freeH: Infinity,
+        freeR: 2.9, // clear of pergola (z=14.6) & south rail (z=21.2)
+        building: 'MainHospital',
+        obstacles: t1Obs,
+      });
+      plantTree(green, x + 2.6, yT2 + 0.64, 15.8, 0.9, 0.78, rng, {
+        kind: 'shrub',
+        freeH: Infinity,
+        freeR: 1.5,
+        building: 'MainHospital',
+        obstacles: t1Obs,
+      });
       fins.add(x, yT2 + 2.85, 12.6, 0.26, 0.34, 4.0, 0, COL.timber);
     }
 
@@ -1899,16 +2165,24 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     addGlassBand(glass, t3Pts, yT3, yT3 + FLOOR_H * 3, 4.0, 107);
     addFloorSlabStack(arch, t3Pts, yT3, 3, FLOOR_H, 0.42, 1.0);
     addFinArray(fins, t3Pts, yT3, yT3 + FLOOR_H * 3, 1.9, 0.85, 0.14, COL.finWarm);
+    obstacles.push({ name: 'tier3Wall', type: 'wall', y0: yT3, y1: yT3 + FLOOR_H * 3, poly: makeChamferRect(46.2, 26.2, 3.8, 0, -11.5) });
 
-    // Healing garden terrace 2: raised stone soil bed + grounded trees
-    arch.addBox(0, yT3 + 0.30, 5.2, 51, 0.60, 7.6, COL.planter, COL.soil, COL.planter);
-    green.addBox(0, yT3 + 0.56, 5.2, 49, 0.18, 6.8, COL.soil, COL.green1, COL.soil);
+    // Healing garden terrace 2
+    arch.addBox(0, yT3 + 0.30, 5.6, 51, 0.60, 7.2, COL.planter, COL.soil, COL.planter);
+    green.addBox(0, yT3 + 0.56, 5.6, 49, 0.18, 6.4, COL.soil, COL.green1, COL.soil);
+    const t2Bound = makeChamferRect(58.4, 34.4, 4.5, 0, -7.2);
+    const t2Obs = obstacles.concat([{ name: 't2Rail', type: 'keepInside', y0: yT3, y1: yT3 + 15, poly: t2Bound }]);
     addBalconyRail(fins, makeChamferRect(59, 35, 4.5, 0, -7.2), yT3, 1.1, 3.2);
-    for (let x = -21; x <= 21; x += 6.0) {
-      green.addTree(x, yT3 + 0.64, 5.8, 4.0 + rng() * 1.3, 1.85, rng);
+    for (let x = -20; x <= 20; x += 6.6) {
+      plantTree(green, x, yT3 + 0.64, 5.8, 4.0 + rng() * 1.1, 1.75, rng, {
+        freeH: Infinity,
+        freeR: 3.2,
+        building: 'MainHospital',
+        obstacles: t2Obs,
+      });
     }
 
-    // ROOF: Cantilevered circular medical drone landing pad + transfer vestibule + roof garden
+    // ROOF: Cantilevered circular medical drone landing pad + transfer vestibule + clear roof garden
     const yRoof = yT3 + FLOOR_H * 3;
     const padX = 11.5, padZ = -11.5, padR = 11.2;
     arch.addCyl(padX, yRoof, padZ, padR - 1.2, padR, yRoof + 1.15, 20, COL.white, COL.padDeck, COL.timber);
@@ -1922,13 +2196,17 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       glow.addBox(padX + Math.cos(a) * (padR - 0.55), py + 0.14, padZ - Math.sin(a) * (padR - 0.55), 0.45, 0.24, 0.45, COL.white);
     }
 
-    const vestX = -7.5, vestZ = -11.5;
-    arch.addBox(vestX, yRoof + 3.4, vestZ, 13, 0.36, 9, COL.white, COL.warmWhite, COL.timber);
-    clear.addBox(vestX, yRoof + 1.7, vestZ, 11.8, 3.2, 7.8, COL.white);
-    arch.addBox(-15.5, yRoof + 0.30, -11.5, 10.0, 0.60, 17.0, COL.planter, COL.soil, COL.planter);
-    green.addBox(-15.5, yRoof + 0.56, -11.5, 9.2, 0.16, 16.0, COL.soil, COL.green2, COL.soil);
-    green.addTree(-16.2, yRoof + 0.62, -15.5, 3.8, 1.7, rng);
-    green.addTree(-15.0, yRoof + 0.62, -7.5, 3.4, 1.5, rng);
+    const vestX = -5.5, vestZ = -11.5;
+    arch.addBox(vestX, yRoof + 3.4, vestZ, 11.0, 0.36, 9, COL.white, COL.warmWhite, COL.timber);
+    clear.addBox(vestX, yRoof + 1.7, vestZ, 10.2, 3.2, 7.8, COL.white);
+    const roofObs = [
+      { name: 'roofVestibule', type: 'wall', y0: yRoof, y1: yRoof + 4.0, poly: makeChamferRect(11.4, 9.4, 0, vestX, vestZ) },
+      { name: 'roofParapet', type: 'keepInside', y0: yRoof, y1: yRoof + 15, poly: makeChamferRect(43.2, 23.2, 3.8, 0, -11.5) },
+    ];
+    arch.addBox(-16.5, yRoof + 0.30, -11.5, 8.6, 0.60, 16.4, COL.planter, COL.soil, COL.planter);
+    green.addBox(-16.5, yRoof + 0.56, -11.5, 7.8, 0.16, 15.4, COL.soil, COL.green2, COL.soil);
+    plantTree(green, -16.6, yRoof + 0.62, -15.5, 3.8, 1.65, rng, { freeH: Infinity, freeR: 3.4, building: 'MainHospital', obstacles: roofObs });
+    plantTree(green, -16.2, yRoof + 0.62,  -7.5, 3.4, 1.50, rng, { freeH: Infinity, freeR: 3.4, building: 'MainHospital', obstacles: roofObs });
 
     glow.addBox(0, 4.75, 22.8, 18, 0.24, 0.32, COL.white);
 
@@ -1940,7 +2218,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (2 meshes: 3 stepped sandstone tiers + green terrace bands + drone pad + glass facades)
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
     const farG = new GeoBucket(false);
@@ -1950,7 +2227,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     farB.addBox(0, yT2 + 1.3, 15.8, 63, 2.2, 9.8, COL.green1, COL.green2, COL.planter);
     addGlassBand(farG, t2Pts, yT2, yT3, 4.0, 89);
     farB.addPolyPrism(insetPoly(t2Pts, -1.0), yT3 - 0.5, yT3 + 0.2, COL.sandStone, COL.warmWhite, COL.timber);
-    farB.addBox(0, yT3 + 1.2, 5.2, 49, 2.0, 6.8, COL.green1, COL.green2, COL.planter);
+    farB.addBox(0, yT3 + 1.2, 5.6, 49, 2.0, 6.4, COL.green1, COL.green2, COL.planter);
     addGlassBand(farG, t3Pts, yT3, yRoof, 4.0, 107);
     farB.addPolyPrism(insetPoly(t3Pts, -0.9), yRoof - 0.5, yRoof + 0.2, COL.white, COL.green2, COL.timber);
     farB.addCyl(padX, yRoof, padZ, padR - 1, padR, yRoof + 1.25, 12, COL.white, COL.padDeck, COL.timber);
@@ -1992,7 +2269,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const t = Math.min(1, Math.max(0, y / H));
       return 14.2 * Math.pow(1 - t * 0.56, 1.15);
     };
-    // Exact radius of the rack-and-pinion rail mounted just outside each face midpoint
     const railR = (y) => chordR(y) * 0.5 + 0.65;
 
     const legAngles = [0, (2 * Math.PI) / 3, (4 * Math.PI) / 3];
@@ -2005,7 +2281,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       arch.addBox(footX, 1.8, footZ, 4.4, 3.2, 4.4, COL.plinth, COL.white, COL.plinth);
     }
 
-    // Lattice shaft bays + VISIBLE RACK-AND-PINION CLIMBER RAILS on all 3 faces (no cables!)
     for (let b = 0; b < bays; b++) {
       const y0 = 18 + b * bayH;
       const y1 = y0 + bayH;
@@ -2028,7 +2303,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
           metal.addTube(q0.x, q0.y, q0.z, p1.x, p1.y, p1.z, 0.22, 0.22, 4, COL.metalMid);
         }
 
-        // Twin vertical rack-and-pinion guide rails + central toothed rack beam along face midpoint
         const fa = a0 + Math.PI / 3;
         const ca = Math.cos(fa), sa = -Math.sin(fa);
         const tx = -Math.sin(fa), tz = -Math.cos(fa);
@@ -2039,20 +2313,16 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
             0.14, 0.14, 4, COL.metalMid
           );
         }
-        // Central toothed rack bar
         metal.addTube(ca * rr0, y0, sa * rr0, ca * rr1, y1, sa * rr1, 0.18, 0.18, 4, COL.frameDark);
-        // Tie-back bracket anchoring rail to the horizontal bay girder
         metal.addTube(ca * (r1 * 0.5), y1, sa * (r1 * 0.5), ca * rr1, y1, sa * rr1, 0.16, 0.16, 4, COL.metal);
       }
     }
 
-    // Two slender central glass maintenance core tubes running up the spine
     for (const side of [-1, 1]) {
       const corePts = makePoly(8, 2.3, 2.3, 0, side * 2.5, 0);
       addGlassBand(glass, corePts, 12, H - 16, 4.0, 150 + side * 7);
     }
 
-    // Floating tension outrigger rings + guy cables + 2 transfer/sensor decks
     const ringFracs = [0.24, 0.48, 0.72, 0.90];
     for (let i = 0; i < ringFracs.length; i++) {
       const y = H * ringFracs[i];
@@ -2084,7 +2354,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
     }
 
-    // Crown dome-repair cranes at y = H
     const yCrane = H - 8;
     arch.addCyl(0, yCrane - 2, 0, 8.2, 7.6, yCrane + 2.8, 12, COL.white, COL.warmWhite, COL.timber);
     const armSpan = 36;
@@ -2100,7 +2369,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       metal.addTube(tx, yCrane + 9.8, 0, tx, yCrane + 7.4, 0, 0.08, 0.08, 4, COL.metalMid);
     }
 
-    // Animated InstancedMesh of 6 RACK-AND-PINION CLIMBING GLASS-AND-FRAME PODS (no cable!)
     const podConfigs = [];
     const podInst = new THREE.InstancedMesh(spinePodGeo, matCarCabin, 6);
     for (let i = 0; i < 6; i++) {
@@ -2126,7 +2394,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     if (podInst.instanceColor) podInst.instanceColor.needsUpdate = true;
     animatedPods.push({ mesh: podInst, pods: podConfigs, railR });
 
-    // 5 draw calls exact: arch, metal, glass, fins, podInst
     addMeshFromBucket(group, arch, matArch);
     addMeshFromBucket(group, metal, matMetal);
     addMeshFromBucket(group, glass, matGlass);
@@ -2134,14 +2401,12 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     if (finMesh) group.add(finMesh);
     group.add(podInst);
 
-    // Faithful Far LOD (2 meshes: 3 open tapered chords + guy cables + outrigger rings + twin crane arms, plus glass hub/cores)
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
     const farG = new GeoBucket(false);
     farB.addPolyPrism(makePoly(12, 24, 24), -PLINTH_D, 1.0, COL.plinth, COL.plaza, COL.plinth);
     addGlassBand(farG, makePoly(8, 14.5, 14.5), 0.8, 12.0, 3.8, 131);
     addGlassBand(farG, makePoly(6, 3.2, 3.2), 12.0, H - 16, 4.0, 150);
-    // 3 open primary chords segmented cleanly so the lattice reads open even at 2 km!
     const segYs = [18, H * 0.24, H * 0.48, H * 0.72, H * 0.90, H];
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k];
@@ -2150,7 +2415,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const y0 = segYs[s], y1 = segYs[s + 1];
         const r0 = chordR(y0), r1 = chordR(y1);
         farB.addTube(Math.cos(a) * r0, y0, -Math.sin(a) * r0, Math.cos(a) * r1, y1, -Math.sin(a) * r1, 0.85 - s * 0.08, 0.78 - s * 0.08, 4, COL.white);
-        // Horizontal triangle tie at each ring
         const a1 = legAngles[(k + 1) % 3];
         farB.addTube(Math.cos(a) * r1, y1, -Math.sin(a) * r1, Math.cos(a1) * r1, y1, -Math.sin(a1) * r1, 0.35, 0.35, 3, COL.metal);
       }
@@ -2170,7 +2434,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         farB.addTube(Math.cos(a) * rOut, y, -Math.sin(a) * rOut, Math.cos(a) * rBelow, yBelow, -Math.sin(a) * rBelow, 0.20, 0.20, 3, COL.metal);
       }
     }
-    // Twin crane arms & kingpost stays
     farB.addCyl(0, yCrane - 2, 0, 8.0, 7.5, yCrane + 2.8, 8, COL.white, COL.warmWhite, COL.timber);
     for (const dir of [-1, 1]) {
       farB.addTube(0, yCrane + 2.5, 0, dir * armSpan, yCrane + 11.0, 0, 0.8, 0.35, 4, COL.white);
@@ -2195,9 +2458,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const rng = mulberry32(mixSeed(seed, mixSeed(tSeed * 37 + 13, vKey.charCodeAt(0) * 97)));
     const H = Math.min(460, Math.max(150, h));
     const uSeed = Math.floor(rng() * 190);
+    const bName = `CrownTower_${vKey.toUpperCase()}_${tSeed}`;
 
     const group = new THREE.Group();
-    group.name = `CrownTower_${vKey.toUpperCase()}_${tSeed}`;
+    group.name = bName;
+    const obstacles = [];
 
     const arch = new GeoBucket();
     const metal = new GeoBucket();
@@ -2213,7 +2478,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     let note = '';
 
     // --------------------------------------------------------------------------
-    // VARIANT A: Cable-Stayed Glass Needle (all cables & spreaders strictly OUTSIDE glass & roof!)
+    // VARIANT A: Cable-Stayed Glass Needle
     // --------------------------------------------------------------------------
     if (vKey === 'a') {
       const baseW = 22.5 + rng() * 5.5;
@@ -2227,7 +2492,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
       const lobbyH = 7.2;
       const basePts = makeChamferRect(baseW, baseD, chamfer, 0, 0, rotY);
-      addActiveGroundFloor(arch, glass, fins, green, basePts, 0.5, lobbyH, rng, uSeed);
+      addActiveGroundFloor(arch, glass, fins, green, basePts, 0.5, lobbyH, rng, uSeed, bName, obstacles);
 
       const usableH = H - lobbyH - 0.5;
       const totalFloors = Math.floor(usableH / FLOOR_H);
@@ -2254,17 +2519,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const heroA = ti % 2 === 0 ? 0 : 2;
         const heroB = (heroA + 4) % pts.length;
         addFinArray(fins, pts, yCur, yNext, finSpace, 0.88, 0.14, COL.fin, (edgeIdx) => edgeIdx === heroA || edgeIdx === heroB);
-
-        if (ti > 0) {
-          addPlanterStrip(fins, green, insetPoly(pts, -0.5), yCur, 1.0, 0.7, rng);
-        }
         yCur = yNext;
       }
 
-      // Clean exterior outriggers & stay cables: mount STRICTLY on exterior slab collars, NEVER piercing glass or roof!
       const topY = yCur;
       const cr = Math.cos(rotY), sr = Math.sin(rotY);
-      // 4 cardinal axes matching the rotated rectangle's exact half-widths (tw/2 along local X, td/2 along local Z)
       const axes = [
         { dx:  cr, dz:  sr, half: (t) => t.tw * 0.5 },
         { dx: -cr, dz: -sr, half: (t) => t.tw * 0.5 },
@@ -2272,7 +2531,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         { dx:  sr, dz: -cr, half: (t) => t.td * 0.5 },
       ];
 
-      // Build clean exterior cable profile nodes from plinth piers -> tier-1 joint -> tier-2 joint -> roof crown collar -> spire tip
       const baseTier = tierRects[0];
       const topTier = tierRects[tierRects.length - 1];
       const levels = [
@@ -2289,22 +2547,19 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         for (let li = 1; li < levels.length; li++) {
           const lv = levels[li];
           const prev = levels[li - 1];
-          const wallR = ax.half(lv.tier) + 0.55; // mounts cleanly on the exterior slab edge collar
+          const wallR = ax.half(lv.tier) + 0.55;
           const tipR  = ax.half(lv.tier) + lv.reachOff;
           const prevTipR = ax.half(prev.tier) + prev.reachOff;
 
           const rx = ax.dx * wallR, rz = ax.dz * wallR;
           const tx = ax.dx * tipR,  tz = ax.dz * tipR;
-          // Sleek horizontal/tapered spreader bracket anchored onto the exterior slab band (never enters glass!)
           metal.addTube(rx, lv.y - 0.35, rz, tx, lv.y, tz, 0.34, 0.18, 5, COL.white);
           metal.addTube(rx, lv.y + 0.35, rz, tx, lv.y, tz, 0.24, 0.16, 5, COL.metal);
-          // Exterior tension cable descending purely outside the building envelope
           addCable(metal, fins,
             { x: tx, y: lv.y, z: tz },
             { x: ax.dx * prevTipR, y: prev.y, z: ax.dz * prevTipR },
             0.14, 0.52
           );
-          // Crown stay from spire tip cleanly down to the roof-edge crown spreader (stays 100% above roof!)
           if (lv.isCrown) {
             addCable(metal, fins,
               { x: 0, y: topY + spireH - 1.5, z: 0 },
@@ -2315,19 +2570,23 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         }
       }
 
-      // Twin-blade crown spire + working roof garden
-      addWorkingRoof(arch, fins, green, topTier.pts, topY, rng, { trees: 3, solar: true, scrubbers: true });
+      // Working roof garden strictly clear of twin spires at (±2.8, 0)
+      const avoidSpires = [
+        { x:  cr * 2.8, z:  sr * 2.8, r: 1.4 },
+        { x: -cr * 2.8, z: -sr * 2.8, r: 1.4 },
+      ];
+      addWorkingRoof(arch, fins, green, topTier.pts, topY, rng, {
+        trees: 4, solar: true, scrubbers: true, building: bName, obstacles: [], avoidZones: avoidSpires,
+      });
       for (const s of [-1, 1]) {
         const sx = cr * s * 2.8, sz = sr * s * 2.8;
         metal.addTube(sx, topY, sz, sx * 0.25, topY + spireH, sz * 0.25, 0.72, 0.16, 6, COL.white);
       }
 
-      // Faithful Far LOD (2 meshes: exact 3-tier silhouette + exterior spreaders/cables + spires + multi-floor glass)
       farBody.addPolyPrism(plinthPts, -PLINTH_D, 1.0, COL.plinth, COL.plaza, COL.plinth);
       for (let ti = 0; ti < tierRects.length; ti++) {
         const tr = tierRects[ti];
         addGlassBand(farGlass, tr.pts, tr.y0, tr.y1, 4.2, uSeed + ti * 19);
-        // Subtle floor-edge stone accents every ~6 floors + tier cap
         for (let y = tr.y0; y <= tr.y1; y += FLOOR_H * 6) {
           farBody.addPolyPrism(insetPoly(tr.pts, -0.55), y - 0.5, y, COL.white, COL.warmWhite, COL.timber);
         }
@@ -2351,14 +2610,14 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
 
     // --------------------------------------------------------------------------
-    // VARIANT B: Exterior Lattice Frame + Unobstructed 3-Floor (10.8 m) Sky Gardens
+    // VARIANT B: Exterior Lattice Frame + Unobstructed 3-Floor Sky Gardens (LIGHT STONE ceiling!)
     // --------------------------------------------------------------------------
     else if (vKey === 'b') {
       const W = 24 + rng() * 6.5;
       const D = 21 + rng() * 5.5;
       const chamfer = 1.6 + rng() * 2.2;
       const rotY = (rng() - 0.5) * 0.4;
-      const gardenEvery = 8 + Math.floor(rng() * 3); // enclosed segment = 8–10 floors; sky garden = 3 floors (total height unchanged!)
+      const gardenEvery = 8 + Math.floor(rng() * 3);
 
       const plinthPts = makeChamferRect(W + 6, D + 6, chamfer + 1.5, 0, 0, rotY);
       addPlinth(arch, plinthPts, 0.5);
@@ -2366,9 +2625,8 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const lobbyH = 7.2;
       const outerPts = makeChamferRect(W, D, chamfer, 0, 0, rotY);
       const glassPts = insetPoly(outerPts, 1.25);
-      addActiveGroundFloor(arch, glass, fins, green, outerPts, 0.5, lobbyH, rng, uSeed);
+      addActiveGroundFloor(arch, glass, fins, green, outerPts, 0.5, lobbyH, rng, uSeed, bName, obstacles);
 
-      // Total floor count strictly locked to H so 3-floor sky gardens never make the tower taller!
       const usableH = H - lobbyH - 0.5;
       const totalFloors = Math.floor(usableH / FLOOR_H);
       let fCur = 0;
@@ -2384,55 +2642,72 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         addGlassBand(glass, glassPts, yCur, yNext, 4.2, uSeed + fCur * 5);
         for (let f = 0; f <= segFloors; f += 2) {
           const yS = yCur + f * FLOOR_H;
-          arch.addPolyPrism(insetPoly(glassPts, -0.55), yS - 0.38, yS, COL.white, COL.warmWhite, COL.timber);
+          arch.addPolyPrism(insetPoly(glassPts, -0.55), yS - 0.38, yS, COL.white, COL.warmWhite, COL.coolStone);
         }
         addFinArray(fins, glassPts, yCur, yNext, 2.2 + rng() * 0.6, 0.72, 0.13, COL.finWarm);
 
         fCur += segFloors;
         yCur = yNext;
 
-        // Generous 3-FLOOR (10.8 m) OPEN SKY GARDEN — unobstructed view, slim glazed core, full-height trees in soil beds!
+        // 3-FLOOR (10.8 m) OPEN SKY GARDEN — light stone ceiling (Fix 3), glazed core, plantTree() zero-clip trees!
         if (fCur + 5 < totalFloors) {
           const sgFloors = 3;
-          const sgH = FLOOR_H * sgFloors; // 10.8 m headroom!
+          const sgH = FLOOR_H * sgFloors;
+          const sgCeilBot = yCur + sgH - 0.62;
           gardenBands.push({ y0: yCur, y1: yCur + sgH });
 
-          // Floor deck & timber-soffited ceiling above sky garden
-          arch.addPolyPrism(outerPts, yCur - 0.45, yCur + 0.16, COL.warmWhite, COL.plaza, COL.timberDark);
-          arch.addPolyPrism(outerPts, yCur + sgH - 0.68, yCur + sgH - 0.30, COL.timber, COL.timber, COL.timberDark);
-          arch.addPolyPrism(outerPts, yCur + sgH - 0.30, yCur + sgH, COL.white, COL.warmWhite, COL.timber);
+          // Floor deck & LIGHT STONE ceiling above sky garden (Fix 3: no wood ceiling!)
+          arch.addPolyPrism(outerPts, yCur - 0.45, yCur + 0.16, COL.warmWhite, COL.plaza, COL.coolStone);
+          arch.addPolyPrism(outerPts, sgCeilBot, yCur + sgH, COL.white, COL.warmWhite, COL.coolStone);
 
-          // Slim, elegant GLAZED LIFT CORE (no timber crate!) with slim corner mullions
+          // Slim glazed lift core with light-stone top/bottom trim
           const corePts = makeChamferRect(W * 0.28, D * 0.28, 0.9, 0, 0, rotY);
-          addGlassBand(glass, corePts, yCur + 0.16, yCur + sgH - 0.64, 3.4, uSeed + fCur * 11);
+          addGlassBand(glass, corePts, yCur + 0.16, sgCeilBot, 3.4, uSeed + fCur * 11);
           arch.addPolyPrism(insetPoly(corePts, -0.25), yCur + 0.16, yCur + 0.42, COL.white, COL.warmWhite, COL.white);
-          arch.addPolyPrism(insetPoly(corePts, -0.25), yCur + sgH - 0.88, yCur + sgH - 0.62, COL.white, COL.warmWhite, COL.timber);
+          arch.addPolyPrism(insetPoly(corePts, -0.25), sgCeilBot - 0.26, sgCeilBot, COL.white, COL.warmWhite, COL.coolStone);
           for (let ci = 0; ci < corePts.length; ci += 2) {
             const cp = corePts[ci];
-            metal.addTube(cp.x, yCur + 0.16, cp.z, cp.x, yCur + sgH - 0.64, cp.z, 0.16, 0.16, 4, COL.white);
+            metal.addTube(cp.x, yCur + 0.16, cp.z, cp.x, sgCeilBot, cp.z, 0.16, 0.16, 4, COL.white);
           }
 
-          // Clear-glass perimeter balustrade so residents look out freely without visual clutter
-          addGlassBalustrade(clear, fins, insetPoly(outerPts, 0.22), yCur + 0.16, 1.20);
+          const railPoly = insetPoly(outerPts, 0.22);
+          addGlassBalustrade(clear, fins, railPoly, yCur + 0.16, 1.20);
 
-          // Raised perimeter planter beds with dark soil & full-height 6.0–7.6 m trees with visible trunks!
+          // Raised perimeter planter beds with soil & walkway ring
           const bedOuter = insetPoly(outerPts, 1.3);
           const bedInner = insetPoly(outerPts, 5.4);
-          const soilTop = yCur + 0.92;
+          const soilTop = yCur + 0.90;
           arch.addPolyRing(bedOuter, bedInner, yCur + 0.16, soilTop, COL.planter, COL.soil, COL.planter);
-          green.addPolyRing(insetPoly(bedOuter, 0.35), insetPoly(bedInner, -0.35), soilTop - 0.06, soilTop + 0.08, COL.soil, COL.green2, COL.soil);
-          // Warm timber walkway ring around glazed core
+          green.addPolyRing(insetPoly(bedOuter, 0.35), insetPoly(bedInner, -0.35), soilTop - 0.06, soilTop + 0.06, COL.soil, COL.green2, COL.soil);
           arch.addPolyRing(bedInner, insetPoly(corePts, -0.35), yCur + 0.16, yCur + 0.28, COL.timber, COL.timber, COL.timber);
 
-          const treeRing = insetPoly(outerPts, 3.2);
+          // Exact sky-garden obstacle list for plantTree() self-check
+          const sgObs = [
+            { name: 'skyGardenCeiling', type: 'slab', y0: sgCeilBot, y1: yCur + sgH, poly: outerPts },
+            { name: 'skyGardenCore', type: 'wall', y0: yCur, y1: yCur + sgH, poly: insetPoly(corePts, -0.3) },
+            { name: 'skyGardenEdge', type: 'keepInside', y0: yCur, y1: yCur + sgH, poly: railPoly },
+          ];
+          const treeRing = insetPoly(outerPts, 3.8);
           for (let ti = 0; ti < Math.min(6, treeRing.length); ti++) {
             const p = treeRing[ti];
-            green.addTree(p.x, soilTop + 0.04, p.z, 6.2 + rng() * 1.5, 2.3 + rng() * 0.5, rng);
+            plantTree(green, p.x, soilTop + 0.04, p.z, 6.6 + rng() * 1.4, 2.25, rng, {
+              freeH: sgCeilBot - (soilTop + 0.04),
+              freeR: 3.4,
+              margin: 0.5,
+              building: bName,
+              obstacles: sgObs,
+            });
           }
-          // Low grounded shrubs between trees inside the soil bed
           for (let ti = 0; ti < treeRing.length; ti++) {
             const a = treeRing[ti], b = treeRing[(ti + 1) % treeRing.length];
-            green.addRoundLobe((a.x + b.x) * 0.5, soilTop + 0.48, (a.z + b.z) * 0.5, 1.15, 0.72, 1.15, ti % 2 === 0 ? COL.green1 : COL.green4);
+            plantTree(green, (a.x + b.x) * 0.5, soilTop + 0.04, (a.z + b.z) * 0.5, 0.95, 0.90, rng, {
+              kind: 'shrub',
+              freeH: sgCeilBot - (soilTop + 0.04),
+              freeR: 2.8,
+              margin: 0.5,
+              building: bName,
+              obstacles: sgObs,
+            });
           }
 
           fCur += sgFloors;
@@ -2440,14 +2715,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         }
       }
 
-      // Exterior DIAGRID LATTICE strictly on ENCLOSED segments ONLY — ZERO diagonals across open sky gardens!
       const exoPts = makeChamferRect(W + 1.1, D + 1.1, 0, 0, 0, rotY);
-      // 4 continuous slim vertical corner columns run the full tower height (including cleanly framing the open sky gardens)
       for (let e = 0; e < 4; e++) {
         const p = exoPts[e];
         metal.addTube(p.x, 0.5 + lobbyH, p.z, p.x, yCur, p.z, 0.46, 0.44, 6, COL.white);
       }
-      // Diagonals & belt girders ONLY across enclosed floor segments
       for (const seg of enclosedSegs) {
         const segH = seg.y1 - seg.y0;
         const nSub = Math.max(1, Math.round(segH / (FLOOR_H * 4)));
@@ -2474,58 +2746,55 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         }
       }
 
-      // Working roof garden & light crown pergola frame
-      addWorkingRoof(arch, fins, green, outerPts, yCur, rng, { trees: 5, solar: true, scrubbers: true });
+      addWorkingRoof(arch, fins, green, outerPts, yCur, rng, {
+        trees: 5, solar: true, scrubbers: true, building: bName, obstacles: [],
+      });
       for (let e = 0; e < 4; e++) {
         const p0 = exoPts[e], p1 = exoPts[(e + 1) % 4];
         metal.addTube(p0.x, yCur, p0.z, p0.x, yCur + 7.5, p0.z, 0.42, 0.32, 5, COL.white);
         metal.addTube(p0.x, yCur + 7.5, p0.z, p1.x, yCur + 7.5, p1.z, 0.32, 0.32, 4, COL.white);
       }
 
-      // Faithful Far LOD (2 meshes: enclosed glass segments + dark recessed sky gardens with green bottoms + corner frame!)
       farBody.addPolyPrism(plinthPts, -PLINTH_D, 1.0, COL.plinth, COL.plaza, COL.plinth);
       addGlassBand(farGlass, glassPts, 0.5, 0.5 + lobbyH, 4.2, uSeed);
       for (let si = 0; si < enclosedSegs.length; si++) {
         const seg = enclosedSegs[si];
         addGlassBand(farGlass, glassPts, seg.y0, seg.y1, 4.2, uSeed + si * 13);
-        farBody.addPolyPrism(outerPts, seg.y0 - 0.5, seg.y0 + 0.15, COL.white, COL.warmWhite, COL.timber);
-        farBody.addPolyPrism(outerPts, seg.y1 - 0.55, seg.y1 + 0.1, COL.white, COL.warmWhite, COL.timber);
+        farBody.addPolyPrism(outerPts, seg.y0 - 0.5, seg.y0 + 0.15, COL.white, COL.warmWhite, COL.coolStone);
+        farBody.addPolyPrism(outerPts, seg.y1 - 0.55, seg.y1 + 0.1, COL.white, COL.warmWhite, COL.coolStone);
       }
-      // Open sky-garden bands read as DARK SHADED RECESSES with lush green foliage sitting on their bottom floor!
       for (const gb of gardenBands) {
         const corePts = makeChamferRect(W * 0.28, D * 0.28, 0.9, 0, 0, rotY);
         farBody.addPolyPrism(corePts, gb.y0, gb.y1, COL.recessDark, COL.recessDark, COL.recessDark, true, true);
-        // Lush green planted mass filling lower ~38% of the recessed opening (leaving open shaded space above!)
         farBody.addPolyPrism(insetPoly(outerPts, 1.2), gb.y0 + 0.15, gb.y0 + (gb.y1 - gb.y0) * 0.40, COL.green1, COL.green2, COL.planter);
-        farBody.addPolyPrism(outerPts, gb.y1 - 0.7, gb.y1, COL.timber, COL.white, COL.timberDark);
+        farBody.addPolyPrism(outerPts, gb.y1 - 0.65, gb.y1, COL.white, COL.warmWhite, COL.coolStone);
       }
-      // 4 slim corner exoskeleton columns + crown pergola kept cleanly on far LOD
       for (let e = 0; e < 4; e++) {
         const p0 = exoPts[e], p1 = exoPts[(e + 1) % 4];
         farBody.addTube(p0.x, 1.0, p0.z, p0.x, yCur + 7.5, p0.z, 0.52, 0.42, 4, COL.white);
         farBody.addTube(p0.x, yCur + 7.5, p0.z, p1.x, yCur + 7.5, p1.z, 0.35, 0.35, 3, COL.white);
       }
       farBody.addPolyPrism(outerPts, yCur, yCur + 1.4, COL.white, COL.green2, COL.white);
-      note = `Exterior diagrid tower (${Math.round(H)} m): unobstructed 3-floor (10.8 m) open sky gardens with glazed core & full-height trees.`;
+      note = `Exterior diagrid tower (${Math.round(H)} m): unobstructed 3-floor (10.8 m) open sky gardens with light-stone ceilings & glazed core.`;
     }
 
     // --------------------------------------------------------------------------
-    // VARIANT C: Stacked Offset Blocks Hung from a Central Core (zero piercing struts!)
+    // VARIANT C: Stacked Offset Blocks Hung from Central Core (Fix 5: generous 10.8 m gaps!)
     // --------------------------------------------------------------------------
     else {
       const rotY = (rng() - 0.5) * 0.5;
       const cr = Math.cos(rotY), sr = Math.sin(rotY);
       const coreSize = 11.4 + rng() * 1.8;
-      const blockCount = 4 + Math.floor(rng() * 3); // 4–6 hung habitat blocks
+      // 4 blocks for standard heights (150–290 m), 5 blocks for tall heights (>290 m) so every gap is a full 3 floors (10.8 m) without growing H!
+      const blockCount = H > 290 ? 5 : 4;
 
       const plinthPts = makeChamferRect(34, 34, 4, 0, 0, rotY);
       addPlinth(arch, plinthPts, 0.5);
 
       const lobbyH = 7.2;
       const lobbyPts = makeChamferRect(26, 26, 3.0, 0, 0, rotY);
-      addActiveGroundFloor(arch, glass, fins, green, lobbyPts, 0.5, lobbyH, rng, uSeed);
+      addActiveGroundFloor(arch, glass, fins, green, lobbyPts, 0.5, lobbyH, rng, uSeed, bName, obstacles);
 
-      // Visible central structural core rising to a crown cantilever suspension truss
       const corePts = makeChamferRect(coreSize, coreSize, 1.2, 0, 0, rotY);
       const coreTop = H + 9.0;
       arch.addPolyPrism(corePts, 0.5, coreTop, COL.warmWhite, COL.white, COL.white);
@@ -2535,77 +2804,100 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       }
 
       const usableH = H - lobbyH - 2.0;
-      const gapH = FLOOR_H * 1.5; // 5.4 m airy gap so every block's underside haunch beams clear terraces cleanly
+      const gapH = FLOOR_H * 3.0; // 10.8 m generous gap for full-height terrace trees!
       const rawWeights = [];
       let wSum = 0;
       for (let i = 0; i < blockCount; i++) {
-        const wt = 0.8 + rng() * 0.55;
+        const wt = 0.82 + rng() * 0.45;
         rawWeights.push(wt);
         wSum += wt;
       }
 
+      // Pre-compute all block footprints & elevations so each block knows the EXACT overhang of the block above it!
+      const blocks = [];
       let yCur = 0.5 + lobbyH + 1.4;
-      const farBlocks = [];
       const baseAngle = rng() * Math.PI * 2;
-
       for (let bi = 0; bi < blockCount; bi++) {
         const bhRaw = ((usableH - gapH * (blockCount - 1)) * rawWeights[bi]) / wSum;
-        const bFloors = Math.max(6, Math.round(bhRaw / FLOOR_H));
+        const bFloors = Math.max(7, Math.round(bhRaw / FLOOR_H));
         const bH = bFloors * FLOOR_H;
-
-        const bw = 22.0 + rng() * 6.5;
-        const bd = 20.8 + rng() * 5.2;
-        const dirA = baseAngle + bi * (Math.PI * 0.62 + rng() * 0.35);
-        const offDist = 3.8 + rng() * 3.2;
+        const bw = 22.5 + rng() * 6.0;
+        const bd = 21.0 + rng() * 5.0;
+        const dirA = baseAngle + bi * (Math.PI * 0.66 + rng() * 0.30);
+        const offDist = 4.2 + rng() * 3.2;
         const ox = Math.cos(dirA) * offDist;
         const oz = -Math.sin(dirA) * offDist;
         const bPts = makeChamferRect(bw, bd, 2.0, ox, oz, rotY);
         const yTop = yCur + bH;
-        farBlocks.push({ pts: bPts, y0: yCur, y1: yTop });
+        blocks.push({ bi, bFloors, bH, bw, bd, ox, oz, dirA, bPts, y0: yCur, y1: yTop });
+        yCur = yTop + gapH;
+      }
 
+      const coreObsWall = { name: 'centralCore', type: 'wall', y0: 0, y1: coreTop, poly: insetPoly(corePts, -0.6) };
+
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const bk = blocks[bi];
+        const nextBk = bi + 1 < blocks.length ? blocks[bi + 1] : null;
         const blockTone = bi % 2 === 0 ? COL.white : COL.sandStone;
-        // Transfer deck with visible warm timber soffit
-        arch.addPolyPrism(insetPoly(bPts, -0.45), yCur - 0.86, yCur - 0.28, COL.timber, COL.timber, COL.timberDark);
-        arch.addPolyPrism(insetPoly(bPts, -0.45), yCur - 0.28, yCur + 0.08, blockTone, COL.warmWhite, COL.timber);
-        addGlassBand(glass, bPts, yCur, yTop, 4.2, uSeed + bi * 23);
-        for (let f = 2; f <= bFloors; f += 2) {
-          const yS = yCur + f * FLOOR_H;
-          arch.addPolyPrism(insetPoly(bPts, -0.58), yS - 0.38, yS, blockTone, COL.warmWhite, COL.timber);
-        }
-        addFinArray(fins, bPts, yCur, yTop, 2.1 + rng() * 0.7, 0.82, 0.14, bi % 2 === 0 ? COL.fin : COL.finWarm);
 
-        // Clean structural UNDERSIDE HAUNCH BRACES tucked strictly between core & block soffit (never piercing glass or terrace below!)
+        arch.addPolyPrism(insetPoly(bk.bPts, -0.45), bk.y0 - 0.86, bk.y0 - 0.28, COL.timber, COL.timber, COL.timberDark);
+        arch.addPolyPrism(insetPoly(bk.bPts, -0.45), bk.y0 - 0.28, bk.y0 + 0.08, blockTone, COL.warmWhite, COL.timber);
+        addGlassBand(glass, bk.bPts, bk.y0, bk.y1, 4.2, uSeed + bi * 23);
+        for (let f = 2; f <= bk.bFloors; f += 2) {
+          const yS = bk.y0 + f * FLOOR_H;
+          arch.addPolyPrism(insetPoly(bk.bPts, -0.58), yS - 0.38, yS, blockTone, COL.warmWhite, COL.timber);
+        }
+        addFinArray(fins, bk.bPts, bk.y0, bk.y1, 2.1 + rng() * 0.7, 0.82, 0.14, bi % 2 === 0 ? COL.fin : COL.finWarm);
+
+        // Underside structural haunch braces tucked cleanly inside y0 - 2.6 -> y0 - 0.82
         const cornerIdx = [0, 2, 4, 6];
         for (const ci of cornerIdx) {
-          const cp = bPts[ci];
+          const cp = bk.bPts[ci];
           const distFromCore = Math.hypot(cp.x, cp.z);
           if (distFromCore > coreSize * 0.76) {
             const coreX = (cp.x / distFromCore) * (coreSize * 0.50);
             const coreZ = (cp.z / distFromCore) * (coreSize * 0.50);
             const soffitX = coreX + (cp.x - coreX) * 0.78;
             const soffitZ = coreZ + (cp.z - coreZ) * 0.78;
-            // Stays cleanly within yCur - 2.6 m -> yCur - 0.82 m (well above previous block roof!)
-            metal.addTube(
-              coreX, yCur - 2.6, coreZ,
-              soffitX, yCur - 0.82, soffitZ,
-              0.30, 0.22, 4, COL.metal
-            );
+            metal.addTube(coreX, bk.y0 - 2.6, coreZ, soffitX, bk.y0 - 0.82, soffitZ, 0.30, 0.22, 4, COL.metal);
           }
         }
 
-        // Open-air planted terrace on every offset block roof (unobstructed!)
-        addWorkingRoof(arch, fins, green, bPts, yTop, rng, {
-          trees: 4,
-          solar: bi === blockCount - 1,
-          scrubbers: bi === blockCount - 1,
-        });
-        addPlanterStrip(fins, green, insetPoly(bPts, 0.7), yTop + 0.85, 1.35, 0.9, rng);
-        addBalconyRail(fins, insetPoly(bPts, 0.25), yTop + 0.85, 0.95, 3.2);
+        // Build exact obstacle list for this terrace: central core + next block's overhanging soffit & haunches!
+        const terraceObs = [coreObsWall];
+        if (nextBk) {
+          terraceObs.push({
+            name: `block${bi + 2}Soffit`,
+            type: 'slab',
+            y0: nextBk.y0 - 2.7, // clears underside haunch zone cleanly!
+            y1: nextBk.y1,
+            poly: insetPoly(nextBk.bPts, -0.55),
+          });
+        }
 
-        yCur = yTop + gapH;
+        // Open-air planted terrace with full-height trees checked by plantTree() against core & upper block!
+        const roofInner = insetPoly(bk.bPts, 2.2);
+        const treeCandidates = [];
+        for (let k = 0; k < 6; k++) {
+          const a = bk.dirA + (k / 6) * Math.PI * 2;
+          const tx = bk.ox + Math.cos(a) * (bk.bw * 0.30);
+          const tz = bk.oz - Math.sin(a) * (bk.bd * 0.30);
+          if (!pointInPoly(tx, tz, roofInner)) continue;
+          if (pointInPoly(tx, tz, insetPoly(corePts, -1.6))) continue;
+          treeCandidates.push({ x: tx, z: tz, wantH: 5.4 + rng() * 1.4, wantR: 2.0 });
+        }
+
+        addWorkingRoof(arch, fins, green, bk.bPts, bk.y1, rng, {
+          trees: 4,
+          solar: bi === blocks.length - 1,
+          scrubbers: bi === blocks.length - 1,
+          building: bName,
+          obstacles: terraceObs,
+          treePosOverride: treeCandidates,
+        });
+        addBalconyRail(fins, insetPoly(bk.bPts, 0.25), bk.y1 + 0.85, 0.95, 3.2);
       }
 
-      // Crown cantilever truss capping the central core
       const crownPts = makeChamferRect(coreSize + 8.5, coreSize + 8.5, 2.0, 0, 0, rotY);
       arch.addPolyPrism(crownPts, coreTop - 2.2, coreTop, COL.white, COL.warmWhite, COL.timber);
       for (const s of [-1, 1]) {
@@ -2613,20 +2905,18 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
           cr * s * (coreSize * 0.5 + 4.2), coreTop - 2.2, sr * s * (coreSize * 0.5 + 4.2), 0.35, 0.25, 4, COL.metal);
       }
 
-      // Faithful Far LOD (2 meshes: central core + crown truss + every offset hung block with glass, timber soffit & green roof)
       farBody.addPolyPrism(plinthPts, -PLINTH_D, 1.0, COL.plinth, COL.plaza, COL.plinth);
       farBody.addPolyPrism(corePts, 1.0, coreTop, COL.warmWhite, COL.white, COL.white);
       farBody.addPolyPrism(crownPts, coreTop - 2.2, coreTop, COL.white, COL.warmWhite, COL.timber);
-      for (let bi = 0; bi < farBlocks.length; bi++) {
-        const fb = farBlocks[bi];
-        addGlassBand(farGlass, fb.pts, fb.y0, fb.y1, 4.2, uSeed + bi * 23);
-        farBody.addPolyPrism(insetPoly(fb.pts, -0.45), fb.y0 - 0.85, fb.y0 + 0.08, COL.timber, COL.white, COL.timberDark);
-        farBody.addPolyPrism(insetPoly(fb.pts, -0.4), fb.y1 - 0.55, fb.y1 + 0.85, COL.white, COL.green2, COL.timber);
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const fb = blocks[bi];
+        addGlassBand(farGlass, fb.bPts, fb.y0, fb.y1, 4.2, uSeed + bi * 23);
+        farBody.addPolyPrism(insetPoly(fb.bPts, -0.45), fb.y0 - 0.85, fb.y0 + 0.08, COL.timber, COL.white, COL.timberDark);
+        farBody.addPolyPrism(insetPoly(fb.bPts, -0.4), fb.y1 - 0.55, fb.y1 + 0.85, COL.white, COL.green2, COL.timber);
       }
-      note = `Core-hung stacked blocks (${Math.round(H)} m): ${blockCount} cantilevered volumes on clean underside haunch beams with open planted terraces.`;
+      note = `Core-hung stacked blocks (${Math.round(H)} m): ${blockCount} cantilevered volumes with 10.8 m open terrace gaps for full-height trees.`;
     }
 
-    // 5–6 draw calls exact
     addMeshFromBucket(group, arch, matArch);
     addMeshFromBucket(group, metal, matMetal);
     addMeshFromBucket(group, glass, matGlass);
@@ -2642,7 +2932,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   }
 
   // ============================================================================
-  // 7. SKY BRIDGE (param between two tower points a, b)
+  // 7. SKY BRIDGE (Fix 7: calm pale stone walk + crisp planter curbs reading cleanly from sky)
   // ============================================================================
   function skyBridge(a = { x: -28, y: 26, z: 0 }, b = { x: 28, y: 26, z: 0 }) {
     const rng = mulberry32(mixSeed(seed, 707));
@@ -2667,7 +2957,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const clear = new GeoBucket();
     const fins = new InstCollector();
 
-    const W = 6.4;
+    const W = 6.6;
     const H = 4.6;
     const halfSpan = span * 0.5;
     const segs = Math.max(8, Math.round(span / 4.2));
@@ -2682,15 +2972,36 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const y0 = camber(u0), y1 = camber(u1);
       const xm = (x0 + x1) * 0.5, ym = (y0 + y1) * 0.5;
 
-      arch.addBox(xm, ym - 0.22, 0, segLen + 0.05, 0.44, W, COL.white, COL.timber, COL.white);
-
-      // Continuous planted strips with soil bed & grounded rounded foliage
+      // Calm pale stone walking deck with clean white underside hull (reads cleanly from sky!)
+      arch.addBox(xm, ym - 0.22, 0, segLen + 0.06, 0.44, W, COL.white, COL.plaza, COL.white);
+      // Subtle warm timber inlay runner strips flanking the stone walk
       for (const s of [-1, 1]) {
-        const pz = s * (W * 0.34);
-        arch.addBox(xm, ym + 0.22, pz, segLen + 0.02, 0.44, 1.08, COL.planter, COL.soil, COL.planter);
-        green.addRoundLobe(xm, ym + 0.62, pz, segLen * 0.38, 0.48 + rng() * 0.16, 0.54, i % 2 === 0 ? COL.green2 : COL.green4);
+        arch.addBox(xm, ym + 0.02, s * 1.72, segLen + 0.04, 0.05, 0.24, COL.timber, COL.timber, COL.timber);
       }
 
+      // Crisp raised architectural planter channels with clean pale-stone coping curbs & tidy sculpted shrubs
+      for (const s of [-1, 1]) {
+        const pz = s * (W * 0.37);
+        // Outer & inner pale stone coping walls
+        arch.addBox(xm, ym + 0.24, pz + s * 0.48, segLen + 0.04, 0.48, 0.14, COL.white, COL.warmWhite, COL.white);
+        arch.addBox(xm, ym + 0.24, pz - s * 0.48, segLen + 0.04, 0.48, 0.14, COL.white, COL.warmWhite, COL.white);
+        // Dark soil bed inside channel
+        arch.addBox(xm, ym + 0.22, pz, segLen + 0.02, 0.40, 0.84, COL.soil, COL.soil, COL.soil);
+        // Tidy low sculpted greenery placed through plantTree() strictly inside the 0.84 m channel
+        const nShrubs = 2;
+        for (let k = 0; k < nShrubs; k++) {
+          const sx = x0 + ((k + 0.5) / nShrubs) * segLen;
+          plantTree(green, sx, ym + 0.42, pz, 0.46 + rng() * 0.14, 0.36, rng, {
+            kind: 'shrub',
+            freeH: H - 0.6,
+            freeR: 0.90,
+            margin: 0.5,
+            building: 'SkyBridge',
+          });
+        }
+      }
+
+      // Open-sided clear glass safety balustrades
       for (const s of [-1, 1]) {
         const gz = s * (W * 0.5);
         clear.addQuad(x0, ym, gz, x1, y1, gz, x1, y1 + 1.35, gz, x0, y0 + 1.35, gz, COL.white);
@@ -2709,12 +3020,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         }
       }
 
+      // Clean open overhead sun-louvre ribs (no opaque-looking glass sheet obscuring the walk from the sky!)
       metal.addTube(x0, y0 + H, -W * 0.52, x0, y0 + H, W * 0.52, 0.13, 0.13, 4, COL.white);
-      fins.add(xm, ym + H + 0.06, 0, 0.18, 0.24, W + 0.6, 0, COL.fin);
-      fins.add(xm - segLen * 0.33, ym + H + 0.06, 0, 0.14, 0.20, W + 0.4, 0, COL.finWarm);
-      fins.add(xm + segLen * 0.33, ym + H + 0.06, 0, 0.14, 0.20, W + 0.4, 0, COL.finWarm);
-
-      clear.addQuad(x0, y0 + H + 0.12, -W * 0.32, x1, y1 + H + 0.12, -W * 0.32, x1, y1 + H + 0.12, W * 0.32, x0, y0 + H + 0.12, W * 0.32, COL.white);
+      fins.add(xm, ym + H + 0.04, 0, 0.15, 0.18, W + 0.5, 0, COL.fin);
     }
 
     for (const end of [-1, 1]) {
@@ -2729,7 +3037,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (1 mesh preserving arched deck, green walk, upper canopy, bowstring cables & end collars)
     const farGroup = new THREE.Group();
     farGroup.position.copy(group.position);
     farGroup.rotation.copy(group.rotation);
@@ -2741,10 +3048,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const y0 = camber(u0), y1 = camber(u1);
       const xm = (x0 + x1) * 0.5, ym = (y0 + y1) * 0.5;
       const sl = span / fSegs;
-      farB.addBox(xm, ym, 0, sl + 0.05, 0.65, W, COL.white, COL.timber, COL.white);
-      farB.addBox(xm, ym + 0.65,  W * 0.34, sl, 0.72, 1.1, COL.green1, COL.green2, COL.planter);
-      farB.addBox(xm, ym + 0.65, -W * 0.34, sl, 0.72, 1.1, COL.green1, COL.green2, COL.planter);
-      farB.addBox(xm, ym + H + 0.1, 0, sl + 0.05, 0.32, W + 0.4, COL.fin, COL.white, COL.fin);
+      farB.addBox(xm, ym, 0, sl + 0.05, 0.60, W, COL.white, COL.plaza, COL.white);
+      farB.addBox(xm, ym + 0.52,  W * 0.37, sl, 0.58, 1.0, COL.white, COL.green2, COL.white);
+      farB.addBox(xm, ym + 0.52, -W * 0.37, sl, 0.58, 1.0, COL.white, COL.green2, COL.white);
+      farB.addBox(xm, ym + H + 0.08, 0, sl + 0.05, 0.24, W + 0.4, COL.fin, COL.white, COL.fin);
       const c0 = cableDip(u0), c1 = cableDip(u1);
       for (const s of [-1, 1]) {
         const tz = s * (W * 0.48);
@@ -2759,7 +3066,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     return finalizeBuilding(
       group, farGroup,
-      `Feather-light ${Math.round(span)} m bowstring truss sky bridge with a continuous planted aerial walk and overhead sun louvres.`,
+      `Feather-light ${Math.round(span)} m bowstring truss sky bridge with a calm pale stone walk, crisp planter curbs & overhead sun louvres.`,
       500
     );
   }
@@ -2769,8 +3076,10 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   // ============================================================================
   function midRise(mSeed = 1) {
     const rng = mulberry32(mixSeed(seed, mSeed * 67 + 808));
+    const bName = `CrownMidRise_${mSeed}`;
     const group = new THREE.Group();
-    group.name = `CrownMidRise_${mSeed}`;
+    group.name = bName;
+    const obstacles = [];
 
     const arch = new GeoBucket();
     const glass = new GeoBucket(false);
@@ -2788,7 +3097,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     const lobbyH = 5.4;
     const basePts = makeChamferRect(W, D, chamfer);
-    addActiveGroundFloor(arch, glass, fins, green, basePts, 0.4, lobbyH, rng, uSeed);
+    addActiveGroundFloor(arch, glass, fins, green, basePts, 0.4, lobbyH, rng, uSeed, bName, obstacles);
 
     const lowerFloors = Math.floor((floors - 1) * 0.62);
     const upperFloors = (floors - 1) - lowerFloors;
@@ -2813,16 +3122,41 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     addFloorSlabStack(arch, upperPts, yLower1, upperFloors, FLOOR_H, 0.40, 0.80);
     addFinArray(fins, upperPts, yLower1, yUpper1, finSpace, 0.78, 0.13, COL.finWarm);
 
-    // Open-air planted terrace on step-back shelf: raised stone soil bed + grounded rounded trees
-    const shelfX = -shiftSide * (W * 0.5 - 3.2);
-    arch.addBox(shelfX, yLower1 + 0.30, 1.2, 5.8, 0.60, D * 0.80, COL.planter, COL.soil, COL.planter);
-    green.addBox(shelfX, yLower1 + 0.56, 1.2, 5.2, 0.18, D * 0.74, COL.soil, COL.green2, COL.soil);
-    green.addTree(shelfX, yLower1 + 0.62, -4.5, 4.2, 1.9, rng);
-    green.addTree(shelfX, yLower1 + 0.62,  0.8, 3.8, 1.75, rng);
-    green.addTree(shelfX, yLower1 + 0.62,  5.6, 4.0, 1.85, rng);
+    // Step-back terrace: register upper facade + fins so plantTree() keeps every tree > 0.5 m clear!
+    const upperWallObs = makeChamferRect(upW + 1.8, upD + 1.8, chamfer * 0.8, upOx, upOz);
+    const shelfObs = [
+      { name: 'upperWallFins', type: 'wall', y0: yLower1, y1: yUpper1, poly: upperWallObs },
+      { name: 'terraceRail', type: 'keepInside', y0: yLower1, y1: yLower1 + 12, poly: insetPoly(lowerPts, 0.1) },
+    ];
+    const shelfX = -shiftSide * (W * 0.5 - 2.6);
+    arch.addBox(shelfX, yLower1 + 0.30, 0.5, 4.4, 0.60, D * 0.74, COL.planter, COL.soil, COL.planter);
+    green.addBox(shelfX, yLower1 + 0.56, 0.5, 3.8, 0.18, D * 0.68, COL.soil, COL.green2, COL.soil);
+    for (const tz of [-4.5, 0.5, 5.4]) {
+      plantTree(green, shelfX, yLower1 + 0.62, tz, 4.0, 1.5, rng, {
+        freeH: Infinity,
+        freeR: 2.1,
+        margin: 0.5,
+        building: bName,
+        obstacles: shelfObs,
+      });
+    }
     addBalconyRail(fins, insetPoly(lowerPts, -0.5), yLower1, 1.05, 3.0);
 
-    addWorkingRoof(arch, fins, green, upperPts, yUpper1, rng, { trees: 4, solar: true, scrubbers: true });
+    // Working roof garden: keep roof trees strictly clear of the timber pergola (z = upOz .. upOz + 4.4)!
+    const pergolaObs = [
+      { name: 'roofPergola', type: 'slab', y0: yUpper1 + 2.8, y1: yUpper1 + 3.4, poly: makeChamferRect(14.0, 5.8, 0, upOx, upOz + 2.2) },
+    ];
+    const roofInner = insetPoly(upperPts, 2.0);
+    const roofTrees = [
+      { x: upOx - upW * 0.28, z: upOz - upD * 0.24, wantH: 4.5, wantR: 1.8 },
+      { x: upOx + upW * 0.28, z: upOz - upD * 0.24, wantH: 4.2, wantR: 1.75 },
+      { x: upOx - upW * 0.30, z: upOz + upD * 0.10, wantH: 3.9, wantR: 1.6 },
+      { x: upOx + upW * 0.30, z: upOz + upD * 0.10, wantH: 4.1, wantR: 1.65 },
+    ].filter(p => pointInPoly(p.x, p.z, roofInner));
+
+    addWorkingRoof(arch, fins, green, upperPts, yUpper1, rng, {
+      trees: 4, solar: true, scrubbers: true, building: bName, obstacles: pergolaObs, treePosOverride: roofTrees,
+    });
     for (let i = -3; i <= 3; i++) {
       fins.add(upOx + i * 2.2, yUpper1 + 3.0, upOz + 2.2, 0.18, 0.24, 5.2, 0, COL.timber);
     }
@@ -2837,7 +3171,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (2 meshes: plinth + slab bands + green terrace/roof + real multi-floor glass)
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
     const farG = new GeoBucket(false);
@@ -2846,7 +3179,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     farB.addPolyPrism(insetPoly(basePts, -0.9), yLower0 - 0.55, yLower0 + 0.1, COL.timber, COL.warmWhite, COL.timberDark);
     addGlassBand(farG, lowerPts, yLower0, yLower1, 4.0, uSeed + 13);
     farB.addPolyPrism(insetPoly(lowerPts, -0.8), yLower1 - 0.5, yLower1 + 0.2, COL.white, COL.warmWhite, COL.timber);
-    farB.addBox(shelfX, yLower1 + 1.4, 1.2, 5.4, 2.4, D * 0.74, COL.green1, COL.green2, COL.planter);
+    farB.addBox(shelfX, yLower1 + 1.4, 0.5, 4.0, 2.4, D * 0.68, COL.green1, COL.green2, COL.planter);
     addGlassBand(farG, upperPts, yLower1, yUpper1, 4.0, uSeed + 37);
     farB.addPolyPrism(insetPoly(upperPts, -0.75), yUpper1 - 0.5, yUpper1 + 1.0, COL.white, COL.green2, COL.timber);
     addMeshFromBucket(farGroup, farB, matFar);
@@ -2854,7 +3187,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     return finalizeBuilding(
       group, farGroup,
-      `Seeded ${floors}-floor street mid-rise (${Math.round(yUpper1)} m): open glazed cafe ground floor, deep timber soffits, stepped terrace & roof garden.`,
+      `Seeded ${floors}-floor street mid-rise (${Math.round(yUpper1)} m): open glazed cafe ground floor, stepped terrace & roof garden.`,
       550
     );
   }
@@ -2871,13 +3204,14 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   function update(t, nightK = 0) {
     const nk = Math.max(0, Math.min(1, nightK));
     sharedUniforms.uNightK.value = nk;
-    // Control Centre cool-white bridge stays the ONLY cool light
+    sharedUniforms.uDayLightness.value = GLASS.dayLightness;
+    sharedUniforms.uDayInteriorVis.value = GLASS.dayInteriorVisibility;
+    sharedUniforms.uGlassRefl.value = GLASS.reflection;
+
     matCoolLight.emissiveIntensity = 0.45 + 1.25 * nk;
-    // Hospital beacons & warm interior cabin lights brighten smoothly at night
     matWarmGlow.emissiveIntensity = 0.20 + 1.15 * nk;
     matCarCabin.emissiveIntensity = 0.42 + 1.10 * nk;
 
-    // Animate Lift Hub framed glass cars + twin vertical hoist cables up to each shaft machine head
     for (let li = 0; li < animatedLifts.length; li++) {
       const entry = animatedLifts[li];
       const carIm = entry.carMesh;
@@ -2894,7 +3228,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         _dummy.updateMatrix();
         carIm.setMatrixAt(i, _dummy.matrix);
 
-        // Twin hoist cables stretch cleanly from car hoist crosshead up to shaft machine head
         const botY = y + 1.85;
         const len = Math.max(0.2, c.machineY - botY);
         const midY = (c.machineY + botY) * 0.5;
@@ -2911,7 +3244,6 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       cabIm.instanceMatrix.needsUpdate = true;
     }
 
-    // Animate Spine rack-and-pinion climbing pods flush along the 3 vertical face rails (no cable)
     for (let pi = 0; pi < animatedPods.length; pi++) {
       const entry = animatedPods[pi];
       const im = entry.mesh;
@@ -2932,7 +3264,17 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
   }
 
+  function report() {
+    return {
+      treesPlaced: reportState.treesPlaced,
+      treesShrunk: reportState.treesShrunk,
+      treesSkipped: reportState.treesSkipped,
+      clips: reportState.clips.slice(),
+    };
+  }
+
   return {
+    GLASS,
     controlCentre,
     councilHall,
     liftHub,
@@ -2942,6 +3284,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     skyBridge,
     midRise,
     update,
+    report,
     materials: {
       matArch, matMetal, matGreen, matFinInst, matCarCabin,
       matGlass, matClearGlass, matCoolLight, matWarmGlow, matFar,

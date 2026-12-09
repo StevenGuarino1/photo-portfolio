@@ -3,16 +3,16 @@
 Names: Control Centre, Council Hall, Lift Hub, Hospital, Spine, Needle (tower A), Lattice (tower B),
 Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 
-## Round 39: look + clipping
-- [ ] Day glass back toward round 36 (light, see into rooms); night stays as round 38; day glass as settings
-- [ ] Remove the black bands on each floor (window texture: back to round 36 style)
-- [ ] Lattice: garden ceiling colour -> light stone, not wood
-- [ ] One plantTree() that checks headroom + room around; too small -> smaller tree -> shrub -> nothing
-- [ ] Fix all tree clipping (Control Centre, Council Hall roof, Lattice, Stack, everywhere)
-- [ ] Stack: bigger gaps between blocks (trees need height)
-- [ ] Council Hall: glass lantern clipping through the roof
-- [ ] Bridge: looks poor from above (path colour)
-- [ ] Self-check: kit reports clipping/clearance failures; lab shows the count (must be 0)
+## Round 39: look + clipping (done 12-09; clipping 0 by the kit's own check)
+- [x] Day glass back toward round 36 (light, see into rooms); night stays as round 38; day glass as settings
+- [x] Remove the black bands on each floor (window texture: back to round 36 style)
+- [x] Lattice: garden ceiling colour -> light stone, not wood
+- [x] One plantTree() that checks headroom + room around; too small -> smaller tree -> shrub -> nothing
+- [x] Fix all tree clipping (Control Centre, Council Hall roof, Lattice, Stack, everywhere)
+- [x] Stack: bigger gaps between blocks (trees need height)
+- [x] Council Hall: glass lantern clipping through the roof
+- [x] Bridge: looks poor from above (path colour)
+- [x] Self-check: kit reports clipping/clearance failures; lab shows the count (must be 0)
 
 ## Round 40: structure
 - [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top

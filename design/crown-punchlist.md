@@ -14,15 +14,18 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 - [x] Bridge: looks poor from above (path colour)
 - [x] Self-check: kit reports clipping/clearance failures; lab shows the count (must be 0)
 
-## Round 40: structure
+## Round 40: council hall redesign
+- [ ] Amphitheatre (public seating stair facing the city, chamber under it behind glass) + small circular glowing lantern on the top rim (landmark at night)
+
+## Round 41: structure
 - [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top
 - [ ] Sky-garden core = lift core (lift doors, lobby strip, exit door per floor); reusable liftCore()
 
-## Round 41: fill
+## Round 42: fill
 - [ ] Room furniture sets per building type: homes, offices, civic, hospital, control room
 - [ ] Patio set (grill, tables, shade sail, benches, planters, fountain); reusable patioSet()
 
-## Round 42: props system
+## Round 43: props system
 - [ ] Dense props everywhere, instanced, streamed within ~150-300 m of the player; flyers see none up high
 
 ## Then

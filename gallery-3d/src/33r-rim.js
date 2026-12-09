@@ -675,6 +675,11 @@ function buildRim(ctx) {
         const modFin = ((a + FIN_STEP * 0.5) % FIN_STEP) - FIN_STEP * 0.5;
         if (Math.abs(modFin) * RG < 14) nearFin = true;
       }
+      // (Claude 12-08) keep an ~80 m gap under the infinity lake's overflow (the future waterfall lands here)
+      if (C.land) {
+        const ga = ((88 - C.land.valleyAxisTh(2, 0.99)) * PI) / 180;
+        if (Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga))) * RG < 40) nearFin = true;
+      }
       if (!nearFin) propSpots.push(a);
     }
     const N_P = propSpots.length;

@@ -54,7 +54,7 @@ KEEP = {
 }
 RG = I["RG"]
 gh = lambda u, v: float(page.eval(f"{L}.city.H({u}, {v})"))  # ground height (city-local) at u, v
-VA = 225 * 3.14159265 / 180  # one of the valley spokes (C.valleys)
+VA = float(page.eval(f"{L}.city.valleys[0]")) * 3.14159265 / 180  # (Claude 12-08) the forest valley axis (C.valleys from the land plan)
 vu, vv = math.cos(VA), math.sin(VA)
 NEW = {
     # the new edge seen from inside, and the whole city from above

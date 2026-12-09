@@ -15,14 +15,22 @@ families govern from here; the crew ride the big lifts up from below each mornin
   CABLES / tension rods / exterior lattice frames. Weight is precious: light frames, thin shells, lots of air.
 - NO RAIN: open-sided floors, roofless terraces, floors that step out into space. Flat working roofs (gardens,
   solar skins, air-scrubber fins).
-- Keep the core towers' family colour: blue-tinted glass, pale structure; warm lit windows at night.
+- Colour (one family so the whole crown matches): LIGHT, GLASS, AIR. Clear to faintly warm glass, pale warm-white
+  structure and cables, light timber-tone soffits, and lots of living green (planted terraces, roof gardens) as the
+  life and colour. Alive and vibrant, not grey; no blue tint required. Warm lit windows at night.
 
 ## Build these (each its own builder function)
 1. CONTROL CENTRE (the bridge): low and wide (~6 floors, ~90 m across), the most important building; a big glass
    control floor on top looking out, always lit at night (calm cool-white, the only cool light).
 2. COUNCIL HALL: civic, dignified; a light floating roof on slim columns over an open hall.
-3. CENTRAL LIFT HUB: the station where the big lifts arrive from below; a cluster of glass lift shafts rising out
-   of a wide light canopy; built to sit in a plaza (give it a round paved plaza piece, ~140 m).
+3. CENTRAL LIFT HUB: the city's main vertical link; the big lifts run DOWN through the surface deck to every layer
+   below (service deck, farm halls, industry). Design: a ring of 8 large glass lift shafts (cars ~6 x 4 m, 30-40
+   people) around an open central atrium. Above ground the shafts rise ~30 m as clear glass tubes so you watch
+   the cars arrive, tied together at the top by a light cable-hung ring canopy. BELOW ground the shafts and atrium
+   continue down (param depth, show 80 m): the lab shows this as a cutaway under the pad, with a lower boarding
+   platform at the bottom, so the shafts clearly go somewhere. A calm, light gate line at the exits on the way UP
+   (the FOUNDATION's checkpoint). Sits in a round paved plaza piece (~140 m) with planting and seating.
+   Lift cars move up and down (export update(t) on the kit for this).
 4. MAIN HOSPITAL: calm, terraced, planted terraces, ~10 floors.
 5. THE SPINE: the tallest tower (param height, show at 600 m): a slender lattice mast that carries the dome-repair
    cranes; small climbing lift-pods with lights.
@@ -35,7 +43,7 @@ families govern from here; the crew ride the big lifts up from below each mornin
 - Deliver TWO new files:
   `crown-lab/crown-kit.js`: ES module, `export function makeCrownKit(THREE, { seed })` returning
      { controlCentre(), councilHall(), liftHub(), hospital(), spine(h), tower(variant, h, seed), skyBridge(a, b),
-       midRise(seed) } each returning a THREE.Group with userData.far = a 1-2 mesh cheap version, plus
+       midRise(seed), update(t) } each returning a THREE.Group with userData.far = a 1-2 mesh cheap version, plus
        userData.stats = { tris, drawCalls }. Seeded rng only (no Math.random). Shared materials (one set for the kit).
        Windows: one shared canvas texture + emissive for night. No THREE lights inside buildings.
   `crown-lab/index.html`: three.js 0.187 via importmap (https://unpkg.com/three@0.187.0/build/three.module.js and

@@ -61,8 +61,8 @@ say so at the top of your reply instead of working around it.
   away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
   (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
 - We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
-  Well Tower apartment are shelved (Steven decides later). The blue core towers keep their blue and height but get
-  redesigned (round 36 crown kit).
+  Well Tower apartment are shelved (Steven decides later). The core towers keep their height but get
+  redesigned (colour free) (round 36 crown kit).
 - Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
 - `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
   `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).

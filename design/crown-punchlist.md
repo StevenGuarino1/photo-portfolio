@@ -1,0 +1,35 @@
+# Crown punch list (Steven's notes; each round takes the top open items)
+
+Names: Control Centre, Council Hall, Lift Hub, Hospital, Spine, Needle (tower A), Lattice (tower B),
+Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
+
+## Round 39: look + clipping
+- [ ] Day glass back toward round 36 (light, see into rooms); night stays as round 38; day glass as settings
+- [ ] Remove the black bands on each floor (window texture: back to round 36 style)
+- [ ] Lattice: garden ceiling colour -> light stone, not wood
+- [ ] One plantTree() that checks headroom + room around; too small -> smaller tree -> shrub -> nothing
+- [ ] Fix all tree clipping (Control Centre, Council Hall roof, Lattice, Stack, everywhere)
+- [ ] Stack: bigger gaps between blocks (trees need height)
+- [ ] Council Hall: glass lantern clipping through the roof
+- [ ] Bridge: looks poor from above (path colour)
+- [ ] Self-check: kit reports clipping/clearance failures; lab shows the count (must be 0)
+
+## Round 40: structure
+- [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top
+- [ ] Sky-garden core = lift core (lift doors, lobby strip, exit door per floor); reusable liftCore()
+
+## Round 41: fill
+- [ ] Room furniture sets per building type: homes, offices, civic, hospital, control room
+- [ ] Patio set (grill, tables, shade sail, benches, planters, fountain); reusable patioSet()
+
+## Round 42: props system
+- [ ] Dense props everywhere, instanced, streamed within ~150-300 m of the player; flyers see none up high
+
+## Then
+- [ ] Split crown-kit.js into a shared style library + one file per building (before it gets too big for Gemini)
+- [ ] Style page (STYLE.md) + district settings cards; district rounds may not edit the library
+- [ ] Crown layout (doors facing streets; full-district cost check at 4K)
+- [ ] Judge final colours in the game's lighting, not only the lab's
+
+## Approved (frozen with reference shots)
+(none yet)

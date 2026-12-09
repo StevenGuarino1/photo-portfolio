@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sky City v2 — Round 36: Crown Building Kit Lab</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #dce6ee; color: #1f252b;
+    }
+    canvas { display: block; }
+
+    /* Clean architectural HUD */
+    #hud-top {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; gap: 12px; z-index: 10;
+    }
+    .panel {
+      pointer-events: auto;
+      background: rgba(248, 246, 241, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(30, 38, 46, 0.12);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 6px 20px rgba(20, 28, 36, 0.10);
+    }
+    body.night .panel {
+      background: rgba(20, 26, 36, 0.86);
+      border-color: rgba(220, 232, 245, 0.15);
+      color: #e9eef4;
+    }
+    #title-panel h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+    #title-panel p { font-size: 11.5px; opacity: 0.78; margin-top: 2px; }
+
+    #controls {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center;
+    }
+    button {
+      appearance: none; border: 1px solid rgba(30, 38, 46, 0.18);
+      background: rgba(255, 255, 255, 0.85); color: #1f252b;
+      border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.08s;
+    }
+    button:hover { background: #ffffff; border-color: rgba(30, 38, 46, 0.4); }
+    button.active { background: #2d5a4c; color: #f6f8f6; border-color: #2d5a4c; }
+    body.night button {
+      background: rgba(38, 48, 64, 0.9); color: #e6ecf2; border-color: rgba(220, 232, 245, 0.22);
+    }
+    body.night button:hover { background: rgba(54, 68, 90, 0.95); }
+    body.night button.active { background: #5a9c84; color: #0e141b; border-color: #7cc4aa; }
+
+    #perf-panel {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; line-height: 1.5; min-width: 188px; text-align: right;
+    }
+    #perf-panel .big { font-size: 15px; font-weight: 700; }
+
+    #focus-bar {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+      pointer-events: none; z-index: 10;
+    }
+    #focus-buttons {
+      display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;
+    }
+    #info-card {
+      max-width: 680px; margin: 0 auto; width: 100%;
+      display: flex; justify-content: space-between; align-items: center; gap: 14px;
+    }
+    #info-card .name { font-size: 13.5px; font-weight: 700; }
+    #info-card .note { font-size: 12px; opacity: 0.85; margin-top: 2px; line-height: 1.35; }
+    #info-card .stat {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; white-space: nowrap; text-align: right; opacity: 0.9; line-height: 1.45;
+    }
+
+    /* 3D projected labels */
+    #labels-layer {
+      position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5;
+    }
+    .b-label {
+      position: absolute; transform: translate(-50%, -100%);
+      background: rgba(248, 246, 241, 0.86);
+      border: 1px solid rgba(30, 38, 46, 0.16);
+      border-radius: 6px; padding: 3px 7px;
+      font-size: 11px; font-weight: 600; white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.10);
+      pointer-events: auto; cursor: pointer;
+    }
+    .b-label span { display: block; font-size: 9.5px; font-weight: 500; opacity: 0.72; }
+    body.night .b-label {
+      background: rgba(20, 26, 36, 0.84); color: #e8eef4;
+      border-color: rgba(220, 232, 245, 0.22);
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="labels-layer"></div>
+
+  <div id="hud-top">
+    <div id="title-panel" class="panel">
+      <h1>Sky City v2 — Crown Building Kit (Round 36)</h1>
+      <p>Light, glass, air &amp; living green &middot; Scale props beside every building: 1.8 m person &amp; 2.5 m narrow electric car</p>
+      <div id="controls">
+        <button id="btn-night">Night Mode</button>
+        <button id="btn-far">Far Versions (LOD)</button>
+        <button id="btn-spread">Spread 3× Seeded Towers</button>
+        <button id="btn-labels" class="active">Labels</button>
+        <button id="btn-sky">Sky View</button>
+        <button id="btn-eye">Street Eye (1.7 m)</button>
+        <button id="btn-cutaway">Lift Cutaway (-80 m)</button>
+      </div>
+    </div>
+
+    <div id="perf-panel" class="panel">
+      <div class="big"><span id="stat-fps">--</span> FPS</div>
+      <div>Draw calls: <strong id="stat-dc">--</strong></div>
+      <div>Triangles: <strong id="stat-tris">--</strong></div>
+      <div style="opacity:0.75;font-size:10.5px;">Kit sum: <span id="stat-kit">--</span></div>
+    </div>
+  </div>
+
+  <div id="focus-bar">
+    <div id="info-card" class="panel">
+      <div>
+        <div class="name" id="card-name">Crown Building Kit Overview</div>
+        <div class="note" id="card-note">Click any building button or floating label to focus. Use Street Eye (1.7 m) to inspect active ground floors and timber soffits, or Lift Cutaway to inspect the 80 m subterranean shafts.</div>
+      </div>
+      <div class="stat" id="card-stat">8 builders ready</div>
+    </div>
+    <div id="focus-buttons" class="panel"></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { makeCrownKit } from './crown-kit.js';
+
+    // ---------- Renderer & Scene ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const daySky = new THREE.Color(0xdbe6ef);
+    const nightSky = new THREE.Color(0x101826);
+    scene.background = daySky.clone();
+    scene.fog = new THREE.Fog(daySky.clone(), 900, 3200);
+
+    // One shared PMREM RoomEnvironment for crisp opaque tower glass reflections
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.85;
+
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 5500);
+    camera.position.set(10, 220, 620);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxDistance = 2400;
+    controls.minDistance = 4;
+    controls.target.set(20, 75, 0);
+    controls.update();
+
+    // ---------- Sun + Sky Light ONLY (constant light count; intensities fade smoothly) ----------
+    const hemiLight = new THREE.HemisphereLight(0xeef5fc, 0x9aa39b, 0.92);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.2);
+    sunLight.position.set(360, 520, 340);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 60;
+    sunLight.shadow.camera.far = 1800;
+    const sc = 560;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.00045;
+    scene.add(sunLight);
+
+    // ---------- Flat Pale Architectural Lab Pad (with Lift Hub circular cutaway hole) ----------
+    const LIFT_X = -215;
+    const LIFT_HOLE_R = 26.8;
+
+    function createPadTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#e6e2da';
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = 'rgba(90, 96, 102, 0.14)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= 512; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(70, 78, 86, 0.24)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, 512, 512);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(30, 14);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    const padW = 1220, padD = 540;
+    const padShape = new THREE.Shape();
+    padShape.moveTo(-padW / 2, -padD / 2);
+    padShape.lineTo( padW / 2, -padD / 2);
+    padShape.lineTo( padW / 2,  padD / 2);
+    padShape.lineTo(-padW / 2,  padD / 2);
+    padShape.closePath();
+
+    // Circular cutaway hole at (LIFT_X, 0) so the 80 m underground lift shafts drop visibly below ground
+    const hole = new THREE.Path();
+    hole.absarc(LIFT_X, 0, LIFT_HOLE_R, 0, Math.PI * 2, true);
+    padShape.holes.push(hole);
+
+    const padGeo = new THREE.ShapeGeometry(padShape, 36);
+    padGeo.rotateX(-Math.PI / 2);
+    // Normalize planar UVs in metres for crisp scale grid
+    const pPos = padGeo.attributes.position;
+    const pUv = padGeo.attributes.uv;
+    for (let i = 0; i < pPos.count; i++) {
+      pUv.setXY(i, pPos.getX(i) / 40, pPos.getZ(i) / 40);
+    }
+    const padMat = new THREE.MeshStandardMaterial({
+      map: createPadTexture(),
+      roughness: 0.90,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const padMesh = new THREE.Mesh(padGeo, padMat);
+    padMesh.position.y = -0.02;
+    padMesh.receiveShadow = true;
+    scene.add(padMesh);
+
+    // Subtle cutaway depth indicator rings beneath the Lift Hub pad (-20 m, -40 m, -60 m, -80 m)
+    const depthLineMat = new THREE.LineBasicMaterial({ color: 0x6a7885, transparent: true, opacity: 0.35 });
+    for (const dy of [-20, -40, -60, -80]) {
+      const pts = [];
+      for (let i = 0; i <= 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        pts.push(new THREE.Vector3(LIFT_X + Math.cos(a) * 38, dy, Math.sin(a) * 38));
+      }
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), depthLineMat));
+    }
+
+    // ---------- Scale Props beside each building: 1.8 m person & 2.5 m narrow electric car ----------
+    function makeScalePair(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+
+      // 1.8 m human figure (calm architectural silhouette)
+      const figMat = new THREE.MeshStandardMaterial({ color: 0x2f3b45, roughness: 0.7 });
+      const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.92, 8), figMat);
+      legs.position.set(0, 0.46, 0);
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.17, 0.56, 8), figMat);
+      torso.position.set(0, 1.18, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), figMat);
+      head.position.set(0, 1.62, 0);
+      g.add(legs, torso, head);
+
+      // 2.5 m narrow 1–2 seat electric car (FOUNDATION: narrow, thin wheels, NOT a bike)
+      const car = new THREE.Group();
+      car.position.set(2.4, 0, 0);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf0ede6, roughness: 0.35, metalness: 0.25 });
+      const cabinMat = new THREE.MeshStandardMaterial({ color: 0x3b4d5a, roughness: 0.12, metalness: 0.4 });
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.7 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.62, 1.08), bodyMat);
+      chassis.position.set(0, 0.54, 0);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.62, 0.94), cabinMat);
+      canopy.position.set(-0.08, 1.06, 0);
+      car.add(chassis, canopy);
+
+      const wGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.12, 12);
+      wGeo.rotateX(Math.PI / 2);
+      for (const wx of [-0.78, 0.78]) {
+        for (const wz of [-0.52, 0.52]) {
+          const w = new THREE.Mesh(wGeo, wheelMat);
+          w.position.set(wx, 0.32, wz);
+          car.add(w);
+        }
+      }
+      g.add(car);
+      g.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+      return g;
+    }
+
+    // ---------- Build All 8 Crown Kit Assets ----------
+    const kit = makeCrownKit(THREE, { seed: 36 });
+    const entries = [];
+    const nearRoot = new THREE.Group();
+    const farRoot = new THREE.Group();
+    farRoot.visible = false;
+    scene.add(nearRoot, farRoot);
+
+    function registerItem(id, label, building, x, z, eyeOffset, camDist, labelY) {
+      building.position.x += x;
+      building.position.z += z;
+      nearRoot.add(building);
+
+      const far = building.userData.far;
+      far.position.x += x;
+      far.position.z += z;
+      farRoot.add(far);
+
+      // Scale person (1.8 m) + narrow electric car (2.5 m) beside every building
+      scene.add(makeScalePair(x + eyeOffset.x, z + eyeOffset.z));
+
+      entries.push({
+        id, label, x, z, building, far,
+        eyePos: new THREE.Vector3(x + eyeOffset.x - 4, 1.7, z + eyeOffset.z + 10),
+        eyeTarget: new THREE.Vector3(x, Math.min(35, labelY * 0.35), z),
+        camPos: new THREE.Vector3(x + camDist * 0.42, camDist * 0.42 + labelY * 0.28, z + camDist),
+        camTarget: new THREE.Vector3(x, labelY * 0.42, z),
+        labelPos: new THREE.Vector3(x, labelY + 12, z),
+        stats: building.userData.stats,
+        note: building.userData.note,
+      });
+    }
+
+    // Row layout along X (generous breathing room so every silhouette reads clearly)
+    registerItem('control',  '1. Control Centre', kit.controlCentre(),            -470, 0, { x: 0,  z: 44 },  135, 38);
+    registerItem('council',  '2. Council Hall',   kit.councilHall(),              -355, 0, { x: 0,  z: 36 },  115, 25);
+    registerItem('lift',     '3. Central Lift Hub', kit.liftHub(80),            LIFT_X, 0, { x: 0,  z: 74 },  175, 44);
+    registerItem('hospital', '4. Main Hospital',  kit.hospital(),                  -65, 0, { x: 0,  z: 34 },  135, 40);
+    registerItem('midrise',  '8. Crown Mid-Rise', kit.midRise(7),                   32, 0, { x: 0,  z: 22 },  105, 48);
+
+    // Sky Bridge displayed at y = 26 m between two minimal reference tower-dock stubs on the lab pad
+    const bridgeX = 116;
+    const stubMat = new THREE.MeshStandardMaterial({ color: 0xd9d4ca, roughness: 0.78 });
+    for (const sx of [bridgeX - 30, bridgeX + 30]) {
+      const stub = new THREE.Mesh(new THREE.BoxGeometry(5, 38, 12), stubMat);
+      stub.position.set(sx, 19, 0);
+      stub.castShadow = true; stub.receiveShadow = true;
+      scene.add(stub);
+    }
+    const bridgeObj = kit.skyBridge({ x: -27.5, y: 26, z: 0 }, { x: 27.5, y: 26, z: 0 });
+    registerItem('bridge',   '7. Sky Bridge',     bridgeObj,                   bridgeX, 0, { x: 0,  z: 18 },   92, 34);
+
+    registerItem('towerA',   '6a. Tower: Cable Needle',  kit.tower('a', 290, 11),  206, 0, { x: 0,  z: 26 },  330, 315);
+    registerItem('towerB',   '6b. Tower: Lattice Garden',kit.tower('b', 270, 22),  282, 0, { x: 0,  z: 26 },  315, 280);
+    registerItem('towerC',   '6c. Tower: Hung Blocks',   kit.tower('c', 250, 33),  358, 0, { x: 0,  z: 26 },  300, 265);
+    registerItem('spine',    '5. The Spine (600 m)',     kit.spine(600),           468, 0, { x: 0,  z: 32 },  620, 615);
+
+    // ---------- "Spread 3 seeded towers of each variant" comparison group (built up front -> zero hitch) ----------
+    const spreadNear = new THREE.Group();
+    const spreadFar = new THREE.Group();
+    spreadNear.visible = false;
+    spreadFar.visible = false;
+    scene.add(spreadNear, spreadFar);
+
+    const spreadSpecs = [
+      // 2 additional seeded instances behind each primary variant A, B, C (total 3 of each variant!)
+      { v: 'a', h: 215, s: 102, x: 206, z: -95  },
+      { v: 'a', h: 385, s: 203, x: 206, z: -185 },
+      { v: 'b', h: 195, s: 114, x: 282, z: -95  },
+      { v: 'b', h: 355, s: 215, x: 282, z: -185 },
+      { v: 'c', h: 185, s: 126, x: 358, z: -95  },
+      { v: 'c', h: 340, s: 227, x: 358, z: -185 },
+    ];
+    for (const sp of spreadSpecs) {
+      const tw = kit.tower(sp.v, sp.h, sp.s);
+      tw.position.set(sp.x, 0, sp.z);
+      spreadNear.add(tw);
+      const tf = tw.userData.far;
+      tf.position.set(sp.x, 0, sp.z);
+      spreadFar.add(tf);
+    }
+
+    // ---------- UI: Focus Buttons, Info Card & Floating 3D Labels ----------
+    const focusBtnsEl = document.getElementById('focus-buttons');
+    const labelsLayer = document.getElementById('labels-layer');
+    const cardName = document.getElementById('card-name');
+    const cardNote = document.getElementById('card-note');
+    const cardStat = document.getElementById('card-stat');
+
+    let activeEntry = entries[2]; // default focus: Lift Hub / Overview
+    const labelElems = [];
+
+    // Smooth camera transition state (no per-frame allocations)
+    const camGoalPos = camera.position.clone();
+    const camGoalTgt = controls.target.clone();
+    let camLerpK = 0;
+
+    function flyTo(pos, tgt) {
+      camGoalPos.copy(pos);
+      camGoalTgt.copy(tgt);
+      camLerpK = 1.0;
+    }
+
+    function selectEntry(entry, doFly = true) {
+      activeEntry = entry;
+      cardName.textContent = entry.label;
+      cardNote.textContent = entry.note;
+      const s = entry.stats;
+      cardStat.innerHTML =
+        `Near: <strong>${s.tris.toLocaleString()}</strong> tris &middot; <strong>${s.drawCalls}</strong> DCs<br/>` +
+        `Far: <strong>${s.farTris.toLocaleString()}</strong> tris &middot; <strong>${s.farDrawCalls}</strong> DCs`;
+      for (const b of focusBtnsEl.querySelectorAll('button')) {
+        b.classList.toggle('active', b.dataset.id === entry.id);
+      }
+      if (doFly) flyTo(entry.camPos, entry.camTarget);
+    }
+
+    for (const entry of entries) {
+      const btn = document.createElement('button');
+      btn.textContent = entry.label;
+      btn.dataset.id = entry.id;
+      btn.addEventListener('click', () => selectEntry(entry, true));
+      focusBtnsEl.appendChild(btn);
+
+      const lbl = document.createElement('div');
+      lbl.className = 'b-label';
+      lbl.innerHTML = `${entry.label}<span>${entry.stats.tris.toLocaleString()} tris &middot; ${entry.stats.drawCalls} DCs</span>`;
+      lbl.addEventListener('click', () => selectEntry(entry, true));
+      labelsLayer.appendChild(lbl);
+      labelElems.push({ el: lbl, entry });
+    }
+
+    // Show sum of the 10 displayed kit items
+    function updateKitSum() {
+      let t = 0, d = 0;
+      for (const e of entries) {
+        t += showFar ? e.stats.farTris : e.stats.tris;
+        d += showFar ? e.stats.farDrawCalls : e.stats.drawCalls;
+      }
+      document.getElementById('stat-kit').textContent = `${t.toLocaleString()} tris / ${d} DCs`;
+    }
+
+    // ---------- Toggles & Camera Buttons ----------
+    let nightTarget = 0;
+    let nightCurrent = 0;
+    let showFar = false;
+    let showSpread = false;
+    let showLabels = true;
+
+    const btnNight = document.getElementById('btn-night');
+    const btnFar = document.getElementById('btn-far');
+    const btnSpread = document.getElementById('btn-spread');
+    const btnLabels = document.getElementById('btn-labels');
+
+    btnNight.addEventListener('click', () => {
+      nightTarget = nightTarget > 0.5 ? 0 : 1;
+      btnNight.classList.toggle('active', nightTarget > 0.5);
+      document.body.classList.toggle('night', nightTarget > 0.5);
+    });
+
+    function syncVisibility() {
+      nearRoot.visible = !showFar;
+      farRoot.visible = showFar;
+      spreadNear.visible = showSpread && !showFar;
+      spreadFar.visible = showSpread && showFar;
+      updateKitSum();
+    }
+
+    btnFar.addEventListener('click', () => {
+      showFar = !showFar;
+      btnFar.classList.toggle('active', showFar);
+      syncVisibility();
+    });
+
+    btnSpread.addEventListener('click', () => {
+      showSpread = !showSpread;
+      btnSpread.classList.toggle('active', showSpread);
+      syncVisibility();
+      if (showSpread) {
+        flyTo(new THREE.Vector3(282, 240, 290), new THREE.Vector3(282, 115, -85));
+      }
+    });
+
+    btnLabels.addEventListener('click', () => {
+      showLabels = !showLabels;
+      btnLabels.classList.toggle('active', showLabels);
+      labelsLayer.style.display = showLabels ? 'block' : 'none';
+    });
+
+    document.getElementById('btn-sky').addEventListener('click', () => {
+      flyTo(new THREE.Vector3(10, 310, 740), new THREE.Vector3(10, 75, 0));
+    });
+
+    document.getElementById('btn-eye').addEventListener('click', () => {
+      flyTo(activeEntry.eyePos, activeEntry.eyeTarget);
+    });
+
+    document.getElementById('btn-cutaway').addEventListener('click', () => {
+      selectEntry(entries[2], false);
+      flyTo(new THREE.Vector3(LIFT_X + 68, -28, 92), new THREE.Vector3(LIFT_X, -38, 0));
+    });
+
+    controls.addEventListener('start', () => { camLerpK = 0; });
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    selectEntry(entries[0], false);
+    updateKitSum();
+
+    // ---------- Animation & Performance Readout Loop ----------
+    const _proj = new THREE.Vector3();
+    const _tmpCol = new THREE.Color();
+    const sunDayCol = new THREE.Color(0xfff6e8);
+    const sunNightCol = new THREE.Color(0x88a8d4);
+    const hemiSkyDay = new THREE.Color(0xeef5fc);
+    const hemiSkyNight = new THREE.Color(0x1f2e47);
+    const hemiGndDay = new THREE.Color(0x9aa39b);
+    const hemiGndNight = new THREE.Color(0x141a24);
+
+    const fpsEl = document.getElementById('stat-fps');
+    const dcEl = document.getElementById('stat-dc');
+    const trisEl = document.getElementById('stat-tris');
+    let frames = 0, lastStatT = performance.now();
+    const startT = performance.now();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const t = (now - startT) * 0.001;
+
+      // Smooth Day <-> Night transition
+      nightCurrent += (nightTarget - nightCurrent) * 0.06;
+      const nk = nightCurrent;
+
+      _tmpCol.copy(daySky).lerp(nightSky, nk);
+      scene.background.copy(_tmpCol);
+      scene.fog.color.copy(_tmpCol);
+
+      sunLight.color.copy(sunDayCol).lerp(sunNightCol, nk);
+      sunLight.intensity = THREE.MathUtils.lerp(2.2, 0.32, nk);
+      hemiLight.color.copy(hemiSkyDay).lerp(hemiSkyNight, nk);
+      hemiLight.groundColor.copy(hemiGndDay).lerp(hemiGndNight, nk);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.36, nk);
+      scene.environmentIntensity = THREE.MathUtils.lerp(0.85, 0.22, nk);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(1.05, 1.15, nk);
+
+      // Update Crown Kit (interior glass nightK + Lift Hub cars + Spine pods)
+      kit.update(t, nk);
+
+      // Smooth focus camera transition
+      if (camLerpK > 0.005) {
+        camera.position.lerp(camGoalPos, 0.09);
+        controls.target.lerp(camGoalTgt, 0.09);
+        camLerpK *= 0.92;
+      }
+      controls.update();
+
+      renderer.render(scene, camera);
+
+      // Update projected 3D labels
+      if (showLabels) {
+        const w = window.innerWidth, h = window.innerHeight;
+        for (let i = 0; i < labelElems.length; i++) {
+          const item = labelElems[i];
+          _proj.copy(item.entry.labelPos).project(camera);
+          if (_proj.z > 1 || _proj.x < -1.1 || _proj.x > 1.1 || _proj.y < -1.1 || _proj.y > 1.1) {
+            item.el.style.display = 'none';
+          } else {
+            item.el.style.display = 'block';
+            item.el.style.left = `${(_proj.x * 0.5 + 0.5) * w}px`;
+            item.el.style.top = `${(-_proj.y * 0.5 + 0.5) * h}px`;
+          }
+        }
+      }
+
+      // Perf readout (4x per second)
+      frames++;
+      if (now - lastStatT >= 250) {
+        const fps = Math.round((frames * 1000) / (now - lastStatT));
+        fpsEl.textContent = fps;
+        dcEl.textContent = renderer.info.render.calls;
+        trisEl.textContent = renderer.info.render.triangles.toLocaleString();
+        frames = 0;
+        lastStatT = now;
+      }
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

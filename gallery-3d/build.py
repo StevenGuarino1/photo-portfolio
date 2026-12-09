@@ -48,6 +48,11 @@ def build(test=False):
     parts = sorted(glob.glob(os.path.join(HERE, "src", "*")))
     head = open(parts[0], encoding="utf-8").read()
     js = "\n".join(open(p, encoding="utf-8").read() for p in parts[1:])
+    # (Claude 12-09) The crown building kit is ONE shared library: crown-lab/crown-kit.js is used as-is by the lab and
+    # appended here (export dropped) so the game calls makeCrownKit(THREE, {seed}) without a copy to keep in sync.
+    kit_js = os.path.join(HERE, "..", "crown-lab", "crown-kit.js")
+    if os.path.exists(kit_js):
+        js += "\n" + open(kit_js, encoding="utf-8").read().replace("export function makeCrownKit", "function makeCrownKit", 1)
     photos = photo_data()
     js = js.replace("/*PHOTOS*/[]", json.dumps(photos, ensure_ascii=False))
     importmap = """<script type="importmap">

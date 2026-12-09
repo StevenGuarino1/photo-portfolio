@@ -4,6 +4,7 @@
   add --dry to only test that every block fits.
 
 Reply formats understood:
+  NEWFILE: path    then one fenced block holding the WHOLE file (new game file, or a full replacement).
   FUNCTION: name   then a ```js fence holding the WHOLE new `function name(...) {...}` -> replaces that function
                    inside crown-lab/crown-kit.js (or appends it before `function update(` if it is new).
   FILE: crown-lab/x  then <<<<<<< SEARCH / ======= / >>>>>>> REPLACE blocks (exact, then ignoring line-end spaces).
@@ -62,6 +63,10 @@ def main():
             files[KIT] = src[:k] + body + '\n\n' + src[k:]
             done.append(f'function {name} added')
 
+    for m in re.finditer(r'^NEWFILE:\s*`?([\w./-]+)`?\s*\n```\w*\n(.*?)\n```', reply, re.M | re.S):
+        files[m.group(1)] = m.group(2).rstrip() + '\n'
+        done.append(f'{m.group(1)}: new/whole file')
+
     cur = None
     for m in re.finditer(r'^FILE:\s*`?([\w./-]+)`?|<<<<<<< SEARCH\n(.*?)\n=======\n(.*?)\n?>>>>>>> REPLACE', reply, re.M | re.S):
         if m.group(1):
@@ -87,13 +92,20 @@ def main():
         print('DRY RUN OK'); return
     for rel, text in files.items():
         p = ROOT / rel
-        shutil.copy(p, str(p) + '.bak')
+        if p.exists():
+            shutil.copy(p, str(p) + '.bak')
         p.write_text(text, encoding='utf-8', newline='\n')
     chk = subprocess.run(['node', '--check', str(ROOT / KIT)], capture_output=True, text=True)
     if chk.returncode:
         print('SYNTAX ERROR, restoring the old files:\n' + chk.stderr[-800:])
         for rel in files: shutil.copy(str(ROOT / rel) + '.bak', ROOT / rel)
         sys.exit(1)
+    if any(rel.startswith('gallery-3d/') for rel in files):
+        print('Game files changed: building the game (python -I build.py --test)...')
+        b = subprocess.run([sys.executable, '-I', 'build.py', '--test'], cwd=ROOT / 'gallery-3d', capture_output=True, text=True)
+        print((b.stdout + b.stderr)[-600:])
+        print('Built. Open the game, fly to the city centre, and paste Claude these lines + a screenshot or two.')
+        return
     print('Installed. Taking shots (about 5 minutes; keep games closed)...')
     out = Path(sys.argv[1]).resolve().parent / 'shots'
     subprocess.run([sys.executable, '-I', str(ROOT / 'crown-lab' / 'shots.py'), str(out)], cwd=ROOT)

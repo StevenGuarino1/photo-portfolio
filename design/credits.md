@@ -12,6 +12,8 @@
 - Gemini: built every crown building's geometry from the prompts (rounds 36-41).
 
 ## Efficiency / process ideas
+- Steven: get the world moving before polishing (layout round before more detail); keep a brain folder any AI can read.
+- Claude: crown kit is ONE shared library (game build pulls crown-lab/crown-kit.js, no copies); installer handles new game files + rebuilds.
 - Steven: hand big work to Gemini to save Claude usage; refine prompts before sending; one district per round.
 - Claude: install_round.py (one command install + shots, refuses cut-off replies), budget check + REVIEW.png sheet.
 - Claude: fixed-camera shots.py + kit.report() self-check after missing clipping once (Steven caught it).

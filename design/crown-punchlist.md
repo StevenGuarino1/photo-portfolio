@@ -18,15 +18,18 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 - [x] Amphitheatre (public seating stair facing the city, chamber under it behind glass) + small circular glowing lantern on the top rim (landmark at night)
 - Later, maybe: lantern's bright top ring is hidden under its roof overhang; tiered shrubs are small lumps
 
-## Round 41: structure (prompt sent 12-09)
+## Round 41: structure (done 12-09; Spine fixed by Claude after: big misting fans, clear materials)
 - [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top
 - [ ] Sky-garden core = lift core (lift doors, lobby strip, exit door per floor); reusable liftCore()
 
-## Round 42: fill
+## Round 42: CROWN LAYOUT IN THE GAME (prompt ready 12-09; Steven: get the world moving first)
+- [ ] Crown district placed in the real game (33c-crown-district.js), Spine replaces Seven Spires, streamed near versions
+
+## Round 43: fill
 - [ ] Room furniture sets per building type: homes, offices, civic, hospital, control room
 - [ ] Patio set (grill, tables, shade sail, benches, planters, fountain); reusable patioSet()
 
-## Round 43: props system
+## Round 44: props system
 - [ ] Dense props everywhere, instanced, streamed within ~150-300 m of the player; flyers see none up high
 
 ## Then
@@ -40,3 +43,4 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 
 ## Redesign wishlist (Steven, later; one building per round, after rounds 41-43)
 - (add a line whenever a building bugs you)
+- Lattice sky garden: big bare timber floor, needs benches/planters (props round)

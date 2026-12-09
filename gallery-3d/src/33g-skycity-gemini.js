@@ -89,12 +89,15 @@
     const OLDHILL = { c: [485, 875], r: 340, top: 40 };
     const BOWL = { c: [-468, -599], r0: 120, r1: 420, depth: 46 };
     // Organic Sky Well canyon mouth (~2.67x area of old r=160 circle; smooth irregular silhouette)
-    const WELL = { c: [-515, 855], r: 260, ro: 263.5 };
-    const wellR = (a) => 260
-      + 30 * Math.sin(2 * a + 0.55)
-      + 22 * Math.cos(3 * a - 0.85)
-      + 14 * Math.sin(4 * a + 1.9)
-      + 8 * Math.cos(5 * a + 0.4);
+    // (Claude 12-08) Moved ~140 m out along the NW ridge (was c [-515, 855], ~600 m across, touching Downtown) and
+    // reshaped to an oval lying along the ridge (~440 x 360 m) with a gently organic edge. Everything (shaft, hull
+    // hole, glass floor, plaza ring, the apartment on its rim) is built from WELL.c + wellR.
+    const WELL = { c: [-587.1, 977.2], r: 200, ro: 203.5 };
+    const WELL_PHI = Math.atan2(977.2, -587.1); // the ridge direction
+    const wellR = (a) => {
+      const ca = Math.cos(a - WELL_PHI) / 220, sa = Math.sin(a - WELL_PHI) / 180;
+      return 1 / Math.sqrt(ca * ca + sa * sa) + 10 * Math.sin(3 * a + 0.7) + 6 * Math.cos(5 * a - 0.4);
+    };
     const wellRo = (a) => wellR(a) + 3.5;
     const wellMargin = (u, v) => {
       const du = u - WELL.c[0], dv = v - WELL.c[1];
@@ -106,7 +109,8 @@
     };
     const wellGLSL = `
       float wellR(float a) {
-        return 260.0 + 30.0 * sin(2.0 * a + 0.55) + 22.0 * cos(3.0 * a - 0.85) + 14.0 * sin(4.0 * a + 1.9) + 8.0 * cos(5.0 * a + 0.4);
+        float ca = cos(a - ${WELL_PHI.toFixed(6)}) / 220.0, sa = sin(a - ${WELL_PHI.toFixed(6)}) / 180.0;
+        return 1.0 / sqrt(ca * ca + sa * sa) + 10.0 * sin(3.0 * a + 0.7) + 6.0 * cos(5.0 * a - 0.4);
       }
       float wellMarginXZ(vec2 p) {
         vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)}))) - vec2(${WELL.c[0].toFixed(2)}, ${WELL.c[1].toFixed(2)});
@@ -969,6 +973,7 @@
     // (Claude 12-08, round 31 install) The seam offset is a SMOOTH FIELD: the old-minus-new height gap is sampled at
     // points along the kept-zone edge and blended by inverse distance, so it can never jump. Gemini's nearest-edge
     // projection flipped between the Downtown edge (+55 m) and the Sky Well margin (~0 m) and left 20 m steps.
+    const HoldK = (u, v) => (downD(u, v) <= 0 ? Hold(u, v) : 0); // (Claude 12-08) the Sky Well ring is level (y 0)
     const seamPts = [];
     for (let ai = 0; ai < 720; ai++) {
       const a = (ai / 720) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -979,7 +984,7 @@
           let lo = r - 5, hi = r;
           for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2; if (keepD(ca * m, sa * m) <= 0) lo = m; else hi = m; }
           const u0 = ca * hi, v0 = sa * hi;
-          seamPts.push(u0, v0, Hold(u0, v0) - land.height(u0, v0));
+          seamPts.push(u0, v0, HoldK(u0, v0) - land.height(u0, v0));
         }
         prev = k;
       }
@@ -995,7 +1000,7 @@
     };
     const Hseam = (u, v) => {
       const kd = keepD(u, v);
-      if (kd <= 0) return Hold(u, v);
+      if (kd <= 0) return HoldK(u, v);
       const L = land.height(u, v);
       if (kd >= 900) return L;
       const r = Math.hypot(u, v);
@@ -1011,9 +1016,9 @@
     const H = C.clear
       ? (u, v) => {
           const kd = keepD(u, v);
-          if (kd <= 0) return Hold(u, v);
+          if (kd <= 0) return HoldK(u, v);
           const hs = land.streamCarve(u, v, Hseam(u, v));
-          return kd < 60 ? Hold(u, v) + (hs - Hold(u, v)) * sm(kd / 60) : hs; // (Claude) no step at the kept-zone edge
+          return kd < 60 ? HoldK(u, v) + (hs - HoldK(u, v)) * sm(kd / 60) : hs; // (Claude) no step at the kept-zone edge
         }
       : (u, v) => Hold(u, v) + moundY(Math.hypot(u, v));
     C.H = H;
@@ -3474,6 +3479,7 @@
           const a = (i / 8) * Math.PI * 2 + 0.2, rho = C.R * 0.62;
           const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
           const n = dir.clone().multiplyScalar(kSlope).add(new THREE.Vector3(0, -1, 0)).normalize();
+          if (wellMargin(dir.x * rho * D.x + dir.z * rho * D.y, dir.x * rho * P.x + dir.z * rho * P.y) < 110) continue; // (Claude) not in the well hole
           const v = add(new THREE.Mesh(new THREE.CircleGeometry(95, 40), ventM), 1);
           v.position.copy(dir.clone().multiplyScalar(rho)).setY(coneY(rho)).addScaledVector(n, 2);
           v.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);

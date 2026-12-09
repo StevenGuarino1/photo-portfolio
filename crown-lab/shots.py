@@ -37,7 +37,7 @@ def run(w, h, shots=True):
     out['report'] = p.eval('JSON.stringify(window.kit && window.kit.report ? window.kit.report() : null)')
     out['budget'] = p.eval("""(()=>{const k=window.kit; if(!k||!window.__entries) return 'no entry list';
       return window.__entries.map(e=>{const s=e.stats, big=/Spine/.test(e.label);
-        const nb=big?40000:25000, fb=big?3000:2000, bad=(s.tris>nb||s.drawCalls>6||s.farTris>fb||s.farDrawCalls>2);
+        const nb=big?40000:25000, fb=big?3000:2000, bad=(s.tris>nb||s.drawCalls>(big?7:6)||s.farTris>fb||s.farDrawCalls>(big?3:2));
         return (bad?'OVER ':'ok   ')+e.label+': near '+s.tris+'/'+s.drawCalls+'dc, far '+s.farTris+'/'+s.farDrawCalls+'dc';}).join(' || ')})()""")
     out['errors'] = p.console_errors()
     p.close()

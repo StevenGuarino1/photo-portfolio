@@ -1,6 +1,8 @@
 # Who thought of what (Steven / Claude / Gemini). Newest first. Add a line whenever an idea lands.
 
 ## Building ideas
+- Steven: Spine fans must be big enough to read from far; make materials obvious (steel, black power, ducts, water by colour); mist spray behind the fans to humidify the dome.
+- Claude: glowing cable collars in a slow climbing wave (replacing thin pulses); mist warm-lit at night like light beams.
 - Steven: Spine must do something essential (became the dome's tent pole + vital trunks); lift core with exit door per floor.
 - Claude: Spine night "heartbeat" (light pulses climbing the trunks); hub as an umbrella top pressing into the glass.
 - Steven: council as amphitheatre with a small circular glowing lantern landmark.

@@ -619,7 +619,7 @@
     document.getElementById('btn-hub').addEventListener('click', () => {
       const se = entries.find(e => e.id === 'spine');
       if (se) selectEntry(se, false);
-      flyTo(new THREE.Vector3(SPINE_X + 74, 1038, 80), new THREE.Vector3(SPINE_X, 1086, 0));
+      flyTo(new THREE.Vector3(SPINE_X + 150, 985, 175), new THREE.Vector3(SPINE_X, 1045, 0)); // (Claude r41b) frames fans, mist + hub
     });
 
     document.getElementById('btn-skygarden').addEventListener('click', () => {

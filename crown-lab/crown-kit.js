@@ -721,6 +721,34 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     metalness: 0.06,
   });
 
+  // (Claude r41b) Spine fan mist: streaky white plume, scrolls outward in update(); warm-lit at night
+  function createMistTextures() {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 128);
+    const r = mulberry32((seed ^ 0x5151) >>> 0);
+    for (let i = 0; i < 80; i++) {
+      g.fillStyle = `rgba(140,160,185,${(0.10 + r() * 0.28).toFixed(2)})`;
+      g.fillRect(r() * 64, r() * 128, 2 + r() * 6, 10 + r() * 40);
+    }
+    const streak = new THREE.CanvasTexture(c);
+    streak.wrapS = streak.wrapT = THREE.RepeatWrapping;
+    streak.colorSpace = THREE.SRGBColorSpace;
+    const ca = document.createElement('canvas'); ca.width = 4; ca.height = 128;
+    const ga = ca.getContext('2d');
+    const grd = ga.createLinearGradient(0, 0, 0, 128); // canvas top = far end of the plume
+    grd.addColorStop(0, '#000'); grd.addColorStop(0.5, '#4a4a4a'); grd.addColorStop(0.9, '#ffffff'); grd.addColorStop(1, '#9a9a9a');
+    ga.fillStyle = grd; ga.fillRect(0, 0, 4, 128);
+    const fade = new THREE.CanvasTexture(ca);
+    return { streak, fade };
+  }
+  const mistTex = createMistTextures();
+  const matMist = new THREE.MeshBasicMaterial({
+    color: 0xeef5ff, map: mistTex.streak, alphaMap: mistTex.fade,
+    transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const MIST_DAY = new THREE.Color(0xeef5ff), MIST_NIGHT = new THREE.Color(0xffd6a0);
+
   // Far-LOD shared material (opaque vertex-colored)
   const matFar = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -2446,10 +2474,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     // Proportions scaled cleanly from H (supports 600–1300 m)
     const hubR = Math.min(38, Math.max(26, H * 0.030));      // 66 m across at H=1100
-    const yFan = H - 20.5;
-    const fanCount = 8;
-    const fanR = Math.min(7.4, Math.max(5.8, hubR * 0.205)); // ~13.5 m diameter at H=1100
-    const rFanRing = hubR * 0.70;                            // ~23.1 m ring radius
+    // (Claude r41b) 6 BIG fans hung below the hub so they read from kilometres away
+    const yFan = H - 62;
+    const fanCount = 6;
+    const fanR = Math.min(13, Math.max(7.5, hubR * 0.32));   // ~21 m diameter at H=1100
+    const rFanRing = hubR * 0.9;                             // ~30 m ring radius
     const domeY = (r) => H + 0.20 - (r * r) / 2500;          // gentle dome crown curvature
 
     const arch = new GeoBucket();
@@ -2468,6 +2497,28 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     const glowStatic = [];
     const pulseColorBright = new THREE.Color(0xffe09a);
     const pulseColorSoft   = new THREE.Color(0xd99b4a);
+    // (Claude r41b) Read-at-a-glance materials: steel structure, black power, silver air ducts, blue water
+    const STEEL = new THREE.Color(0x646d76), STEEL_LT = new THREE.Color(0x8a939b);
+    const POWER = new THREE.Color(0x151618), WATER = new THREE.Color(0x2c72bd);
+    const DUCT = new THREE.Color(0xc9cdd1), DUCT_BAND = new THREE.Color(0x8f969d);
+    const yPlenum = yFan + 1.2;
+    const yWater = yPlenum - 2.4;
+    function addMistCone(bucket, cx, cy, cz, ax, ay, az, r0, r1, L, segs) {
+      let ux = az, uz = -ax; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+      const vx = ay * uz, vy = az * ux - ax * uz, vz = -ay * ux;
+      for (const [k0, k1, kl] of [[1, 1, 1], [0.55, 0.6, 0.75]]) {
+        const a0 = r0 * k0, a1 = r1 * k1, l = L * kl;
+        for (let i = 0; i < segs; i++) {
+          const t0 = (i / segs) * Math.PI * 2, t1 = ((i + 1) / segs) * Math.PI * 2;
+          const d0x = ux * Math.cos(t0) + vx * Math.sin(t0), d0y = vy * Math.sin(t0), d0z = uz * Math.cos(t0) + vz * Math.sin(t0);
+          const d1x = ux * Math.cos(t1) + vx * Math.sin(t1), d1y = vy * Math.sin(t1), d1z = uz * Math.cos(t1) + vz * Math.sin(t1);
+          const ex = cx + ax * l, ey = cy + ay * l, ez = cz + az * l;
+          bucket.addQuad(cx + d0x * a0, cy + d0y * a0, cz + d0z * a0, cx + d1x * a0, cy + d1y * a0, cz + d1z * a0,
+            ex + d1x * a1, ey + d1y * a1, ez + d1z * a1, ex + d0x * a1, ey + d0y * a1, ez + d0z * a1,
+            COL.white, (i / segs) * 4, 0, ((i + 1) / segs) * 4, 1);
+        }
+      }
+    }
 
     // =========================================================================
     // 1. BASE: OPEN CUTAWAY SHAFT + GLAZED ENGINEERING HALL + TRIPOD FEET
@@ -2555,43 +2606,41 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const a = legAngles[k];
       const footX = Math.cos(a) * 24.0, footZ = -Math.sin(a) * 24.0;
       const hipX = Math.cos(a) * chordR(20), hipZ = -Math.sin(a) * chordR(20);
-      arch.addTube(footX, 0.8, footZ, hipX, 20.0, hipZ, 1.60, 1.12, 6, COL.white);
+      arch.addTube(footX, 0.8, footZ, hipX, 20.0, hipZ, 1.60, 1.12, 6, STEEL);
       arch.addBox(footX, 2.0, footZ, 4.8, 3.4, 4.8, COL.plinth, COL.white, COL.plinth);
     }
 
     // =========================================================================
     // 2. BUNDLED VERTICAL TRUNKS (from cutaway shaft y=-24 up to top plenum)
     // =========================================================================
-    const yPlenum = H - 24.5;
-    // 3 big pale AIR DUCTS (~3.5 m diameter) feeding the dome circulation fans
+    // 3 silver AIR DUCTS (3.7 m) with ribbed bands every 12 m, into the plenum ring under the fans
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k] + Math.PI / 3;
-      const dx = Math.cos(a) * 3.35, dz = -Math.sin(a) * 3.35;
-      arch.addCyl(dx, shaftBot, dz, 1.75, 1.75, yPlenum, 10, COL.coolStone, COL.white, COL.metalMid, true);
+      const dx = Math.cos(a) * 3.5, dz = -Math.sin(a) * 3.5;
+      arch.addCyl(dx, shaftBot, dz, 1.85, 1.85, yPlenum - 4.0, 8, DUCT, DUCT, DUCT, true);
+      for (let y = shaftBot + 6; y < yPlenum - 6; y += 12) {
+        arch.addCyl(dx, y, dz, 2.0, 2.0, y + 0.45, 8, DUCT_BAND, DUCT_BAND, DUCT_BAND, true);
+      }
     }
-    // 3 darker POWER + DATA trunks (~1.04 m diameter) along inner face of the chords
-    const trunkR = 5.20;
+    // 3 pairs of thick BLACK POWER cables on the chord side of the bundle
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k];
-      const px = Math.cos(a) * trunkR, pz = -Math.sin(a) * trunkR;
-      arch.addCyl(px, shaftBot, pz, 0.52, 0.52, yPlenum + 2.0, 6, COL.frameDark, COL.metalDark, COL.frameDark, true);
+      const tx = -Math.sin(a), tz = -Math.cos(a);
+      for (const off of [-0.75, 0.75]) {
+        const px = Math.cos(a) * 5.0 + tx * off, pz = -Math.sin(a) * 5.0 + tz * off;
+        arch.addCyl(px, shaftBot, pz, 0.55, 0.55, yPlenum + 1.0, 6, POWER, POWER, POWER, true);
+      }
     }
-    // 1 central mid-grey WATER riser (~1.1 m diameter) up to the dome crown misters
-    arch.addCyl(0, shaftBot, 0, 0.55, 0.55, domeY(0) - 0.6, 8, COL.metalMid, COL.metal, COL.metalMid, true);
-
-    // Tidy instanced clamp rings every ~26 m binding the trunk bundle cleanly
-    const clampLevels = Math.max(18, Math.round((yPlenum - 20) / 26));
-    for (let ci = 0; ci <= clampLevels; ci++) {
-      const yc = 20 + (ci / clampLevels) * (yPlenum - 24);
-      const rClamp = 5.85;
-      for (let s = 0; s < 6; s++) {
-        const a0 = (s / 6) * Math.PI * 2;
-        const a1 = ((s + 1) / 6) * Math.PI * 2;
-        const ax = Math.cos(a0) * rClamp, az = -Math.sin(a0) * rClamp;
-        const bx = Math.cos(a1) * rClamp, bz = -Math.sin(a1) * rClamp;
-        const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5;
-        const dx = bx - ax, dz = bz - az;
-        fins.add(mx, yc, mz, 0.34, 0.42, Math.hypot(dx, dz) + 0.15, Math.atan2(dx, dz), COL.metalMid);
+    // 1 BLUE WATER riser up to the misting ring at the fans, white flanges every 30 m
+    arch.addCyl(0, shaftBot, -5.4, 0.9, 0.9, yWater + 1.0, 8, WATER, WATER, WATER, true);
+    for (let y = shaftBot + 10; y < yWater - 4; y += 30) {
+      arch.addCyl(0, y, -5.4, 1.08, 1.08, y + 0.35, 8, COL.white, COL.white, COL.white, true);
+    }
+    // Steel clamp collars binding each power pair every 24 m (they glow at night: see section 8)
+    for (let y = 24; y < yPlenum - 6; y += 24) {
+      for (let k = 0; k < 3; k++) {
+        const a = legAngles[k];
+        fins.add(Math.cos(a) * 5.0, y, -Math.sin(a) * 5.0, 1.5, 0.5, 2.9, a, STEEL_LT);
       }
     }
 
@@ -2617,12 +2666,15 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const q0x = Math.cos(a1) * r0, q0z = -Math.sin(a1) * r0;
         const q1x = Math.cos(a1) * r1, q1z = -Math.sin(a1) * r1;
 
-        arch.addTube(p0x, y0, p0z, p1x, y1, p1z, chordRad, chordRad * 0.99, 6, COL.white);
-        arch.addTube(p1x, y1, p1z, q1x, y1, q1z, 0.34, 0.34, 4, COL.metal);
-        arch.addTube(p0x, y0, p0z, q1x, y1, q1z, 0.26, 0.26, 4, COL.metalMid);
+        arch.addTube(p0x, y0, p0z, p1x, y1, p1z, chordRad, chordRad * 0.99, 6, STEEL);
+        arch.addTube(p1x, y1, p1z, q1x, y1, q1z, 0.34, 0.34, 4, STEEL_LT);
+        arch.addTube(p0x, y0, p0z, q1x, y1, q1z, 0.26, 0.26, 4, STEEL);
         if (b % 2 === 0) {
-          arch.addTube(q0x, y0, q0z, p1x, y1, p1z, 0.24, 0.24, 4, COL.metalMid);
+          arch.addTube(q0x, y0, q0z, p1x, y1, p1z, 0.24, 0.24, 4, STEEL);
         }
+        // Bolted node plate at every chord joint (reads as riveted steel up close)
+        fins.add(p1x, y1, p1z, chordRad * 2.6, 0.7, chordRad * 2.6, a0, STEEL_LT);
+        if (y0 > yFan - 8) continue; // rails stop below the fan ring
 
         // Rack-and-pinion maintenance rail track on each face of the triangle
         const fa = a0 + Math.PI / 3;
@@ -2653,7 +2705,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const a0 = (k / 6) * Math.PI * 2;
         const a1 = ((k + 1) / 6) * Math.PI * 2;
         const vx = Math.cos(a0) * rOut, vz = -Math.sin(a0) * rOut;
-        arch.addTube(vx, y, vz, Math.cos(a1) * rOut, y, -Math.sin(a1) * rOut, 0.36, 0.36, 4, COL.white);
+        arch.addTube(vx, y, vz, Math.cos(a1) * rOut, y, -Math.sin(a1) * rOut, 0.36, 0.36, 4, STEEL);
         // Warm marker light pip at each hexagonal outrigger vertex
         glowStatic.push({ x: vx, y: y + 0.52, z: vz, sx: 0.85, sy: 0.55, sz: 0.85, rotX: 0, rotY: a0, rotZ: 0, col: pulseColorBright });
       }
@@ -2661,7 +2713,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         const a = legAngles[k];
         const ox = Math.cos(a) * rOut, oz = -Math.sin(a) * rOut;
         const ix = Math.cos(a) * rCore, iz = -Math.sin(a) * rCore;
-        arch.addTube(ix, y, iz, ox, y, oz, 0.44, 0.28, 4, COL.metal);
+        arch.addTube(ix, y, iz, ox, y, oz, 0.44, 0.28, 4, STEEL_LT);
         arch.addTube(ix, y - 7.5, iz, ox, y, oz, 0.24, 0.20, 4, COL.metalMid);
         fins.add(ox, y, oz, 1.0, 1.0, 1.0, 0, COL.metalMid);
         const yBelow = i === 0 ? 1.8 : H * ringFracs[i - 1];
@@ -2684,40 +2736,42 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     arch.addPolyRing(makePoly(16, topDeckR, topDeckR), makePoly(16, 6.2, 6.2), yLatticeTop - 1.1, yLatticeTop + 0.2, COL.white, COL.plaza, COL.metalMid);
     addBalconyRail(fins, makePoly(16, topDeckR - 0.25, topDeckR - 0.25), yLatticeTop + 0.2, 1.1, 3.2);
 
-    // Toroidal air-duct manifold distributing the 3 big air ducts to the 8 fans
-    const plenumR = 12.2;
-    for (let s = 0; s < 16; s++) {
-      const a0 = (s / 16) * Math.PI * 2;
-      const a1 = ((s + 1) / 16) * Math.PI * 2;
-      arch.addTube(
-        Math.cos(a0) * plenumR, yFan + 1.2, -Math.sin(a0) * plenumR,
-        Math.cos(a1) * plenumR, yFan + 1.2, -Math.sin(a1) * plenumR,
-        1.75, 1.75, 6, COL.coolStone
-      );
+    // (Claude r41b) Silver plenum ring fed by the 3 ducts; steel brackets carry it off the chord nodes
+    const plenumR = 14.0;
+    const yHubRing = domeY(hubR) - 0.85;
+    for (let s2 = 0; s2 < 18; s2++) {
+      const a0 = (s2 / 18) * Math.PI * 2, a1 = ((s2 + 1) / 18) * Math.PI * 2;
+      arch.addTube(Math.cos(a0) * plenumR, yPlenum, -Math.sin(a0) * plenumR, Math.cos(a1) * plenumR, yPlenum, -Math.sin(a1) * plenumR, 1.75, 1.75, 8, DUCT);
     }
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k] + Math.PI / 3;
-      arch.addTube(
-        Math.cos(a) * 3.35, yPlenum - 1.0, -Math.sin(a) * 3.35,
-        Math.cos(a) * plenumR, yFan + 1.2, -Math.sin(a) * plenumR,
-        1.65, 1.45, 8, COL.coolStone
-      );
+      arch.addTube(Math.cos(a) * 3.5, yPlenum - 4.0, -Math.sin(a) * 3.5, Math.cos(a) * plenumR, yPlenum, -Math.sin(a) * plenumR, 1.85, 1.75, 8, DUCT);
+      const c = legAngles[k], rc = chordR(yPlenum - 12);
+      arch.addTube(Math.cos(c) * rc, yPlenum - 12, -Math.sin(c) * rc, Math.cos(c) * plenumR, yPlenum - 1.6, -Math.sin(c) * plenumR, 0.42, 0.34, 5, STEEL);
     }
+    // Blue water ring feeding a misting nozzle ring on every fan
+    const waterR = 18.0;
+    for (let s2 = 0; s2 < 24; s2++) {
+      const a0 = (s2 / 24) * Math.PI * 2, a1 = ((s2 + 1) / 24) * Math.PI * 2;
+      arch.addTube(Math.cos(a0) * waterR, yWater, -Math.sin(a0) * waterR, Math.cos(a1) * waterR, yWater, -Math.sin(a1) * waterR, 0.5, 0.5, 6, WATER);
+    }
+    arch.addTube(0, yWater + 1.0, -5.4, 0, yWater, -waterR, 0.9, 0.5, 6, WATER);
 
-    // Build 8 slim pale fan housings + animated dark-blade rotor instances
     const fanConfigs = [];
     const fanGeo = buildFanRotorGeometry();
     const fanInst = new THREE.InstancedMesh(fanGeo, matMetal, fanCount);
-    const fanTilt = -0.38; // 22 deg downward tilt: pushes dome breeze outward & down, clearly visible from below
+    const fanTilt = -0.38; // tilted out and down: pushes the misted breeze over the city
     const cosT = Math.cos(fanTilt), sinT = Math.sin(fanTilt);
     const tmpAxis = new THREE.Vector3();
     const tmpU = new THREE.Vector3();
     const tmpV = new THREE.Vector3();
     const tmpZ = new THREE.Vector3(0, 0, 1);
     const tmpUp = new THREE.Vector3(0, 1, 0);
+    const mist = new GeoBucket(false);
+    const mistL = 90;
 
     for (let fi = 0; fi < fanCount; fi++) {
-      const fa = (fi / fanCount) * Math.PI * 2 + Math.PI / 8;
+      const fa = (fi / fanCount) * Math.PI * 2 + Math.PI / 6;
       const ca = Math.cos(fa), sa = -Math.sin(fa);
       const fcx = ca * rFanRing, fcy = yFan, fcz = sa * rFanRing;
 
@@ -2725,76 +2779,77 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       tmpU.crossVectors(tmpUp, tmpAxis).normalize();
       tmpV.crossVectors(tmpAxis, tmpU).normalize();
 
-      // Air feeder duct from plenum ring into back of fan shroud
-      arch.addTube(
-        ca * plenumR, yFan + 1.2, sa * plenumR,
-        fcx - tmpAxis.x * 1.4, fcy - tmpAxis.y * 1.4, fcz - tmpAxis.z * 1.4,
-        1.30, 1.55, 6, COL.coolStone
-      );
+      const rIn = fanR + 0.2, rOut = fanR + 1.1, halfD = 2.2;
+      // Silver air feeder from the plenum ring into the back of the shroud
+      arch.addTube(ca * (plenumR + 1.2), yPlenum, sa * (plenumR + 1.2),
+        fcx - tmpAxis.x * (halfD + 0.6), fcy - tmpAxis.y * (halfD + 0.6), fcz - tmpAxis.z * (halfD + 0.6), 1.55, 2.6, 8, DUCT);
 
-      // Slim pale cylindrical fan shroud (12 segments)
-      const shroudSegs = 12;
-      const rIn = fanR + 0.14, rOut = fanR + 0.68, halfD = 1.38;
-      for (let s = 0; s < shroudSegs; s++) {
-        const th0 = (s / shroudSegs) * Math.PI * 2;
-        const th1 = ((s + 1) / shroudSegs) * Math.PI * 2;
-        const c0 = Math.cos(th0), s0 = Math.sin(th0);
-        const c1 = Math.cos(th1), s1 = Math.sin(th1);
-
+      // Steel fan shroud (16 segments)
+      const shroudSegs = 16;
+      for (let s2 = 0; s2 < shroudSegs; s2++) {
+        const th0 = (s2 / shroudSegs) * Math.PI * 2, th1 = ((s2 + 1) / shroudSegs) * Math.PI * 2;
+        const c0 = Math.cos(th0), s0 = Math.sin(th0), c1 = Math.cos(th1), s1 = Math.sin(th1);
         const d0x = tmpU.x * c0 + tmpV.x * s0, d0y = tmpU.y * c0 + tmpV.y * s0, d0z = tmpU.z * c0 + tmpV.z * s0;
         const d1x = tmpU.x * c1 + tmpV.x * s1, d1y = tmpU.y * c1 + tmpV.y * s1, d1z = tmpU.z * c1 + tmpV.z * s1;
-
-        const bo0x = fcx + d0x * rOut - tmpAxis.x * halfD, bo0y = fcy + d0y * rOut - tmpAxis.y * halfD, bo0z = fcz + d0z * rOut - tmpAxis.z * halfD;
-        const bo1x = fcx + d1x * rOut - tmpAxis.x * halfD, bo1y = fcy + d1y * rOut - tmpAxis.y * halfD, bo1z = fcz + d1z * rOut - tmpAxis.z * halfD;
-        const fo1x = fcx + d1x * rOut + tmpAxis.x * halfD, fo1y = fcy + d1y * rOut + tmpAxis.y * halfD, fo1z = fcz + d1z * rOut + tmpAxis.z * halfD;
-        const fo0x = fcx + d0x * rOut + tmpAxis.x * halfD, fo0y = fcy + d0y * rOut + tmpAxis.y * halfD, fo0z = fcz + d0z * rOut + tmpAxis.z * halfD;
-
-        const bi0x = fcx + d0x * rIn - tmpAxis.x * halfD, bi0y = fcy + d0y * rIn - tmpAxis.y * halfD, bi0z = fcz + d0z * rIn - tmpAxis.z * halfD;
-        const bi1x = fcx + d1x * rIn - tmpAxis.x * halfD, bi1y = fcy + d1y * rIn - tmpAxis.y * halfD, bi1z = fcz + d1z * rIn - tmpAxis.z * halfD;
-        const fi1x = fcx + d1x * rIn + tmpAxis.x * halfD, fi1y = fcy + d1y * rIn + tmpAxis.y * halfD, fi1z = fcz + d1z * rIn + tmpAxis.z * halfD;
-        const fi0x = fcx + d0x * rIn + tmpAxis.x * halfD, fi0y = fcy + d0y * rIn + tmpAxis.y * halfD, fi0z = fcz + d0z * rIn + tmpAxis.z * halfD;
-
-        arch.addQuad(bo0x, bo0y, bo0z, bo1x, bo1y, bo1z, fo1x, fo1y, fo1z, fo0x, fo0y, fo0z, COL.white);
-        arch.addQuad(fi0x, fi0y, fi0z, fi1x, fi1y, fi1z, bi1x, bi1y, bi1z, bi0x, bi0y, bi0z, COL.metalMid);
-        arch.addQuad(fo0x, fo0y, fo0z, fo1x, fo1y, fo1z, fi1x, fi1y, fi1z, fi0x, fi0y, fi0z, COL.coolStone);
-        arch.addQuad(bi0x, bi0y, bi0z, bi1x, bi1y, bi1z, bo1x, bo1y, bo1z, bo0x, bo0y, bo0z, COL.coolStone);
+        const P = (d, r, sgn) => [fcx + d[0] * r + tmpAxis.x * halfD * sgn, fcy + d[1] * r + tmpAxis.y * halfD * sgn, fcz + d[2] * r + tmpAxis.z * halfD * sgn];
+        const D0 = [d0x, d0y, d0z], D1 = [d1x, d1y, d1z];
+        const bo0 = P(D0, rOut, -1), bo1 = P(D1, rOut, -1), fo1 = P(D1, rOut, 1), fo0 = P(D0, rOut, 1);
+        const bi0 = P(D0, rIn, -1), bi1 = P(D1, rIn, -1), fi1 = P(D1, rIn, 1), fi0 = P(D0, rIn, 1);
+        arch.addQuad(...bo0, ...bo1, ...fo1, ...fo0, STEEL_LT);
+        arch.addQuad(...fi0, ...fi1, ...bi1, ...bi0, STEEL);
+        arch.addQuad(...fo0, ...fo1, ...fi1, ...fi0, COL.white);
+        arch.addQuad(...bi0, ...bi1, ...bo1, ...bo0, STEEL);
+        // Night: a ring of warm pips around each fan's front rim (reads from far away)
+        if (s2 % 2 === 0) {
+          const g = P(D0, rOut + 0.1, 1.02);
+          glowStatic.push({ x: g[0], y: g[1], z: g[2], sx: 1.1, sy: 1.1, sz: 1.1, rotX: 0, rotY: fa, rotZ: 0, col: pulseColorBright });
+        }
       }
 
-      // 3 stator struts holding motor nacelle + suspension struts up to crown hub & down to deck
+      // 3 stator struts holding the motor nacelle
       for (let st = 0; st < 3; st++) {
         const sa2 = (st / 3) * Math.PI * 2;
         const dx = tmpU.x * Math.cos(sa2) + tmpV.x * Math.sin(sa2);
         const dy = tmpU.y * Math.cos(sa2) + tmpV.y * Math.sin(sa2);
         const dz = tmpU.z * Math.cos(sa2) + tmpV.z * Math.sin(sa2);
-        arch.addTube(
-          fcx - tmpAxis.x * 0.9, fcy - tmpAxis.y * 0.9, fcz - tmpAxis.z * 0.9,
-          fcx + dx * rIn - tmpAxis.x * 0.9, fcy + dy * rIn - tmpAxis.y * 0.9, fcz + dz * rIn - tmpAxis.z * 0.9,
-          0.18, 0.14, 4, COL.metal
-        );
+        arch.addTube(fcx - tmpAxis.x * 0.9, fcy - tmpAxis.y * 0.9, fcz - tmpAxis.z * 0.9,
+          fcx + dx * rIn - tmpAxis.x * 0.9, fcy + dy * rIn - tmpAxis.y * 0.9, fcz + dz * rIn - tmpAxis.z * 0.9, 0.3, 0.22, 4, STEEL);
       }
-      const yHubAttach = domeY(rFanRing) - 1.0;
-      arch.addTube(fcx + tmpV.x * rOut, fcy + tmpV.y * rOut, fcz + tmpV.z * rOut, ca * (rFanRing + 3.5), yHubAttach, sa * (rFanRing + 3.5), 0.28, 0.22, 4, COL.white);
-      arch.addTube(fcx - tmpV.x * rOut, fcy - tmpV.y * rOut, fcz - tmpV.z * rOut, ca * topDeckR, yLatticeTop, sa * topDeckR, 0.26, 0.22, 4, COL.metal);
+      // Two steel hangers: the fans hang from the crown hub ring
+      for (const sg of [-1, 1]) {
+        const ha = fa + sg * 0.16;
+        arch.addTube(fcx + tmpU.x * rOut * sg * 0.7 + tmpV.x * rOut * 0.7, fcy + tmpV.y * rOut * 0.7, fcz + tmpU.z * rOut * sg * 0.7 + tmpV.z * rOut * 0.7,
+          Math.cos(ha) * (hubR - 0.6), yHubRing, -Math.sin(ha) * (hubR - 0.6), 0.34, 0.26, 5, STEEL);
+      }
+
+      // Blue misting ring on the fan's front face + white nozzles; branch from the water ring
+      const nC = [fcx + tmpAxis.x * (halfD + 0.3), fcy + tmpAxis.y * (halfD + 0.3), fcz + tmpAxis.z * (halfD + 0.3)];
+      const nR = rOut - 0.35, nSegs = 16;
+      for (let s2 = 0; s2 < nSegs; s2++) {
+        const t0 = (s2 / nSegs) * Math.PI * 2, t1 = ((s2 + 1) / nSegs) * Math.PI * 2;
+        const q = (t) => [nC[0] + (tmpU.x * Math.cos(t) + tmpV.x * Math.sin(t)) * nR, nC[1] + (tmpU.y * Math.cos(t) + tmpV.y * Math.sin(t)) * nR, nC[2] + (tmpU.z * Math.cos(t) + tmpV.z * Math.sin(t)) * nR];
+        const a = q(t0), b = q(t1);
+        arch.addTube(a[0], a[1], a[2], b[0], b[1], b[2], 0.24, 0.24, 4, WATER);
+        fins.add(a[0] + tmpAxis.x * 0.35, a[1] + tmpAxis.y * 0.35, a[2] + tmpAxis.z * 0.35, 0.4, 0.4, 0.4, fa, COL.white);
+      }
+      arch.addTube(ca * waterR, yWater, sa * waterR, nC[0] - tmpV.x * nR, nC[1] - tmpV.y * nR, nC[2] - tmpV.z * nR, 0.34, 0.28, 5, WATER);
+
+      // The mist plume: water sprayed into the fan's airflow, humidifying the dome
+      addMistCone(mist, nC[0] + tmpAxis.x * 0.5, nC[1] + tmpAxis.y * 0.5, nC[2] + tmpAxis.z * 0.5,
+        tmpAxis.x, tmpAxis.y, tmpAxis.z, fanR * 0.85, fanR * 2.8, mistL, 16);
 
       // Soft warm glow strip inside the lower fan housing rim at night
       glowStatic.push({
         x: fcx - tmpV.x * (fanR - 0.15) + tmpAxis.x * 0.65,
         y: fcy - tmpV.y * (fanR - 0.15) + tmpAxis.y * 0.65,
         z: fcz - tmpV.z * (fanR - 0.15) + tmpAxis.z * 0.65,
-        sx: 3.6, sy: 0.34, sz: 0.45,
+        sx: fanR * 0.55, sy: 0.4, sz: 0.5,
         rotX: 0, rotY: fa + Math.PI * 0.5, rotZ: 0,
         col: pulseColorSoft,
       });
 
       const baseQuat = new THREE.Quaternion().setFromUnitVectors(tmpZ, tmpAxis);
-      fanConfigs.push({
-        x: fcx, y: fcy, z: fcz,
-        scale: fanR,
-        baseQuat,
-        speed: 0.32 + (fi % 2) * 0.05, // ~3.3 rpm calm dome breeze
-        phase: (fi / fanCount) * Math.PI * 2,
-      });
-
+      fanConfigs.push({ x: fcx, y: fcy, z: fcz, scale: fanR, baseQuat, speed: 0.32 + (fi % 2) * 0.05, phase: (fi / fanCount) * Math.PI * 2 });
       _dummy.position.set(fcx, fcy, fcz);
       _dummy.quaternion.copy(baseQuat);
       _dummy.scale.set(fanR, fanR, fanR);
@@ -2824,12 +2879,12 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       arch.addTube(
         Math.cos(a0) * hubR, yOuterRing, -Math.sin(a0) * hubR,
         Math.cos(a1) * hubR, yOuterRing, -Math.sin(a1) * hubR,
-        0.62, 0.62, 5, COL.white
+        0.62, 0.62, 5, STEEL
       );
       arch.addTube(
         Math.cos(a0) * hubMidR, yMidRing, -Math.sin(a0) * hubMidR,
         Math.cos(a1) * hubMidR, yMidRing, -Math.sin(a1) * hubMidR,
-        0.46, 0.46, 5, COL.coolStone
+        0.46, 0.46, 5, STEEL_LT
       );
     }
     // Central apex cushion cap pressing directly against the dome peak
@@ -2842,14 +2897,14 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const a = (i / spokeCount) * Math.PI * 2;
       const ca = Math.cos(a), sa = -Math.sin(a);
       // Upward compression strut from mast load-transfer collar to outer crown ring
-      arch.addTube(ca * rCollar, yLatticeTop, sa * rCollar, ca * hubR, yOuterRing - 0.25, sa * hubR, 0.56, 0.34, 5, COL.white);
+      arch.addTube(ca * rCollar, yLatticeTop, sa * rCollar, ca * hubR, yOuterRing - 0.25, sa * hubR, 0.56, 0.34, 5, STEEL);
       // Inner secondary compression strut to mid-ring
       if (i % 2 === 0) {
-        arch.addTube(ca * (rCollar * 0.72), yLatticeTop + 4.5, sa * (rCollar * 0.72), ca * hubMidR, yMidRing - 0.20, sa * hubMidR, 0.42, 0.28, 4, COL.coolStone);
+        arch.addTube(ca * (rCollar * 0.72), yLatticeTop + 4.5, sa * (rCollar * 0.72), ca * hubMidR, yMidRing - 0.20, sa * hubMidR, 0.42, 0.28, 4, STEEL_LT);
       }
       // Upper arched umbrella ribs pressing up along the dome glass contour
-      arch.addTube(ca * apexR, yApexRing, sa * apexR, ca * hubMidR, yMidRing, sa * hubMidR, 0.38, 0.34, 4, COL.white);
-      arch.addTube(ca * hubMidR, yMidRing, sa * hubMidR, ca * hubR, yOuterRing, sa * hubR, 0.34, 0.26, 4, COL.white);
+      arch.addTube(ca * apexR, yApexRing, sa * apexR, ca * hubMidR, yMidRing, sa * hubMidR, 0.38, 0.34, 4, STEEL);
+      arch.addTube(ca * hubMidR, yMidRing, sa * hubMidR, ca * hubR, yOuterRing, sa * hubR, 0.34, 0.26, 4, STEEL);
       // Pale elastomeric bearing pads pressing cleanly up against domeY(r)
       arch.addBox(ca * hubR, domeY(hubR) - 0.34, sa * hubR, 1.4, 0.55, 1.4, COL.coolStone, COL.white, COL.metal);
       arch.addBox(ca * hubMidR, domeY(hubMidR) - 0.28, sa * hubMidR, 1.2, 0.48, 1.2, COL.coolStone, COL.white, COL.metal);
@@ -2914,7 +2969,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
         phase: (i / 6) * Math.PI * 2,
         speed: 0.075 + (i % 3) * 0.018,
         minY: 22,
-        maxY: yLatticeTop - 4,
+        maxY: yFan - 14,
       };
       podConfigs.push(cfg);
       const y = cfg.minY + ((i + 0.5) / 6) * (cfg.maxY - cfg.minY);
@@ -2934,34 +2989,26 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     // =========================================================================
     // 8. NIGHT HEARTBEAT PULSES + MARKER LIGHTS (1 shared emissive InstancedMesh)
     // =========================================================================
-    const pulsesPerTrunk = 18;
-    const pulseCount = pulsesPerTrunk * 3; // 54 travelling pulses along the 3 power/data trunks
+    // (Claude r41b) Night: the steel collars on the power cables and water riser glow, a slow bright wave climbing up
+    const pulseConfigs = [];
+    for (let y = 24; y < yPlenum - 6; y += 24) {
+      for (let k = 0; k < 3; k++) {
+        const a = legAngles[k];
+        pulseConfigs.push({ x: Math.cos(a) * 5.0, y, z: -Math.sin(a) * 5.0, rotY: a, sx: 1.75, sz: 3.15, k: (y / H) * Math.PI * 8 + k * 0.5 });
+      }
+      if (y + 12 < yWater - 2) pulseConfigs.push({ x: 0, y: y + 12, z: -5.4, rotY: Math.PI / 2, sx: 2.3, sz: 2.3, k: ((y + 12) / H) * Math.PI * 8 + 1.7 });
+    }
+    const pulseCount = pulseConfigs.length;
     const totalGlow = pulseCount + glowStatic.length;
     const pulseInst = new THREE.InstancedMesh(unitBoxGeo, matSpineGlow, totalGlow);
-    const pulseConfigs = [];
-    const pulseR = trunkR + 0.56;
-
-    for (let k = 0; k < 3; k++) {
-      const a = legAngles[k];
-      const px = Math.cos(a) * pulseR, pz = -Math.sin(a) * pulseR;
-      for (let j = 0; j < pulsesPerTrunk; j++) {
-        const idx = k * pulsesPerTrunk + j;
-        const phase = (j / pulsesPerTrunk) + k * 0.11 + rng() * 0.015;
-        pulseConfigs.push({
-          x: px, z: pz, rotY: a,
-          phase,
-          speed: 0.022, // calm upward breathing climb (~45 s full transit)
-          minY: 16,
-          maxY: yPlenum - 2,
-        });
-        // Start hidden by day (scale 0); colour set up front for shader warm-up
-        _dummy.position.set(px, 16, pz);
-        _dummy.rotation.set(0, a, 0);
-        _dummy.scale.set(0, 0, 0);
-        _dummy.updateMatrix();
-        pulseInst.setMatrixAt(idx, _dummy.matrix);
-        pulseInst.setColorAt(idx, pulseColorBright);
-      }
+    for (let i = 0; i < pulseCount; i++) {
+      const p = pulseConfigs[i];
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(0, p.rotY, 0);
+      _dummy.scale.set(0, 0, 0);
+      _dummy.updateMatrix();
+      pulseInst.setMatrixAt(i, _dummy.matrix);
+      pulseInst.setColorAt(i, pulseColorBright);
     }
     for (let i = 0; i < glowStatic.length; i++) {
       const g = glowStatic[i];
@@ -2990,6 +3037,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     group.add(podInst);
     group.add(fanInst);
     group.add(pulseInst);
+    addMeshFromBucket(group, mist, matMist, false, false);
 
     // =========================================================================
     // 9. FAR LOD (<= 3k tris, 2 draw calls: silhouette + night heartbeat glow)
@@ -3004,20 +3052,25 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     // Bundled vertical trunk core silhouette
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k] + Math.PI / 3;
-      farB.addCyl(Math.cos(a) * 3.35, -16, -Math.sin(a) * 3.35, 1.8, 1.8, yPlenum, 5, COL.coolStone, COL.white, COL.metalMid, true);
+      farB.addCyl(Math.cos(a) * 3.5, -16, -Math.sin(a) * 3.5, 1.9, 1.9, yPlenum, 5, DUCT, DUCT, DUCT, true);
+      farB.addCyl(Math.cos(legAngles[k]) * 5.0, -16, -Math.sin(legAngles[k]) * 5.0, 1.0, 1.0, yPlenum, 4, POWER, POWER, POWER, true);
     }
-    farB.addCyl(0, -16, 0, 2.2, 2.2, yPlenum, 6, COL.frameDark, COL.frameDark, COL.frameDark, true);
+    farB.addCyl(0, -16, -5.4, 1.0, 1.0, yWater, 4, WATER, WATER, WATER, true);
+    for (let i = 0; i < 18; i++) {
+      const a0 = (i / 18) * Math.PI * 2, a1 = ((i + 1) / 18) * Math.PI * 2;
+      farB.addTube(Math.cos(a0) * 14, yPlenum, -Math.sin(a0) * 14, Math.cos(a1) * 14, yPlenum, -Math.sin(a1) * 14, 1.7, 1.7, 4, DUCT);
+    }
 
     // Tapering 3-chord lattice silhouette + horizontals + diagonals
     const segYs = [18, H * 0.18, H * 0.36, H * 0.54, H * 0.72, H * 0.88, yLatticeTop];
     for (let k = 0; k < 3; k++) {
       const a = legAngles[k];
       const a1 = legAngles[(k + 1) % 3];
-      farB.addTube(Math.cos(a) * 24.0, 0.8, -Math.sin(a) * 24.0, Math.cos(a) * chordR(18), 18, -Math.sin(a) * chordR(18), 1.5, 1.1, 4, COL.white);
+      farB.addTube(Math.cos(a) * 24.0, 0.8, -Math.sin(a) * 24.0, Math.cos(a) * chordR(18), 18, -Math.sin(a) * chordR(18), 1.5, 1.1, 4, STEEL);
       for (let s = 0; s < segYs.length - 1; s++) {
         const y0 = segYs[s], y1 = segYs[s + 1];
         const r0 = chordR(y0), r1 = chordR(y1);
-        farB.addTube(Math.cos(a) * r0, y0, -Math.sin(a) * r0, Math.cos(a) * r1, y1, -Math.sin(a) * r1, 1.10 - s * 0.05, 1.05 - s * 0.05, 4, COL.white);
+        farB.addTube(Math.cos(a) * r0, y0, -Math.sin(a) * r0, Math.cos(a) * r1, y1, -Math.sin(a) * r1, 1.10 - s * 0.05, 1.05 - s * 0.05, 4, STEEL);
         farB.addTube(Math.cos(a) * r1, y1, -Math.sin(a) * r1, Math.cos(a1) * r1, y1, -Math.sin(a1) * r1, 0.42, 0.42, 3, COL.metal);
         farB.addTube(Math.cos(a) * r0, y0, -Math.sin(a) * r0, Math.cos(a1) * r1, y1, -Math.sin(a1) * r1, 0.28, 0.28, 3, COL.metalMid);
       }
@@ -3028,7 +3081,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const y = H * ringFracs[i];
       const rCore = chordR(y);
       const rOut = rCore + 8.5 - i * 0.65;
-      farB.addPolyRing(makePoly(6, rOut, rOut), makePoly(6, rOut - 0.9, rOut - 0.9), y - 0.5, y + 0.5, COL.white, COL.white, COL.white);
+      farB.addPolyRing(makePoly(6, rOut, rOut), makePoly(6, rOut - 0.9, rOut - 0.9), y - 0.5, y + 0.5, STEEL, STEEL, STEEL);
       const yBelow = i === 0 ? 1.8 : H * ringFracs[i - 1];
       const rBelow = i === 0 ? 24.0 : chordR(yBelow) + 8.5 - (i - 1) * 0.65;
       for (let k = 0; k < 3; k++) {
@@ -3046,27 +3099,36 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
       const a0 = (i / 12) * Math.PI * 2;
       const a1 = ((i + 1) / 12) * Math.PI * 2;
       const ca = Math.cos(a0), sa = -Math.sin(a0);
-      farB.addTube(ca * hubR, yOuterRing, sa * hubR, Math.cos(a1) * hubR, yOuterRing, -Math.sin(a1) * hubR, 0.72, 0.72, 4, COL.white);
-      farB.addTube(ca * rCollar, yLatticeTop, sa * rCollar, ca * hubR, yOuterRing, sa * hubR, 0.55, 0.35, 3, COL.white);
-      farB.addTube(ca * apexR, yApexRing, sa * apexR, ca * hubR, yOuterRing, sa * hubR, 0.38, 0.28, 3, COL.white);
+      farB.addTube(ca * hubR, yOuterRing, sa * hubR, Math.cos(a1) * hubR, yOuterRing, -Math.sin(a1) * hubR, 0.72, 0.72, 4, STEEL);
+      farB.addTube(ca * rCollar, yLatticeTop, sa * rCollar, ca * hubR, yOuterRing, sa * hubR, 0.55, 0.35, 3, STEEL);
+      farB.addTube(ca * apexR, yApexRing, sa * apexR, ca * hubR, yOuterRing, sa * hubR, 0.38, 0.28, 3, STEEL);
       farG.addBox(ca * (hubR + 0.5), yOuterRing, sa * (hubR + 0.5), 1.3, 0.8, 1.3, pulseColorBright);
     }
     farB.addCyl(0, yApexRing - 1.2, 0, apexR + 1.0, apexR, yApexRing + 0.3, 8, COL.white, COL.coolStone, COL.metal);
-    // Static fan ring in far LOD
+    // Static fan ring + mist plumes in far LOD (big discs, readable from 5 km)
+    const farMist = new GeoBucket(false);
     for (let fi = 0; fi < fanCount; fi++) {
-      const fa = (fi / fanCount) * Math.PI * 2 + Math.PI / 8;
-      const fcx = Math.cos(fa) * rFanRing, fcz = -Math.sin(fa) * rFanRing;
-      farB.addCyl(fcx, yFan - fanR * 0.55, fcz, fanR * 0.82, fanR * 0.82, yFan + fanR * 0.55, 7, COL.white, COL.frameDark, COL.frameDark);
+      const fa = (fi / fanCount) * Math.PI * 2 + Math.PI / 6;
+      const ca = Math.cos(fa), sa = -Math.sin(fa);
+      const ax = ca * Math.cos(-0.38), ay = Math.sin(-0.38), az = sa * Math.cos(-0.38);
+      const fcx = ca * rFanRing, fcz = sa * rFanRing;
+      farB.addTube(fcx - ax * 2.2, yFan - ay * 2.2, fcz - az * 2.2, fcx + ax * 2.2, yFan + ay * 2.2, fcz + az * 2.2, fanR + 1.1, fanR + 1.1, 10, STEEL_LT);
+      for (let j = 0; j < 4; j++) {
+        const th = (j / 4 + 0.125) * Math.PI * 2;
+        farG.addBox(fcx + Math.cos(th) * (fanR + 1.2) * -sa, yFan + Math.sin(th) * (fanR + 1.2), fcz + Math.cos(th) * (fanR + 1.2) * ca, 1.4, 1.4, 1.4, pulseColorBright);
+      }
+      addMistCone(farMist, fcx + ax * 2.8, yFan + ay * 2.8, fcz + az * 2.8, ax, ay, az, fanR * 0.85, fanR * 2.8, mistL, 8);
     }
     for (const dir of [-1, 1]) {
       const baseX = dir * (hubR - 2.6);
       farB.addTube(baseX, yOuterRing - 4.2, 0, baseX + dir * craneReach, domeY(hubR + craneReach) - 2.4, 0, 0.45, 0.22, 3, COL.white);
     }
-    // Far night heartbeat accent dashes up the trunks + hub underside warmth
-    for (let i = 0; i < 18; i++) {
-      const a = legAngles[i % 3];
-      const y = 30 + (i / 18) * (yPlenum - 50);
-      farG.addBox(Math.cos(a) * pulseR, y, -Math.sin(a) * pulseR, 0.8, 10.0, 0.8, pulseColorBright);
+    // Far night: glowing collars on the power cables (static) + hub underside warmth
+    for (let y = 96; y < yPlenum - 6; y += 96) {
+      for (let k = 0; k < 3; k++) {
+        const a = legAngles[k];
+        farG.addBox(Math.cos(a) * 5.0, y, -Math.sin(a) * 5.0, 2.2, 1.6, 3.6, pulseColorBright);
+      }
     }
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -3075,10 +3137,11 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     addMeshFromBucket(farGroup, farB, matFar);
     addMeshFromBucket(farGroup, farG, matSpineGlow, false, false);
+    addMeshFromBucket(farGroup, farMist, matMist, false, false);
 
     return finalizeBuilding(
       group, farGroup,
-      `${Math.round(H)} m dome tent-pole mast: light crown hub pressing into the glass, 8 slow dome-circulation fans, bundled air/power/water trunks plunging into the deck cutaway & night heartbeat pulses.`,
+      `${Math.round(H)} m dome tent-pole mast: light crown hub pressing into the glass, 6 big misting fans humidifying the dome, steel lattice, black power, silver air ducts & a blue water riser; collars glow in a climbing wave at night.`,
       2400
     );
   }
@@ -4186,6 +4249,46 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     }
 
     // Slow-turning dome-circulation fans under the Spine crown hub (zero allocations)
+    for (let fi = 0; fi < animatedFans.length; fi++) {
+      const entry = animatedFans[fi];
+      const im = entry.mesh;
+      const fans = entry.fans;
+      for (let i = 0; i < fans.length; i++) {
+        const f = fans[i];
+        _dummy.position.set(f.x, f.y, f.z);
+        _dummy.quaternion.copy(f.baseQuat).multiply(_qSpin.setFromAxisAngle(_axisZ, t * f.speed + f.phase));
+        _dummy.scale.set(f.scale, f.scale, f.scale);
+        _dummy.updateMatrix();
+        im.setMatrixAt(i, _dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    }
+
+    // Spine night collars: a slow bright wave climbing the power cables (invisible by day, zero allocations)
+    for (let pi = 0; pi < animatedPulses.length; pi++) {
+      const entry = animatedPulses[pi];
+      const im = entry.mesh;
+      const pulses = entry.pulses;
+      for (let i = 0; i < pulses.length; i++) {
+        const p = pulses[i];
+        _dummy.position.set(p.x, p.y, p.z);
+        _dummy.rotation.set(0, p.rotY, 0);
+        if (nk < 0.015) {
+          _dummy.scale.set(0, 0, 0);
+        } else {
+          const w = 0.5 + 0.5 * Math.sin(p.k - t * 0.35);
+          const wave = w * w * w * w * w * w;
+          _dummy.scale.set(p.sx * nk, (0.3 + 2.2 * wave) * nk, p.sz * nk);
+        }
+        _dummy.updateMatrix();
+        im.setMatrixAt(i, _dummy.matrix);
+      }
+      im.instanceMatrix.needsUpdate = true;
+    }
+    // Spine mist: streaks drift outward; dimmer and warm-lit at night
+    mistTex.streak.offset.y = -((t * 0.05) % 1);
+    matMist.opacity = 0.34 - 0.14 * nk;
+    matMist.color.copy(MIST_DAY).lerp(MIST_NIGHT, nk);
     for (let fi = 0; fi < animatedFans.length; fi++) {
       const entry = animatedFans[fi];
       const im = entry.mesh;

@@ -73,10 +73,14 @@
   const TIERS = {
     low: { dpr: 1, shadow: 0, density: 0.35, keep: 2, aniso: 2, scale: 1, scaleLo: 1 },
     medium: { dpr: 1.35, shadow: 1024, density: 0.65, keep: 4, aniso: 4, scale: 1, scaleLo: 1 },
-    high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8, scale: 0.75, scaleLo: 0.9 },
-    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true, scale: 0.85, scaleLo: 1.0 },
+    // (Claude 12-09, Steven: Ultra/High looked harsh + jagged) Ultra draws at full res (+~2.6 ms GPU at 4K on the 9070),
+    // High at 85%, and sharpening is much gentler (it was doubling the jaggies). 4x MSAA was tried: ~6x the GPU time, no.
+    high: { dpr: 2, shadow: 2048, density: 1, keep: 6, aniso: 8, scale: 0.85, scaleLo: 1.0 },
+    ultra: { dpr: 2, shadow: 4096, density: 1.5, keep: 10, aniso: 16, ultra: true, scale: 1.0, scaleLo: 1.0 },
   };
   const urlQ = new URLSearchParams(location.search).get("quality");
+  // (Claude 12-09) test switches for the AA pass: ?msaa=N (samples), ?rscale=0.85 (render scale), ?sharp=0.2
+  const AAURL = (k) => { const v = new URLSearchParams(location.search).get(k); return v === null || v === "" ? null : +v; };
   // (Claude 12-07, Steven: "always have it start on high") every visit starts on High; ?quality= or the settings
   // menu can still change it for that visit.
   settings.quality = urlQ && (urlQ === "auto" || TIERS[urlQ]) ? urlQ : "high";
@@ -200,6 +204,7 @@
   function defaultScaleFor(q = Q) {
     const pr = Math.min(devicePixelRatio, q.dpr);
     const nativePx = innerWidth * pr * innerHeight * pr;
+    if (AAURL("rscale") != null) return AAURL("rscale");
     return nativePx > 4200000 ? (q.scale ?? 1) : (q.scaleLo ?? q.scale ?? 1);
   }
   const gov = {
@@ -1584,7 +1589,12 @@
       post.composer.setPixelRatio(effPr);
       post.composer.setSize(w, h);
     }
-    post.out.material.uniforms.uSharp.value = sc < 0.99 ? clamp((1 - sc) * 1.45 + 0.18, 0.18, 0.65) : 0.12;
+    const ms = AAURL("msaa") ?? Q.msaa ?? 0;
+    if (post.samples !== ms) {
+      post.samples = ms;
+      for (const t of [post.composer.renderTarget1, post.composer.renderTarget2]) { t.samples = ms; t.dispose(); }
+    }
+    post.out.material.uniforms.uSharp.value = AAURL("sharp") ?? (sc < 0.99 ? clamp((1 - sc) * 0.9 + 0.08, 0.08, 0.35) : 0.1);
     post.out.material.uniforms.uAA.value = 1;
     post.ao.scene = here.scene;
     // the clouds join the chain once they've loaded

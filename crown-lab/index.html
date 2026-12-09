@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sky City v2 — Round 39: Crown Building Kit Lab</title>
+  <title>Sky City v2 — Round 40: Crown Building Kit Lab</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -112,7 +112,7 @@
 
   <div id="hud-top">
     <div id="title-panel" class="panel">
-      <h1>Sky City v2 — Crown Building Kit (Round 39)</h1>
+      <h1>Sky City v2 — Crown Building Kit (Round 40)</h1>
       <p>Warm light stone, airy clear glass &amp; living green &middot; Scale props beside every building: 1.8 m person &amp; 2.5 m narrow electric car</p>
       <div id="controls">
         <button id="btn-night">Night Mode</button>
@@ -355,7 +355,11 @@
 
     // Row layout along X (generous breathing room so every silhouette reads clearly)
     registerItem('control',  '1. Control Centre', kit.controlCentre(),            -470, 0, { x: 0,  z: 45 },  135, 38);
-    registerItem('council',  '2. Council Hall',   kit.councilHall(),              -355, 0, { x: 0,  z: 35 },  115, 25);
+    registerItem('council',  '2. Council Amphitheatre', kit.councilHall(),        -355, 0, { x: 0,  z: 35 },  125, 24);
+    // Street Eye for the amphitheatre: stand in the open forum, look up the steps to the Lantern
+    const councilEntry = entries[entries.length - 1];
+    councilEntry.eyePos.set(-355 + 3, 2.1, 22);
+    councilEntry.eyeTarget.set(-355, 11.5, -20);
     registerItem('lift',     '3. Central Lift Hub', kit.liftHub(80),            LIFT_X, 0, { x: 0,  z: 74 },  175, 44);
     registerItem('hospital', '4. Main Hospital',  kit.hospital(),                  -65, 0, { x: 0,  z: 35 },  135, 40);
     registerItem('midrise',  '8. Crown Mid-Rise', kit.midRise(7),                   32, 0, { x: 0,  z: 22 },  105, 48);

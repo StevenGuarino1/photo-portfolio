@@ -398,6 +398,23 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   const furnAtlasTex = createFurnitureAtlas();
   const cabinEmTex = createCabinEmissiveTexture();
 
+  // ---------- Council Amphitheatre Lantern Emissive Map (even warm gold drum + brighter thin top ring) ----------
+  function createLanternEmissiveTexture() {
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 16;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 4, 8); // v = 0.5..1.0 -> bright thin golden top edge ring
+    ctx.fillStyle = '#d49a42';
+    ctx.fillRect(0, 8, 4, 8); // v = 0.0..0.5 -> calm even warm gold frosted drum
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    return tex;
+  }
+  const lanternEmTex = createLanternEmissiveTexture();
+
   // ---------- Shared Kit Materials ----------
   const sharedUniforms = {
     uNightK: { value: 0.0 },
@@ -683,6 +700,16 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     emissiveIntensity: 0.45,
     roughness: 0.35,
     metalness: 0.15,
+  });
+
+  // Council Amphitheatre Lantern: modest frosted alabaster by day, warm gold drum + bright top ring at night
+  const matLantern = new THREE.MeshStandardMaterial({
+    color: 0xf3ece0,
+    emissive: new THREE.Color(0xffca6b),
+    emissiveMap: lanternEmTex,
+    emissiveIntensity: 0.05,
+    roughness: 0.34,
+    metalness: 0.04,
   });
 
   // Far-LOD shared material (opaque vertex-colored)
@@ -1686,172 +1713,325 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
   }
 
   // ============================================================================
-  // 2. COUNCIL HALL (real elliptical skylight opening in floating roof, zero lantern clip!)
+  // 2. COUNCIL AMPHITHEATRE + LANTERN (Round 40 redesign)
   // ============================================================================
   function councilHall() {
     const rng = mulberry32(mixSeed(seed, 202));
     const group = new THREE.Group();
-    group.name = 'CouncilHall';
-    const obstacles = [];
+    group.name = 'CouncilAmphitheatre';
 
     const arch = new GeoBucket();
-    const metal = new GeoBucket();
     const glass = new GeoBucket(false);
     const green = new GeoBucket();
     const clear = new GeoBucket();
+    const lantern = new GeoBucket(false);
     const fins = new InstCollector();
 
-    const podBase = makeChamferRect(68, 56, 4);
-    addPlinth(arch, podBase, 0.6);
-    for (let s = 0; s < 5; s++) {
-      const w = 66 - s * 1.8, d = 54 - s * 1.6;
-      arch.addPolyPrism(makeChamferRect(w, d, 3.5), 0.6 + s * 0.36, 0.6 + (s + 1) * 0.36, COL.plaza, COL.plaza, COL.plinth, true);
-    }
-    const yPodium = 2.4;
-    const yRoof = yPodium + 17.6;
-
-    // Open public hall & central elliptical glazed assembly chamber
-    const chamberH = 12.6;
-    const chPts = makePoly(16, 19, 14, 0);
-    addGlassBand(glass, chPts, yPodium, yPodium + chamberH, 3.8, 63);
-    addFinArray(fins, chPts, yPodium, yPodium + chamberH, 1.85, 0.95, 0.14, COL.fin);
-    obstacles.push({ name: 'chamberGlass', type: 'wall', y0: yPodium, y1: yPodium + chamberH, poly: makePoly(16, 20.2, 15.2) });
-
-    // Open-air wraparound public gallery floor at mid-height
-    const yGal = yPodium + 6.2;
-    const galOuter = makePoly(16, 23.2, 17.8, 0);
-    arch.addPolyRing(galOuter, chPts, yGal - 0.45, yGal, COL.white, COL.plaza, COL.timber);
-    addGlassBalustrade(clear, fins, insetPoly(galOuter, 0.2), yGal, 1.1);
-
-    const steps = 14;
-    for (let s = 0; s < steps; s++) {
-      const t = s / steps;
-      const sx = -10 + t * 14;
-      const sz = 16.5 + Math.sin(t * Math.PI) * 2.2;
-      const sy = yPodium + t * (yGal - yPodium);
-      arch.addBox(sx, sy + 0.14, sz, 1.2, 0.28, 3.2, COL.white, COL.plaza, COL.timber);
-    }
-
-    const yTopCh = yPodium + chamberH;
-    arch.addPolyRing(makePoly(16, 20.5, 15.2), makePoly(16, 11.5, 8.5), yTopCh - 0.5, yTopCh + 0.2, COL.white, COL.warmWhite, COL.timber);
-
-    // Light FLOATING ROOF (64 x 52 m) built as a TRUE HOLLOW RING with a real 11.5 x 8.5 m elliptical opening! (Fix 6)
-    const roofOuter16 = makeRayChamferRect(64, 52, 5.5, 16);
-    const oculusHole16 = makePoly(16, 11.5, 8.5, 0);
-    const oculusCurb16 = makePoly(16, 12.2, 9.1, 0);
-    arch.addPolyRing(roofOuter16, oculusHole16, yRoof, yRoof + 0.45, COL.timber, COL.timber, COL.timberDark);
-    arch.addPolyRing(roofOuter16, oculusHole16, yRoof + 0.45, yRoof + 1.20, COL.coolStone, COL.warmWhite, COL.timber);
-    // Clean skylight curb collar around the open aperture
-    arch.addPolyRing(oculusCurb16, oculusHole16, yRoof + 1.20, yRoof + 1.48, COL.white, COL.warmWhite, COL.white);
-    obstacles.push({ name: 'floatingRoof', type: 'slab', y0: yRoof - 0.50, y1: yRoof + 1.20, poly: makeChamferRect(64, 52, 5.5) });
-
-    // Underside timber coffer ribs (trimmed strictly outside the central skylight aperture!)
-    for (let i = -5; i <= 5; i++) {
-      const rx = i * 5.2;
-      if (Math.abs(rx) > 12.5) {
-        fins.add(rx, yRoof - 0.24, 0, 0.34, 0.52, 46, 0, COL.timber);
-      } else {
-        // Split rib cleanly north & south of the elliptical skylight opening
-        fins.add(rx, yRoof - 0.24, -17.0, 0.34, 0.52, 12.5, 0, COL.timber);
-        fins.add(rx, yRoof - 0.24,  17.0, 0.34, 0.52, 12.5, 0, COL.timber);
+    // Local helper: watertight annular arc wedge in XZ around (cx, cz), a0..a1 CCW (0=+X, PI/2=-Z back, PI=-X)
+    function addArcWedge(bucket, cx, cz, rIn, rOut, a0, a1, segs, y0, y1, cSide, cTop, cBot, uvV = 0.25) {
+      const n = Math.max(1, segs);
+      const cs = cSide || COL.white;
+      const ct = cTop || cs;
+      const cb = cBot || cs;
+      let oPrev = null, iPrev = null;
+      for (let k = 0; k <= n; k++) {
+        const a = a0 + (a1 - a0) * (k / n);
+        const ca = Math.cos(a), sa = -Math.sin(a);
+        const oCur = { x: cx + rOut * ca, z: cz + rOut * sa };
+        const iCur = { x: cx + rIn  * ca, z: cz + rIn  * sa };
+        if (k > 0) {
+          bucket.addQuad(oPrev.x, y1, oPrev.z, oCur.x, y1, oCur.z, iCur.x, y1, iCur.z, iPrev.x, y1, iPrev.z, ct, 0, uvV, 1, uvV);
+          bucket.addQuad(oPrev.x, y0, oPrev.z, iPrev.x, y0, iPrev.z, iCur.x, y0, iCur.z, oCur.x, y0, oCur.z, cb, 0, uvV, 1, uvV);
+          bucket.addQuad(oPrev.x, y0, oPrev.z, oCur.x, y0, oCur.z, oCur.x, y1, oCur.z, oPrev.x, y1, oPrev.z, cs, 0, uvV, 1, uvV);
+          bucket.addQuad(iCur.x, y0, iCur.z, iPrev.x, y0, iPrev.z, iPrev.x, y1, iPrev.z, iCur.x, y1, iCur.z, cs, 0, uvV, 1, uvV);
+        }
+        if (k === 0) {
+          bucket.addQuad(iCur.x, y0, iCur.z, oCur.x, y0, oCur.z, oCur.x, y1, oCur.z, iCur.x, y1, iCur.z, cs, 0, uvV, 1, uvV);
+        }
+        if (k === n) {
+          bucket.addQuad(oCur.x, y0, oCur.z, iCur.x, y0, iCur.z, iCur.x, y1, iCur.z, oCur.x, y1, oCur.z, cs, 0, uvV, 1, uvV);
+        }
+        oPrev = oCur;
+        iPrev = iCur;
       }
     }
 
-    // 16 ultra-slender perimeter columns at x = ±26, z = ±21.5
-    const colPositions = [];
-    for (let i = 0; i < 5; i++) {
-      const x = -26 + i * 13;
-      colPositions.push({ x, z: 21.5 }, { x, z: -21.5 });
+    const zC = 13.5;
+    const yForum = 0.42;
+    const yLower = 4.62;
+    const tierCount = 12;
+    const tierRise = 0.75;
+    const tierDepth = 1.40;
+    const rGlass = 17.6;
+    const rOverhang = 14.8;
+    const rSeats0 = 17.6;
+    const rSeats1 = rSeats0 + tierCount * tierDepth;
+    const rPromOut = 39.6;
+    const yRim = yLower + tierCount * tierRise;
+
+    // ---------- 1. PLINTH & OPEN FORUM ----------
+    const plinthPts = [];
+    const backSegs = 24;
+    for (let i = 0; i <= backSegs; i++) {
+      const a = (i / backSegs) * Math.PI;
+      plinthPts.push({ x: Math.cos(a) * 40.6, z: zC - Math.sin(a) * 40.6 });
     }
-    for (let i = 1; i < 4; i++) {
-      const z = -21.5 + i * 10.75;
-      colPositions.push({ x: -26, z }, { x: 26, z });
+    plinthPts.push({ x: -34.0, z: 30.5 }, { x: 34.0, z: 30.5 });
+    arch.addPolyPrism(plinthPts, -PLINTH_D, yForum, COL.plinth, COL.plaza, COL.plinth);
+
+    arch.addBox(0, 0.10, 31.3, 56, 0.20, 1.8, COL.plaza, COL.plaza, COL.plinth);
+    arch.addBox(0, 0.24, 30.8, 52, 0.24, 1.2, COL.plaza, COL.warmWhite, COL.plinth);
+
+    addArcWedge(arch, 0, zC, 12.6, 13.8, 0, Math.PI, 20, yForum, yForum + 0.04, COL.plazaDark, COL.plazaDark, COL.plazaDark);
+    addArcWedge(arch, 0, zC, 7.6, 8.2, 0, Math.PI, 16, yForum, yForum + 0.04, COL.plazaDark, COL.plazaDark, COL.plazaDark);
+
+    const daisZ = zC - 1.2;
+    arch.addPolyPrism(makePoly(16, 5.8, 3.8, 0, 0, daisZ), yForum, yForum + 0.52, COL.white, COL.warmWhite, COL.plaza);
+    arch.addPolyPrism(makePoly(16, 6.2, 4.1, 0, 0, daisZ), yForum, yForum + 0.24, COL.timber, COL.timber, COL.plaza);
+    arch.addBox(0, yForum + 1.05, daisZ - 1.6, 1.1, 1.06, 0.58, COL.timber, COL.white, COL.timber);
+    arch.addBox(0, yForum + 1.62, daisZ - 1.6, 1.35, 0.10, 0.72, COL.white, COL.warmWhite, COL.timber);
+
+    // ---------- 2. COUNCIL CHAMBER UNDER THE BOWL ----------
+    const aCh0 = 0.11 * Math.PI;
+    const aCh1 = 0.89 * Math.PI;
+    const chSegs = 22;
+    let uGlass = 47;
+    for (let i = 0; i < chSegs; i++) {
+      const t0 = 1 - i / chSegs;
+      const t1 = 1 - (i + 1) / chSegs;
+      const a0 = aCh0 + (aCh1 - aCh0) * t0;
+      const a1 = aCh0 + (aCh1 - aCh0) * t1;
+      const p0 = { x: Math.cos(a0) * rGlass, z: zC - Math.sin(a0) * rGlass };
+      const p1 = { x: Math.cos(a1) * rGlass, z: zC - Math.sin(a1) * rGlass };
+      uGlass = glass.addGlassWall(p0, p1, yForum, yLower - 0.50, 3.8, 4.2, uGlass, 0);
+
+      const midA = (a0 + a1) * 0.5;
+      const isDoorBay = Math.abs(midA - Math.PI * 0.5) < 0.10;
+      const rotY = Math.atan2(Math.cos(a0), -Math.sin(a0));
+      fins.add(p0.x, (yForum + yLower - 0.50) * 0.5, p0.z, 0.14, yLower - yForum - 0.50, 0.36, rotY, isDoorBay ? COL.timber : COL.fin);
     }
-    for (const c of colPositions) {
-      metal.addCyl(c.x, yPodium, c.z, 0.42, 0.26, yRoof, 8, COL.white, COL.metal, COL.metal);
-      const angs = [0.7, 2.3, 3.9, 5.5];
-      for (const a of angs) {
-        metal.addTube(
-          c.x, yRoof - 3.6, c.z,
-          c.x + Math.cos(a) * 2.4, yRoof, c.z + Math.sin(a) * 2.4,
-          0.06, 0.06, 4, COL.metalMid
-        );
+
+    const doorZ = zC - rGlass;
+    arch.addBox(0, yForum + 3.15, doorZ + 0.25, 6.0, 0.28, 0.95, COL.timber, COL.timber, COL.timberDark);
+    arch.addBox(0, yForum + 0.04, doorZ + 0.95, 6.4, 0.08, 2.2, COL.plazaDark, COL.plazaDark, COL.plaza);
+    for (const dx of [-2.85, -1.42, 0, 1.42, 2.85]) {
+      fins.add(dx, yForum + 1.56, doorZ + 0.22, 0.14, 3.05, 0.36, 0, dx === 0 ? COL.frameDark : COL.timber);
+    }
+
+    addArcWedge(arch, 0, zC, rOverhang, rSeats0 + 0.4, 0.09 * Math.PI, 0.91 * Math.PI, 24, yLower - 0.52, yLower, COL.white, COL.plaza, COL.timber);
+    for (let i = 0; i <= 8; i++) {
+      const a = 0.11 * Math.PI + (0.78 * Math.PI) * (i / 8);
+      if (Math.abs(a - Math.PI * 0.5) < 0.11) continue;
+      arch.addCyl(Math.cos(a) * (rOverhang + 0.65), yForum, zC - Math.sin(a) * (rOverhang + 0.65), 0.30, 0.24, yLower - 0.50, 8, COL.white, COL.white, COL.white, true);
+    }
+    const lowerRailPts = [];
+    for (let i = 0; i <= 18; i++) {
+      const a = 0.10 * Math.PI + (0.80 * Math.PI) * (i / 18);
+      lowerRailPts.push({ x: Math.cos(a) * (rOverhang + 0.20), z: zC - Math.sin(a) * (rOverhang + 0.20) });
+    }
+    for (let i = 0; i < lowerRailPts.length - 1; i++) {
+      const p0 = lowerRailPts[i], p1 = lowerRailPts[i + 1];
+      clear.addQuad(p0.x, yLower, p0.z, p1.x, yLower, p1.z, p1.x, yLower + 1.1, p1.z, p0.x, yLower + 1.1, p0.z, COL.white);
+      const dx = p1.x - p0.x, dz = p1.z - p0.z;
+      fins.add((p0.x + p1.x) * 0.5, yLower + 1.1, (p0.z + p1.z) * 0.5, 0.07, 0.06, Math.hypot(dx, dz), Math.atan2(dx, dz), COL.metal);
+    }
+
+    const wingSteps = 12;
+    for (const side of [0, 1]) {
+      for (let s = 0; s < wingSteps; s++) {
+        const f0 = s / wingSteps;
+        const f1 = (s + 1) / wingSteps;
+        const a0 = side === 0 ? 0.015 * Math.PI + f0 * 0.085 * Math.PI : 0.985 * Math.PI - f1 * 0.085 * Math.PI;
+        const a1 = side === 0 ? 0.015 * Math.PI + f1 * 0.085 * Math.PI : 0.985 * Math.PI - f0 * 0.085 * Math.PI;
+        const yStep = yForum + (s + 1) * ((yLower - yForum) / wingSteps);
+        addArcWedge(arch, 0, zC, rOverhang, rSeats0 + 1.0, a0, a1, 2, yForum, yStep, COL.warmWhite, COL.plaza, COL.plinth);
       }
     }
 
-    // Clear-glass oculus lantern seated CLEANLY on the skylight opening curb (yRoof + 1.48 -> yRoof + 3.25)
-    const lanternBaseY = yRoof + 1.48;
-    const lanternTopY = yRoof + 3.25;
-    for (let i = 0; i < 16; i++) {
-      const a = oculusHole16[i], b = oculusHole16[(i + 1) % 16];
-      clear.addQuad(a.x, lanternBaseY, a.z, b.x, lanternBaseY, b.z, b.x * 0.85, lanternTopY, b.z * 0.85, a.x * 0.85, lanternTopY, a.z * 0.85, COL.white);
-      metal.addTube(a.x, lanternBaseY, a.z, a.x * 0.85, lanternTopY, a.z * 0.85, 0.09, 0.09, 4, COL.metal);
+    // ---------- 3. STEPPED SEATING BOWL ----------
+    addArcWedge(arch, 0, zC, rSeats1, rPromOut, 0.01 * Math.PI, 0.99 * Math.PI, 28, yForum, yRim, COL.coolStone, COL.plaza, COL.plinth);
+    for (const aWing of [0.01 * Math.PI, 0.99 * Math.PI]) {
+      const ca = Math.cos(aWing), sa = -Math.sin(aWing);
+      for (let t = 0; t < tierCount; t++) {
+        const r0 = rSeats0 + t * tierDepth;
+        const r1 = r0 + tierDepth + 0.1;
+        const yt = yLower + (t + 1) * tierRise;
+        const rm = (r0 + r1) * 0.5;
+        arch.addBox(ca * rm, (yForum + yt) * 0.5, zC + sa * rm, r1 - r0, yt - yForum, 0.95, COL.warmWhite, COL.white, COL.plinth);
+      }
     }
-    clear.addPolyPrism(makePoly(16, 9.8, 7.2), lanternTopY - 0.05, lanternTopY + 0.05, COL.white, COL.white, COL.white);
-
-    // Self-check: verify oculus lantern sits strictly inside the hollow roof aperture (never clips solid roof!)
-    if (lanternBaseY < yRoof + 1.20) {
-      reportState.clips.push({ building: 'CouncilHall', part: 'glassLantern', against: 'floatingRoof', x: 0, y: lanternBaseY, z: 0 });
+    for (let i = 1; i < 36; i++) {
+      const a = 0.03 * Math.PI + (0.94 * Math.PI) * (i / 36);
+      const rF = rPromOut + 0.36;
+      const rotY = Math.atan2(Math.cos(a), -Math.sin(a));
+      fins.add(Math.cos(a) * rF, (yForum + yRim) * 0.5, zC - Math.sin(a) * rF, 0.16, yRim - yForum - 0.4, 0.72, rotY, COL.fin);
     }
 
-    // Flanking civic botanical terraces placed cleanly OUTSIDE the ±26 column line (x = ±29.4, clear of columns & steps!)
-    for (const side of [-1, 1]) {
-      const gx = side * 29.4;
-      arch.addBox(gx, yPodium + 0.35, 0, 4.2, 0.70, 34.4, COL.planter, COL.soil, COL.planter);
-      green.addBox(gx, yPodium + 0.68, 0, 3.6, 0.14, 33.4, COL.soil, COL.green2, COL.soil);
-      for (let k = -3; k <= 3; k++) {
-        plantTree(green, gx, yPodium + 0.74, k * 4.8, 4.6 + (k % 2) * 0.6, 1.7, rng, {
-          freeH: (yRoof - 0.50) - (yPodium + 0.74),
-          freeR: 2.55, // clear of ±26 column (3.4 - 0.42 = 2.98 m) & podium edge
-          margin: 0.5,
-          building: 'CouncilHall',
-          obstacles,
-        });
+    const aisleAngles = [0.15 * Math.PI, 0.33 * Math.PI, 0.50 * Math.PI, 0.67 * Math.PI, 0.85 * Math.PI];
+    const bowlStartA = 0.02 * Math.PI;
+    const bowlEndA   = 0.98 * Math.PI;
+
+    for (let t = 0; t < tierCount; t++) {
+      const rIn = rSeats0 + t * tierDepth;
+      const rOut = rIn + tierDepth;
+      const yBot = yLower + t * tierRise;
+      const yTop = yBot + tierRise;
+      const aisleHalfA = 1.05 / ((rIn + rOut) * 0.5);
+
+      addArcWedge(arch, 0, zC, rIn, rOut + 0.06, bowlStartA, bowlEndA, 28, yLower - 0.48, yTop, COL.white, COL.plaza, COL.warmWhite);
+
+      const segBounds = [bowlStartA];
+      for (const aa of aisleAngles) segBounds.push(aa - aisleHalfA, aa + aisleHalfA);
+      segBounds.push(bowlEndA);
+
+      for (let w = 0; w < segBounds.length; w += 2) {
+        const wa0 = segBounds[w];
+        const wa1 = segBounds[w + 1];
+        if (wa1 - wa0 < 0.02) continue;
+        const wedgeIdx = w >> 1;
+        const isPlantedTier = (t === 3 || t === 8) && (wedgeIdx === 1 || wedgeIdx === 4);
+
+        if (isPlantedTier) {
+          addArcWedge(arch, 0, zC, rIn + 0.16, rOut - 0.16, wa0 + 0.008, wa1 - 0.008, 6, yTop, yTop + 0.34, COL.planter, COL.soil, COL.planter);
+          const rMid = (rIn + rOut) * 0.5;
+          const arcLen = (wa1 - wa0) * rMid;
+          const nShrub = Math.max(2, Math.floor(arcLen / 1.9));
+          for (let s = 0; s < nShrub; s++) {
+            const sa = wa0 + (wa1 - wa0) * ((s + 0.5) / nShrub);
+            plantTree(green, Math.cos(sa) * rMid, yTop + 0.32, zC - Math.sin(sa) * rMid, 0.52, 0.42, rng, {
+              kind: 'shrub',
+              freeH: Infinity,
+              freeR: 0.96,
+              margin: 0.5,
+              building: 'CouncilAmphitheatre',
+            });
+          }
+        } else {
+          addArcWedge(arch, 0, zC, rIn + 0.08, rIn + 0.68, wa0 + 0.006, wa1 - 0.006, 6, yTop, yTop + 0.16, COL.timberDark, COL.timber, COL.timberDark);
+        }
+      }
+
+      for (const aa of aisleAngles) {
+        addArcWedge(arch, 0, zC, rIn, rIn + tierDepth * 0.52, aa - aisleHalfA, aa + aisleHalfA, 1, yBot, yBot + tierRise * 0.5, COL.warmWhite, COL.white, COL.warmWhite);
       }
     }
 
-    // Rooftop grounded perimeter planter beds inset safely inside the 64 x 52 m floating roof (zero overhang!)
-    const roofBounds = makeChamferRect(62.5, 50.5, 5.2);
-    const roofObs = [{ name: 'roofEdge', type: 'keepInside', y0: yRoof + 1.2, y1: yRoof + 12, poly: roofBounds }];
-    addPlanterStrip(fins, green, makeChamferRect(58, 46, 4.5), yRoof + 1.20, 1.5, 0.72, rng, {
-      freeH: Infinity,
-      freeR: 1.5,
-      margin: 0.5,
-      building: 'CouncilHall',
-      obstacles: roofObs,
-    });
+    // ---------- 4. TOP RIM PROMENADE ----------
+    const lanternR = 6.2;
+    const lanternZ = zC - (rSeats1 + 3.2);
+    arch.addCyl(0, yForum, lanternZ, lanternR + 1.5, lanternR + 1.5, yRim, 20, COL.coolStone, COL.plaza, COL.plinth);
+
+    const rimArcs = [
+      [0.015 * Math.PI, 0.415 * Math.PI],
+      [0.585 * Math.PI, 0.985 * Math.PI],
+    ];
+    for (const [ra0, ra1] of rimArcs) {
+      const segs = 12;
+      for (let i = 0; i < segs; i++) {
+        const a0 = ra0 + (ra1 - ra0) * (i / segs);
+        const a1 = ra0 + (ra1 - ra0) * ((i + 1) / segs);
+        const p0 = { x: Math.cos(a0) * (rPromOut - 0.25), z: zC - Math.sin(a0) * (rPromOut - 0.25) };
+        const p1 = { x: Math.cos(a1) * (rPromOut - 0.25), z: zC - Math.sin(a1) * (rPromOut - 0.25) };
+        clear.addQuad(p0.x, yRim, p0.z, p1.x, yRim, p1.z, p1.x, yRim + 1.15, p1.z, p0.x, yRim + 1.15, p0.z, COL.white);
+        const dx = p1.x - p0.x, dz = p1.z - p0.z;
+        fins.add((p0.x + p1.x) * 0.5, yRim + 1.15, (p0.z + p1.z) * 0.5, 0.08, 0.06, Math.hypot(dx, dz), Math.atan2(dx, dz), COL.metal);
+      }
+    }
+
+    const rimObstacles = [
+      { name: 'lanternDrum', type: 'wall', y0: yRim, y1: yRim + 10, poly: makePoly(16, lanternR + 1.4, lanternR + 1.4, 0, 0, lanternZ) },
+    ];
+    const treeAngles = [
+      0.09 * Math.PI, 0.19 * Math.PI, 0.29 * Math.PI, 0.38 * Math.PI,
+      0.62 * Math.PI, 0.71 * Math.PI, 0.81 * Math.PI, 0.91 * Math.PI,
+    ];
+    const rTree = rSeats1 + 2.8;
+    for (let i = 0; i < treeAngles.length; i++) {
+      const a = treeAngles[i];
+      const tx = Math.cos(a) * rTree;
+      const tz = zC - Math.sin(a) * rTree;
+      arch.addCyl(tx, yRim, tz, 1.55, 1.48, yRim + 0.58, 10, COL.planter, COL.soil, COL.planter);
+      green.addCyl(tx, yRim + 0.52, tz, 1.38, 1.38, yRim + 0.62, 8, COL.soil, COL.green2, COL.soil);
+      plantTree(green, tx, yRim + 0.60, tz, 4.4 + (i % 2) * 0.8, 1.75, rng, {
+        freeH: Infinity,
+        freeR: 2.35,
+        margin: 0.5,
+        building: 'CouncilAmphitheatre',
+        obstacles: rimObstacles,
+      });
+    }
+
+    // ---------- 5. THE LANTERN ----------
+    const lanternH = 8.0;
+    const yLanBase = yRim;
+    const yLanRoof = yLanBase + lanternH - 0.42;
+    const rDrum = 5.35;
+    const rFins = 5.85;
+    const rRoof = 7.35;
+
+    arch.addCyl(0, yLanBase, lanternZ, rFins + 0.35, rFins + 0.35, yLanBase + 0.14, 24, COL.white, COL.timber, COL.white);
+
+    const drumSegs = 28;
+    const entryHalfA = 0.135 * Math.PI;
+    const aEntryStart = 1.5 * Math.PI - entryHalfA;
+    const aEntryEnd   = 1.5 * Math.PI + entryHalfA;
+    addArcWedge(lantern, 0, lanternZ, rDrum - 0.18, rDrum, aEntryEnd, aEntryStart + Math.PI * 2, drumSegs, yLanBase + 0.14, yLanRoof - 0.12, COL.white, COL.white, COL.white, 0.25);
+
+    addArcWedge(lantern, 0, lanternZ, rFins - 0.12, rFins + 0.32, 0, Math.PI * 2, 32, yLanRoof - 0.30, yLanRoof, COL.white, COL.white, COL.white, 0.75);
+
+    const finCount = 32;
+    for (let i = 0; i < finCount; i++) {
+      const a = (i / finCount) * Math.PI * 2;
+      if (a > aEntryStart && a < aEntryEnd) continue;
+      const fx = Math.cos(a) * rFins;
+      const fz = lanternZ - Math.sin(a) * rFins;
+      const rotY = Math.atan2(Math.cos(a), -Math.sin(a));
+      const finCol = i % 2 === 0 ? COL.timber : COL.fin;
+      fins.add(fx, yLanBase + 0.14 + (yLanRoof - yLanBase - 0.44) * 0.5, fz, 0.13, yLanRoof - yLanBase - 0.44, 0.42, rotY, finCol);
+    }
+    addArcWedge(arch, 0, lanternZ, rFins - 0.10, rFins + 0.12, aEntryEnd, aEntryStart + Math.PI * 2, 24, yLanBase + 3.6, yLanBase + 3.78, COL.timber, COL.timber, COL.timberDark);
+
+    arch.addCyl(0, yLanRoof, lanternZ, rRoof, rRoof - 0.25, yLanRoof + 0.42, 32, COL.white, COL.coolStone, COL.timber);
+    arch.addCyl(0, yLanRoof + 0.42, lanternZ, rDrum * 0.72, rDrum * 0.65, yLanRoof + 0.62, 20, COL.warmWhite, COL.warmWhite, COL.warmWhite);
 
     addMeshFromBucket(group, arch, matArch);
-    addMeshFromBucket(group, metal, matMetal);
     addMeshFromBucket(group, glass, matGlass);
     addMeshFromBucket(group, green, matGreen);
     addMeshFromBucket(group, clear, matClearGlass, false, false);
+    addMeshFromBucket(group, lantern, matLantern, false, false);
     const finMesh = fins.toInstancedMesh();
     if (finMesh) group.add(finMesh);
 
-    // Faithful Far LOD (2 meshes: hollow floating roof with open oculus + 16 columns + glass chamber)
+    // ---------- 6. FAR LOD ----------
     const farGroup = new THREE.Group();
     const farB = new GeoBucket();
-    const farG = new GeoBucket(false);
-    farB.addPolyPrism(podBase, -PLINTH_D, yPodium, COL.plinth, COL.plaza, COL.plinth);
-    for (const side of [-1, 1]) {
-      farB.addBox(side * 29.4, yPodium + 1.9, 0, 4.2, 3.4, 34.4, COL.green1, COL.green2, COL.planter);
+    const farL = new GeoBucket(false);
+    farB.addPolyPrism(plinthPts, -PLINTH_D, yForum, COL.plinth, COL.plaza, COL.plinth);
+    addArcWedge(farB, 0, zC, rGlass - 0.4, rGlass, aCh0, aCh1, 12, yForum, yLower - 0.4, COL.farGlassCol, COL.farGlassCol, COL.farGlassCol);
+    addArcWedge(farB, 0, zC, rOverhang, rSeats0, aCh0, aCh1, 12, yLower - 0.5, yLower, COL.white, COL.plaza, COL.timber);
+    for (let s = 0; s < 4; s++) {
+      const r0 = rSeats0 + (s / 4) * (rSeats1 - rSeats0);
+      const r1 = rSeats0 + ((s + 1) / 4) * (rSeats1 - rSeats0);
+      const yt = yLower + ((s + 1) / 4) * (yRim - yLower);
+      const cTop = s === 1 || s === 2 ? COL.timber : COL.plaza;
+      addArcWedge(farB, 0, zC, r0, r1, bowlStartA, bowlEndA, 14, yForum, yt, COL.white, cTop, COL.plinth);
     }
-    addGlassBand(farG, makePoly(12, 19, 14), yPodium, yTopCh, 3.8, 63);
-    farB.addPolyRing(makePoly(12, 23.2, 17.8), makePoly(12, 19, 14), yGal - 0.5, yGal, COL.white, COL.plaza, COL.timber);
-    farB.addPolyRing(roofOuter16, oculusHole16, yRoof, yRoof + 0.5, COL.timber, COL.timber, COL.timberDark);
-    farB.addPolyRing(roofOuter16, oculusHole16, yRoof + 0.5, yRoof + 1.25, COL.coolStone, COL.warmWhite, COL.timber);
-    farB.addPolyRing(oculusCurb16, oculusHole16, yRoof + 1.25, yRoof + 2.8, COL.farGlassCol, COL.farGlassCol, COL.white);
-    for (const c of colPositions) {
-      farB.addCyl(c.x, yPodium, c.z, 0.42, 0.28, yRoof, 5, COL.white, COL.white, COL.white);
+    addArcWedge(farB, 0, zC, rSeats1, rPromOut, bowlStartA, bowlEndA, 14, yForum, yRim, COL.coolStone, COL.plaza, COL.plinth);
+    for (let i = 0; i < treeAngles.length; i += 2) {
+      const a = treeAngles[i];
+      farB.addCyl(Math.cos(a) * rTree, yRim, zC - Math.sin(a) * rTree, 1.8, 1.4, yRim + 4.4, 6, COL.green1, COL.green2, COL.planter);
     }
+    farB.addCyl(0, yForum, lanternZ, lanternR + 1.4, lanternR + 1.4, yRim, 12, COL.coolStone, COL.plaza, COL.plinth);
+    farB.addCyl(0, yLanRoof, lanternZ, rRoof, rRoof - 0.25, yLanRoof + 0.45, 16, COL.white, COL.coolStone, COL.timber);
+    addArcWedge(farL, 0, lanternZ, rDrum - 0.2, rDrum, 0, Math.PI * 2, 16, yLanBase + 0.15, yLanRoof - 0.15, COL.white, COL.white, COL.white, 0.25);
+    addArcWedge(farL, 0, lanternZ, rFins - 0.1, rFins + 0.35, 0, Math.PI * 2, 16, yLanRoof - 0.35, yLanRoof, COL.white, COL.white, COL.white, 0.75);
     addMeshFromBucket(farGroup, farB, matFar);
-    addMeshFromBucket(farGroup, farG, matGlass);
+    addMeshFromBucket(farGroup, farL, matLantern, false, false);
 
     return finalizeBuilding(
       group, farGroup,
-      'Dignified open civic hall: hollow floating roof with an open elliptical skylight lantern on slim cabled columns.',
-      600
+      'Open-air civic amphitheatre: 12 stone-and-timber seating tiers above a curved glass council chamber, crowned by a warm glowing circular lantern.',
+      650
     );
   }
 
@@ -3211,6 +3391,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     matCoolLight.emissiveIntensity = 0.45 + 1.25 * nk;
     matWarmGlow.emissiveIntensity = 0.20 + 1.15 * nk;
     matCarCabin.emissiveIntensity = 0.42 + 1.10 * nk;
+    matLantern.emissiveIntensity = 0.05 + 2.6 * nk; // (Claude r40) brighter so the landmark reads at night
 
     for (let li = 0; li < animatedLifts.length; li++) {
       const entry = animatedLifts[li];
@@ -3287,7 +3468,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     report,
     materials: {
       matArch, matMetal, matGreen, matFinInst, matCarCabin,
-      matGlass, matClearGlass, matCoolLight, matWarmGlow, matFar,
+      matGlass, matClearGlass, matCoolLight, matWarmGlow, matLantern, matFar,
     },
   };
 }

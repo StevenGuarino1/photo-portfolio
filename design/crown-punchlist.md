@@ -14,8 +14,9 @@ Stack (tower C, hung blocks), Bridge (sky bridge), Mid-rise.
 - [x] Bridge: looks poor from above (path colour)
 - [x] Self-check: kit reports clipping/clearance failures; lab shows the count (must be 0)
 
-## Round 40: council hall redesign
-- [ ] Amphitheatre (public seating stair facing the city, chamber under it behind glass) + small circular glowing lantern on the top rim (landmark at night)
+## Round 40: council hall redesign (done 12-09; clipping 0, 120 fps at 4K)
+- [x] Amphitheatre (public seating stair facing the city, chamber under it behind glass) + small circular glowing lantern on the top rim (landmark at night)
+- Later, maybe: lantern's bright top ring is hidden under its roof overhang; tiered shrubs are small lumps
 
 ## Round 41: structure
 - [ ] Spine = the dome's tent pole (holds the dome crown) + air ducts, power/data trunks, water; fans at the top

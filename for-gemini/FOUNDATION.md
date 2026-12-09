@@ -5,7 +5,8 @@ and still be usable months from now. Do not redesign what is locked here. If som
 say so at the top of your reply instead of working around it.
 
 ## The world (story, locked)
-- Year ~2200. Earth below is ruined. Sky City is a floating domed refuge and a living MEMORY of today's cities.
+- Year ~2200. Earth below is ruined. Sky City is a floating domed refuge. It feels like a real city (streets, homes, daily life) but
+  it is clearly FUTURE, its own place: NOT a nostalgic copy of Earth. No replica landmarks (no Eiffel Tower), no kitsch.
 - ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
   a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
   floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
@@ -18,6 +19,8 @@ say so at the top of your reply instead of working around it.
   4-8 floor apartment blocks and townhouses, few lone houses (a lone house is a sign of real power). The CREW
   (rim + floors below) keep the city running and live next to the farms, plants and engines they work in.
   Everyone gets the basics (food, water, air, a bed); work earns the extras. No food markets for staples.
+- The rim keeps its current impressive height; its housing count is allowed to stretch belief (Steven 12-09).
+- ONE DISTRICT PER ROUND, finished and polished, never many places at once.
 - The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
   at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
   Reference sketch: design/refs/rim-sketch-2026-12-08.webp.

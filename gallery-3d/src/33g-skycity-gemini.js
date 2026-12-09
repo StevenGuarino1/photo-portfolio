@@ -3311,7 +3311,10 @@
         const x = pa.getX(i), z = pa.getZ(i), y = pa.getY(i), slope = 1 - na.getY(i);
         if (C.clear) {
           const u = x * D.x + z * D.y, v = x * P.x + z * P.y;
-          const zn = land.zone(u, v);
+          let zn = land.zone(u, v);
+          // Lake colour only well under the water (zone "lake" reaches 6 m past the shore for placement);
+          // otherwise the dark bed tint bleeds out as a jagged fringe between 12 m ground vertices.
+          if (zn === "lake" && land.lakeAtUV && !land.lakeAtUV(u, v, -14)) zn = "park";
           if (zn === "core" || zn === "dense" || zn === "homes" || zn === "villas") {
             c.copy(ridgeCols[land.ridgeIndex(u, v)]);
           } else {

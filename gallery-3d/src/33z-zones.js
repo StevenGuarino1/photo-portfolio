@@ -458,36 +458,26 @@ function buildZones(ctx) {
   // Build flat water planes clipped strictly to organic shoreline & behind each dam
   for (let bi = 0; bi < land.lakes.length; bi++) {
     const b = land.lakes[bi];
-    const tEnd = bi === 2 ? 0.942 : b.tBot;
-    const nt = 26, nd = 46;
+    // Water sheet follows land.lakeHalfWidth's smooth outline (Claude 12-08: was a blocky grid of "wet" cells).
+    // It runs 2 m past the outline, under the bank, so the visible shore is where the smooth bed meets the water.
+    const nt = 44, nd = 40;
     const grid = [];
     for (let it = 0; it <= nt; it++) {
-      const t = b.tTop + (tEnd - b.tTop) * (it / nt);
-      const r = t * R;
-      const ac = land.valleyAxisTh(2, t);
-      const w = (80 * S + 430 * S * t) * land.VAL[2][3];
-      const maxAng = ((w * 1.28) / Math.max(1, r)) * (180 / Math.PI);
+      const sN = 1 - (1 - 0.03) * Math.cos((it / nt) * Math.PI * 0.5); // dense rows near the rounded tip
+      const hwP = land.lakeHalfWidth(bi, Math.min(sN, 0.9999), 1), hwM = land.lakeHalfWidth(bi, Math.min(sN, 0.9999), -1);
       const row = [];
       for (let id = 0; id <= nd; id++) {
         const f = (id / nd) * 2 - 1;
-        const th = ac + f * maxAng;
-        const [u, v] = land.toGameUV(r, th);
+        const d = f >= 0 ? f * (hwP + (hwP > 0 ? 2 : 0)) : f * (hwM + (hwM > 0 ? 2 : 0));
+        const [u, v] = land.lakeUV(bi, sN, d);
         const [x, z] = toXZ(u, v);
-        const g = H(u, v);
-        row.push({ x, z, g, wet: g < b.level + 0.35, idx: -1 });
+        row.push({ x, z, idx: lakeGeo.pushV(x, b.level, z, 0, 1, 0, x * 0.004, z * 0.004) });
       }
       grid.push(row);
     }
     for (let it = 0; it < nt; it++) {
       for (let id = 0; id < nd; id++) {
         const a = grid[it][id], b0 = grid[it][id + 1], c = grid[it + 1][id + 1], d = grid[it + 1][id];
-        if (!(a.wet || b0.wet || c.wet || d.wet)) continue;
-        // Skip outer edge cells where all 4 corners are above water
-        const pts4 = [a, b0, c, d];
-        for (const p of pts4) {
-          if (p.idx < 0) p.idx = lakeGeo.pushV(p.x, b.level, p.z, 0, 1, 0, p.x * 0.004, p.z * 0.004);
-        }
-        // Check winding so normal faces +Y
         const ux = b0.x - a.x, uz = b0.z - a.z, vx = c.x - a.x, vz = c.z - a.z;
         if (ux * vz - uz * vx < 0) lakeGeo.addQuad(a.idx, b0.idx, c.idx, d.idx);
         else lakeGeo.addQuad(a.idx, d.idx, c.idx, b0.idx);

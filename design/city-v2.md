@@ -655,3 +655,12 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Claude fixed Gemini's seam: nearest-edge projection jumped between Downtown (+55 m) and the Sky Well margin and left 20 m walls; now a smooth gap field + 60 m fade at the kept edge. Left: a ~30% grassy bank below the old hill into the lake-valley head (no road there).
 - Numbers: hull clearance 116 m; some interior road bits 13.8% (target 12); 2614 buildings, 7137 trees; check.py PASS, GPU 48% (was 46%), zone route worst frame 50 ms (at the limit).
 - Look notes: houses sit in very regular rings, samey from above.
+
+## LAKES + HOOPS cleanup (2026-12-08 late, Steven asked)
+- Steven: dark circles cutting through the city from above = the dome's 2 iron hoops (35% / 70% height). Now OFF by
+  default (33d-dome.js); ?hoops=1 brings them back. Ribs, base ring, crown ring stay.
+- The 3 stepped lakes were "wherever ground < water level": bumps made jagged slivers + blocky water edges. Now each
+  lake = a smooth rounded outline (33l-land.js lakeShape / lakeHalfWidth / lakeUV / lakeAt): bed dug 18% to 7 m deep,
+  45 m bank + 25 m berm outside (no leaks), water mesh follows the outline. Lake ground tint only under water (33g).
+  Levels and dams unchanged. selfTest passes; check.py PASS GPU 47%.
+- Noticed, not changed: farm zone has dark contour stripes every 5 m (rice-terrace look) that read as jagged dashes.

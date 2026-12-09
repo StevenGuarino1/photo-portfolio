@@ -310,10 +310,12 @@ function buildSkyDome(opts) {
   // 2c. Two Heavy Horizontal Iron Bands (at 35% and 70% dome height)
   // Vertical inner flanged girder + wide horizontal underside soffit + outer glass clamping band
   // so they read as heavy, real iron with visible thickness/underside from street level AND from 15 km away.
-  const bandConfigs = [
+  // 12-08 (Steven): from above the two hoops read as black circles drawn across the city -> off by default;
+  // ?hoops=1 brings them back. Ribs, base ring and crown ring stay.
+  const bandConfigs = /[?&]hoops=1/.test(location.search) ? [
     { hFrac: 0.35, yHeight: 48, inClear: 26, outDepth: 2.5, segs: 144, detailPerBay: 8, lightPerBay: 8 },
     { hFrac: 0.70, yHeight: 36, inClear: 16, outDepth: 2.5, segs: 128, detailPerBay: 6, lightPerBay: 8 },
-  ];
+  ] : [];
   const bandMeta = [];
 
   for (const cfg of bandConfigs) {

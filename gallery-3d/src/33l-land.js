@@ -174,6 +174,57 @@ function makeLand(opts = {}) {
     return null;
   };
 
+  // ---------- Lake shapes (Claude 12-08) ----------
+  // The water used to fill "wherever raw ground < level": the 4-6 m bumps made jagged slivers and the flat
+  // sheet cut through the hills. Now each basin is a smooth rounded outline in valley coords (s = 0 at tTop,
+  // 1 at its dam; d = metres across the valley), the ground is dug to match, and the water mesh follows it.
+  const LAKE_SC = 0.95, LAKE_TIP = 0.03; // ellipse centre (s) near the dam; the tip sits just past the dam above
+  const lakeEnd = (i) => (i === 2 ? 0.942 : lakes[i].tBot);
+  const lakeA = (i, s, side, w) =>
+    0.84 * w * (1 + 0.06 * Math.sin(7.1 * s + i * 2.3 + side * 1.1) + 0.035 * Math.sin(15.7 * s + i * 1.3 - side * 0.7));
+  const lakeShape = (i, r, th, lk) => {
+    const b = lakes[i];
+    const tEnd = lakeEnd(i);
+    const L = (tEnd - b.tTop) * R;
+    const s = (r / R - b.tTop) / (tEnd - b.tTop);
+    const side = lk.dSigned >= 0 ? 1 : -1;
+    const A = lakeA(i, s, side, lk.w);
+    const B = (LAKE_SC - LAKE_TIP) * L;
+    const sm = (s - LAKE_SC) * L;
+    const q = Math.hypot(lk.d / A, sm / B);
+    const gq = Math.hypot(lk.d / (A * A), sm / (B * B)) / Math.max(q, 1e-6);
+    let e = (q - 1) / Math.max(gq, 1e-6); // ~metres outside (+) / inside (-) the shoreline
+    if (s > 1) e = Math.max(e, (s - 1) * L, 0.01); // past its own dam = outside
+    return { s, e, L };
+  };
+  // Half-width (m) of lake i at s on one side (side = +1 / -1); 0 outside the tip..dam span.
+  const lakeHalfWidth = (i, s, side) => {
+    const b = lakes[i];
+    const t = b.tTop + (lakeEnd(i) - b.tTop) * s;
+    const w = (80 * S + 430 * S * t) * VAL[2][3];
+    const k = (s - LAKE_SC) / (LAKE_SC - LAKE_TIP);
+    if (s < LAKE_TIP || s > 1 || Math.abs(k) >= 1) return 0;
+    return lakeA(i, s, side, w) * Math.sqrt(1 - k * k);
+  };
+  // (s, d) -> game (u, v) for lake i
+  const lakeUV = (i, s, d) => {
+    const b = lakes[i];
+    const t = b.tTop + (lakeEnd(i) - b.tTop) * s;
+    const r = t * R;
+    return toGameUV(r, valleyAxisTh(2, t) + (d / r) * RAD);
+  };
+  const lakeAt = (r, th, margin = 0) => {
+    const t = r / R;
+    if (t < 0.54 || t > 0.95) return null;
+    const lk = lakeLateral(r, th);
+    if (lk.d > lk.w * 1.38) return null;
+    for (let i = 0; i < lakes.length; i++) {
+      const sh = lakeShape(i, r, th, lk);
+      if (sh.s >= 0 && sh.s <= 1 && sh.e < margin) return lakes[i];
+    }
+    return null;
+  };
+
   // Ground height after lake bed carving & embankment guards (lip t > 0.985 untouched)
   const heightRT = (r, th) => {
     const raw = rawHeightRT(r, th);
@@ -183,20 +234,24 @@ function makeLand(opts = {}) {
     if (lk.d > lk.w * 1.38) return raw;
 
     let h = raw;
-    // Soft lake bed inside each basin: bed = min(height, level - 6), ~40 m soft shore
     for (let i = 0; i < lakes.length; i++) {
       const b = lakes[i];
-      const tEnd = i === 2 ? 0.942 : b.tBot;
-      if (t >= b.tTop - 0.005 && t <= tEnd + 0.005) {
-        // Taper smoothly across dam footprint (hidden beneath the stone dam)
-        const inT = ss(b.tTop - 0.004, b.tTop + 0.005, t) * (1 - ss(tEnd - 0.004, tEnd + 0.004, t));
-        if (inT > 0 && raw < b.level) {
-          const depth = b.level - raw;
-          // ~40 m soft shore (~5 m vertical drop along valley wall slope)
-          const shoreK = ss(0, 5.2, depth);
-          const targetBed = Math.min(raw, b.level - 6.0);
-          h = h * (1 - shoreK * inT) + targetBed * (shoreK * inT);
-        }
+      const sh = lakeShape(i, r, th, lk);
+      if (sh.s < -0.4 || sh.s > 1.2) continue;
+      const shore = b.level + 0.3; // ground at the outline; the waterline sits ~1.7 m inside it
+      if (sh.e < 0) {
+        // Inside: smooth bed falling 18% to 7 m deep; deeper natural ground is kept (it's under water)
+        const bed = Math.max(b.level - 7, shore + sh.e * 0.18);
+        const k = ss(0, 30, -sh.e);
+        h = bed * (1 - k) + Math.min(raw, bed) * k;
+      } else {
+        // Outside: a 45 m bank eases from the shore back to the natural ground (fades fast past the dam)
+        const fade = sh.s > 1 ? 1 - ss(1, 1 + 8 / sh.L, sh.s) : 1;
+        const near = (1 - ss(0, 45, sh.e)) * fade;
+        if (near > 0) h = h * (1 - near) + (shore + sh.e * 0.12) * near;
+        // ...and a firm ~25 m lakeside berm where the natural ground falls below the water (no leaks)
+        const berm = (1 - ss(22, 40, sh.e)) * fade;
+        if (berm > 0 && h < shore) h += (shore - h) * berm;
       }
     }
 
@@ -372,7 +427,7 @@ function makeLand(opts = {}) {
     const t = r / R;
     if (t > 0.985) return "lip";
     const rawH = rawHeightRT(r, th);
-    if (lakeBasinAt(r, th, rawH)) return "lake";
+    if (lakeAt(r, th, 6)) return "lake";
     // Active stream channel (outside kept zone, before drain pool / top lake)
     if (streams.length) {
       for (let i = 0; i < streams.length; i++) {
@@ -525,6 +580,10 @@ function makeLand(opts = {}) {
     valleys,
     circuitR,
     lakes,
+    lakeHalfWidth,
+    lakeUV,
+    lakeAt,
+    lakeAtUV: (u, v, margin = 0) => { const [r, th] = toPlanRT(u, v); return lakeAt(r, th, margin); },
     streams,
     markers,
     rawHeight,

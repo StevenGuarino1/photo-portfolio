@@ -649,3 +649,9 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Files: for-gemini/round31-terrain/ (FULL-PASTE.txt + land-plan-v2.png). Steven pastes the reply here; Claude installs,
   check.py, keep_shots.py before/after.
 - Whole-system review (Claude, same night): found + fixed in the prompt: valleys notched the lip (now ease up to a lookout bank with air vents); one flat lake impossible -> 3 STEPPED RESERVOIRS with dams + cascades (~1 km2); new valleys went through the hull at r ~1450 -> hull knee moves in to r 1150 + short wall round the Sky Well; streams only flow down and end in pools; footpaths, firebreak trails, lip path to the 32 fins, arrival boulevard, freight spurs, plazas, open cross streets, transit markers.
+
+## ROUND 31 LAND INSTALLED (2026-12-08 late)
+- New gallery-3d/src/33l-land.js (port of land-plan-v2, selfTest passes 14/14) + 33z-zones.js (blocks, lakes x3 + dams, streams, lanes, paths, trees, markers) + hooks in 33g (hull knee r 1150 + Sky Well collar).
+- Claude fixed Gemini's seam: nearest-edge projection jumped between Downtown (+55 m) and the Sky Well margin and left 20 m walls; now a smooth gap field + 60 m fade at the kept edge. Left: a ~30% grassy bank below the old hill into the lake-valley head (no road there).
+- Numbers: hull clearance 116 m; some interior road bits 13.8% (target 12); 2614 buildings, 7137 trees; check.py PASS, GPU 48% (was 46%), zone route worst frame 50 ms (at the limit).
+- Look notes: houses sit in very regular rings, samey from above.

@@ -955,38 +955,65 @@
       return h;
     };
 
-    // ---------- (Claude 12-08, stage 2) Organic land: snow-globe mound + valleys running out from the centre ----------
-    // Steven: 'the spoke from the centre is the centre of a valley' - stand in one and the core towers sit at its head.
-    // Kept zone (Downtown + the Sky Well) keeps the old ground exactly; it blends to the new land over 180 m.
+    // ---------- (Round 31) Master plan land (33l-land.js): 3 ridges, 3 valleys, 3 stepped lake basins, streams ----------
+    // Kept zone (Downtown + 150 m round the Sky Well) keeps Hold exactly; outside it blends as a boundary-projected
+    // offset over width = clamp(450 + 4 * |gap|, 450, 900) m, clamped against any bump, with a level lip at -200.
     const downD = (u, v) => Math.hypot(u, v) - (rD(Math.atan2(v, u)) + 30);
     const keepD = (u, v) => Math.min(downD(u, v), wellMargin(u, v) - 150);
     C.downD = downD; C.keepD = keepD;
-    const VALLEYS = [0, 52, 175, 225, 272, 318].map((d, k) => ({ a: d * DEG, k })); // 0 = the airlock; none toward the Sky Well (121)
-    C.valleys = VALLEYS.map((V) => V.a / DEG);
-    const Horg = (u, v) => {
-      const r = Math.hypot(u, v), th = Math.atan2(v, u);
-      const edge = 1 - sm((r - (C.RG - 170)) / 160); // relief fades out so the lip stays level
-      let h = -C.MH * Math.pow(Math.max(0, r - 400) / (C.RG - 400), 2);
-      let vk = 0;
-      for (const V of VALLEYS) {
-        const ax = V.a + 0.07 * Math.sin(r / 330 + V.k * 1.7) + 0.025 * Math.sin(r / 120 + V.k * 2.3); // gentle meander
-        const w = 80 + 0.16 * r, d = Math.abs(angDiff(th, ax)) * r;
-        if (d < w) vk = Math.max(vk, sm(1 - d / w));
+    const land = makeLand({ R: C.RG, keepD });
+    if (!land.selfTest()) console.warn("[33l-land] selfTest FAILED - check terrain port!");
+    C.land = land;
+    C.valleys = land.valleys;
+
+    // (Claude 12-08, round 31 install) The seam offset is a SMOOTH FIELD: the old-minus-new height gap is sampled at
+    // points along the kept-zone edge and blended by inverse distance, so it can never jump. Gemini's nearest-edge
+    // projection flipped between the Downtown edge (+55 m) and the Sky Well margin (~0 m) and left 20 m steps.
+    const seamPts = [];
+    for (let ai = 0; ai < 720; ai++) {
+      const a = (ai / 720) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      let prev = keepD(0, 0);
+      for (let r = 5; r < 2200; r += 5) {
+        const k = keepD(ca * r, sa * r);
+        if (prev <= 0 && k > 0) { // leaving the kept zone: refine and record
+          let lo = r - 5, hi = r;
+          for (let it = 0; it < 12; it++) { const m = (lo + hi) / 2; if (keepD(ca * m, sa * m) <= 0) lo = m; else hi = m; }
+          const u0 = ca * hi, v0 = sa * hi;
+          seamPts.push(u0, v0, Hold(u0, v0) - land.height(u0, v0));
+        }
+        prev = k;
       }
-      const dep = 48 * sm((r - 620) / 600) * edge;
-      const ridge = (12 + 14 * fbm2(u / 260 + 3.3, v / 260 - 1.1)) * sm((r - 700) / 450) * edge;
-      h += -dep * vk + ridge * (1 - vk);
-      h += ((fbm2(u / 310 - 4.2, v / 310 + 2.6) - 0.5) * 16 + (noise2(u / 85, v / 85) - 0.5) * 4) * edge * sm((r - 500) / 300);
-      return h;
+    }
+    const seamGap = (u, v) => {
+      let ws = 0, gs = 0;
+      for (let i = 0; i < seamPts.length; i += 3) {
+        const du = u - seamPts[i], dv = v - seamPts[i + 1], d2 = du * du + dv * dv + 900;
+        const w = 1 / (d2 * d2);
+        ws += w; gs += w * seamPts[i + 2];
+      }
+      return gs / ws;
     };
+    const Hseam = (u, v) => {
+      const kd = keepD(u, v);
+      if (kd <= 0) return Hold(u, v);
+      const L = land.height(u, v);
+      if (kd >= 900) return L;
+      const r = Math.hypot(u, v);
+      const lipFade = 1 - sm((r / C.RG - 0.95) / 0.035);
+      if (lipFade <= 0) return L;
+      const gap = seamGap(u, v);
+      const bw = Math.min(900, Math.max(450, 450 + 4 * Math.abs(gap)));
+      if (kd >= bw) return L;
+      return L + gap * (1 - sm(kd / bw)) * lipFade;
+    };
+    if (C.clear) land.bakeStreams(Hseam);
+
     const H = C.clear
       ? (u, v) => {
           const kd = keepD(u, v);
           if (kd <= 0) return Hold(u, v);
-          const o = Horg(u, v);
-          if (kd >= 180) return o;
-          const w = sm(kd / 180);
-          return Hold(u, v) * (1 - w) + o * w;
+          const hs = land.streamCarve(u, v, Hseam(u, v));
+          return kd < 60 ? Hold(u, v) + (hs - Hold(u, v)) * sm(kd / 60) : hs; // (Claude) no step at the kept-zone edge
         }
       : (u, v) => Hold(u, v) + moundY(Math.hypot(u, v));
     C.H = H;
@@ -3268,11 +3295,45 @@
       og.computeVertexNormals();
       const na = og.attributes.normal, col = new Float32Array(pa.count * 3);
       const grass = new THREE.Color(0x6f7c55), lush = new THREE.Color(0x587545), dry = new THREE.Color(0x8a8463), rock = new THREE.Color(0x77706a), c = new THREE.Color();
+      const ridgeCols = [new THREE.Color(0xd6c7ad), new THREE.Color(0xd2b39b), new THREE.Color(0xc2cbd2)];
+      const zCols = {
+        civic: new THREE.Color(0xbab2c4),
+        flank: new THREE.Color(0x769454),
+        forest: new THREE.Color(0x365c33),
+        park: new THREE.Color(0x66984b),
+        farms: new THREE.Color(0x9cb04f),
+        grow: new THREE.Color(0x4b8782),
+        stream: new THREE.Color(0x3a7ca5),
+        lake: new THREE.Color(0x394b48),
+        lip: new THREE.Color(0x8e8d88),
+      };
       for (let i = 0; i < pa.count; i++) {
-        const x = pa.getX(i), z = pa.getZ(i), rel = pa.getY(i) - base[i], slope = 1 - na.getY(i);
-        c.copy(grass).lerp(lush, Math.min(1, Math.max(0, -rel / 30))).lerp(dry, Math.min(1, Math.max(0, (rel - 6) / 18)) * 0.7);
-        c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.06) / 0.1)) * 0.8);
-        c.multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
+        const x = pa.getX(i), z = pa.getZ(i), y = pa.getY(i), slope = 1 - na.getY(i);
+        if (C.clear) {
+          const u = x * D.x + z * D.y, v = x * P.x + z * P.y;
+          const zn = land.zone(u, v);
+          if (zn === "core" || zn === "dense" || zn === "homes" || zn === "villas") {
+            c.copy(ridgeCols[land.ridgeIndex(u, v)]);
+          } else {
+            c.copy(zCols[zn] || grass);
+          }
+          // Darker contour terrace band every 5 m of height in the farm zone (rice-terrace look)
+          if (zn === "farms") {
+            const tf = ((y % 5) + 5) % 5;
+            if (tf < 0.85) c.multiplyScalar(0.76);
+          }
+          // Light slope shade on top + subtle micro-variation
+          c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.10) / 0.22)) * 0.35);
+          c.multiplyScalar(0.95 + 0.10 * noise2(x / 41, z / 41));
+          // Blend smoothly to the kept zone's grass tone over the last 60 m (no colour seam)
+          const kd = keepD(u, v);
+          if (kd > 0 && kd < 60) c.lerp(grass, 1 - sm(kd / 60));
+        } else {
+          const rel = y - base[i];
+          c.copy(grass).lerp(lush, Math.min(1, Math.max(0, -rel / 30))).lerp(dry, Math.min(1, Math.max(0, (rel - 6) / 18)) * 0.7);
+          c.lerp(rock, Math.min(1, Math.max(0, (slope - 0.06) / 0.1)) * 0.8);
+          c.multiplyScalar(0.9 + 0.2 * noise2(x / 37, z / 37));
+        }
         col.set([c.r, c.g, c.b], i * 3);
       }
       og.setAttribute("color", new THREE.BufferAttribute(col, 3));
@@ -3331,22 +3392,68 @@
           #include <clipping_planes_fragment>`);
       };
       hullSkin(hullM, "cityHull3");
-      // (stage 2) the old cone now starts at r 1350 (same slope and segments = same surface under the Sky Well,
-      // which reaches r ~1335); the new skirt takes over from there so the valleys have room above the hull
-      const rJ = 1350, yJ = coneY(rJ), yB = -136 * S;
+      // (Round 31) Move hull knee inward to rJ = 1150 (yJ ~ -211) so the deeper valleys have ample clearance above
+      // the hull everywhere; add a short vertical collar along the Sky Well outline where r > 1150.
+      const rJ = 1150, yJ = coneY(rJ), yB = -136 * S;
       add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.R * 0.32, yJ - yB, 160, 1, true).translate(0, (yJ + yB) / 2, 0), hullM), 0);
       add(new THREE.Mesh(new THREE.CircleGeometry(C.R * 0.32, 64).rotateX(Math.PI / 2).translate(0, -136 * S, 0), hullM), 0);
-      // (stage 1) The old cone above stays exactly as it was (the Sky Well's shaft ends on it). Round the new land:
-      // a 300 m hull wall under the lip (its window pattern stands in for the rim homes), then a skirt from the
-      // wall's foot up-inward to the old cone at r 1420, just outside the Sky Well (which reaches r ~1335).
       {
         const WALL = 200, yF = C.lipY - WALL;
         C.hullWall = WALL;
-        // (Round 29) The rim wall + industry/cooling band replace the old 300 m hull wall & outer rings;
-        // keep only the hull skirt from lipY - 200 inward to the old cone at r 1350.
         add(new THREE.Mesh(new THREE.CylinderGeometry(rJ, C.RG, yJ - yF, 360, 1, true).translate(0, (yJ + yF) / 2, 0), hullM), 0);
+        // Vertical collar along wellPtUV(a, -18.5) from coneY(r) down to the new skirt where the Sky Well reaches past rJ
+        const segs = 128, pos = [], norm = [], uv = [], idx = [];
+        const skirtYAt = (rho) => yJ + (yF - yJ) * ((rho - rJ) / (C.RG - rJ));
+        for (let i = 0; i <= segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const [wu, wv] = wellPtUV(a, -18.4);
+          const rho = Math.hypot(wu, wv);
+          const [wx, wz] = toXZ(wu, wv);
+          const yTop = coneY(rho);
+          const yBot = rho > rJ ? skirtYAt(rho) : yTop;
+          const nx = Math.cos(a), nz = Math.sin(a);
+          pos.push(wx, yTop, wz, wx, yBot, wz);
+          norm.push(nx, 0, nz, nx, 0, nz);
+          uv.push(i / segs, 1, i / segs, 0);
+          if (i < segs) {
+            const [wu2, wv2] = wellPtUV(((i + 1) / segs) * Math.PI * 2, -18.4);
+            if (rho > rJ || Math.hypot(wu2, wv2) > rJ) {
+              const b0 = i * 2;
+              idx.push(b0, b0 + 1, b0 + 3, b0, b0 + 3, b0 + 2);
+              idx.push(b0, b0 + 3, b0 + 1, b0, b0 + 2, b0 + 3);
+            }
+          }
+        }
+        if (idx.length) {
+          const wg = new THREE.BufferGeometry();
+          wg.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+          wg.setAttribute("normal", new THREE.Float32BufferAttribute(norm, 3));
+          wg.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+          wg.setIndex(idx);
+          add(new THREE.Mesh(wg, hullM), 0);
+        }
+        // Build-time hull clearance & off-lane seam terrain grade verification
+        let minClear = Infinity, maxSeamGrade = 0;
+        for (let r = 500; r <= C.RG; r += 50) {
+          const hullAtR = r <= rJ ? coneY(r) : skirtYAt(r);
+          for (let ai = 0; ai < 72; ai++) {
+            const a = (ai / 72) * Math.PI * 2;
+            const u = Math.cos(a) * r, v = Math.sin(a) * r;
+            if (wellMargin(u, v) < 0) continue;
+            const h0 = H(u, v);
+            const cl = h0 - hullAtR;
+            if (cl < minClear) minClear = cl;
+            const kd = keepD(u, v);
+            if (kd > 0 && kd < 900 && r < C.RG - 30) {
+              const gr = Math.abs(H(u + Math.cos(a) * 20, v + Math.sin(a) * 20) - h0) / 20;
+              if (gr > maxSeamGrade) maxSeamGrade = gr;
+            }
+          }
+        }
+        console.log(`[33g-land] minHullClearance=${minClear.toFixed(1)}m (>=14m), maxOffLaneSeamGrade=${(maxSeamGrade * 100).toFixed(1)}%`);
       }
       C.rim = buildRim({ C, root, add, farLayer, kU, cityU, toXZ, D, P });
+      if (C.clear) C.zones = buildZones({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
       {
         const ventTex = canvasTex(256, 256, (g, w, h) => {
           const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
@@ -3482,6 +3589,7 @@
         C.spireRedM.color.setRGB(1, 0.15, 0.1).multiplyScalar((t % 1.6) < 0.8 ? 3 : 0.15);
         C.lampM.color.setRGB(1, 0.89, 0.69).multiplyScalar(0.25 + nightK * 2.5);
         C.rim?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
+        C.zones?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z, far);
         C.skyWell.update(t, nightK, d);
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);

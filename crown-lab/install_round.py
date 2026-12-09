@@ -36,6 +36,11 @@ def find_function(src, name):
 def main():
     reply = Path(sys.argv[1]).read_text(encoding='utf-8')
     dry = '--dry' in sys.argv
+    if 'END OF ROUND' not in reply:
+        print('Reply is CUT OFF (no "END OF ROUND" line). In the same Gemini chat say:')
+        print('  "You were cut off. Continue exactly where you stopped, starting with the unfinished block in full."')
+        print('Paste the continuation at the END of REPLY.md (Notepad), save, and run this again. Nothing was changed.')
+        sys.exit(1)
     files, errors, done = {}, [], []
 
     def get(rel):

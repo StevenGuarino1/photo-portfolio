@@ -3370,8 +3370,9 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
           // Store lowest sky-garden eye-level (1.7 m) camera facing the lift doors for lab inspection
           if (gardenBands.length === 1) {
             const crB = Math.cos(rotY), srB = Math.sin(rotY);
-            const eyeLz = Math.min(D * 0.5 - 4.1, coreD * 0.5 + coreInfo.lobbyDepth + 2.55);
-            const eyeLx = -1.65;
+            // (Claude r41b) stand back on the garden walk, at an angle, so doors + garden are both in view
+            const eyeLz = Math.max(coreD * 0.5 + 3.5, D * 0.5 - 5.8);
+            const eyeLx = W * 0.3;
             const tgtLx = 0.45, tgtLz = coreD * 0.5;
             group.userData.skyGardenView = {
               eye: { x: eyeLx * crB - eyeLz * srB, y: sgFloorY + 1.7, z: eyeLx * srB + eyeLz * crB },

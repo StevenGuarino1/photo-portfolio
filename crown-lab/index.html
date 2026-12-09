@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sky City v2 — Round 40: Crown Building Kit Lab</title>
+  <title>Sky City v2 — Round 41: Crown Building Kit Lab</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -112,7 +112,7 @@
 
   <div id="hud-top">
     <div id="title-panel" class="panel">
-      <h1>Sky City v2 — Crown Building Kit (Round 40)</h1>
+      <h1>Sky City v2 — Crown Building Kit (Round 41)</h1>
       <p>Warm light stone, airy clear glass &amp; living green &middot; Scale props beside every building: 1.8 m person &amp; 2.5 m narrow electric car</p>
       <div id="controls">
         <button id="btn-night">Night Mode</button>
@@ -123,6 +123,8 @@
         <button id="btn-sky">Sky View</button>
         <button id="btn-eye">Street Eye (1.7 m)</button>
         <button id="btn-cutaway">Lift Cutaway (-80 m)</button>
+        <button id="btn-hub">Spine Hub</button>
+        <button id="btn-skygarden">Sky Garden</button>
       </div>
     </div>
 
@@ -166,7 +168,7 @@
     const daySky = new THREE.Color(0xd2e2f0);
     const nightSky = new THREE.Color(0x0b1220);
     scene.background = daySky.clone();
-    scene.fog = new THREE.Fog(daySky.clone(), 950, 3400);
+    scene.fog = new THREE.Fog(daySky.clone(), 1600, 5200);
 
     // One shared PMREM RoomEnvironment for crisp opaque tower glass reflections
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -174,13 +176,13 @@
     scene.environment = envTex;
     scene.environmentIntensity = 0.78;
 
-    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 5500);
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.4, 6500);
     camera.position.set(10, 220, 620);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.maxDistance = 2400;
+    controls.maxDistance = 3200;
     controls.minDistance = 4;
     controls.target.set(20, 75, 0);
     controls.update();
@@ -203,9 +205,11 @@
     sunLight.shadow.bias = -0.00045;
     scene.add(sunLight);
 
-    // ---------- Flat Pale Architectural Lab Pad (with Lift Hub circular cutaway hole) ----------
+    // ---------- Flat Pale Architectural Lab Pad (with Lift Hub & Spine cutaway holes) ----------
     const LIFT_X = -215;
     const LIFT_HOLE_R = 26.8;
+    const SPINE_X = 468;
+    const SPINE_HOLE_R = 8.4;
 
     function createPadTexture() {
       const c = document.createElement('canvas');
@@ -239,10 +243,13 @@
     padShape.lineTo(-padW / 2,  padD / 2);
     padShape.closePath();
 
-    // Circular cutaway hole at (LIFT_X, 0) so the 80 m underground lift shafts drop visibly below ground
+    // Circular cutaway holes at (LIFT_X, 0) and (SPINE_X, 0) so shafts & trunks visibly dive below ground
     const hole = new THREE.Path();
     hole.absarc(LIFT_X, 0, LIFT_HOLE_R, 0, Math.PI * 2, true);
     padShape.holes.push(hole);
+    const spineHole = new THREE.Path();
+    spineHole.absarc(SPINE_X, 0, SPINE_HOLE_R, 0, Math.PI * 2, true);
+    padShape.holes.push(spineHole);
 
     const padGeo = new THREE.ShapeGeometry(padShape, 36);
     padGeo.rotateX(-Math.PI / 2);
@@ -380,7 +387,47 @@
     registerItem('towerA',   '6a. Tower: Cable Needle',  kit.tower('a', 290, 11),  206, 0, { x: 0,  z: 26 },  330, 315);
     registerItem('towerB',   '6b. Tower: Lattice Garden',kit.tower('b', 270, 22),  282, 0, { x: 0,  z: 24 },  315, 280);
     registerItem('towerC',   '6c. Tower: Hung Blocks',   kit.tower('c', 250, 33),  358, 0, { x: 0,  z: 28 },  300, 265);
-    registerItem('spine',    '5. The Spine (600 m)',     kit.spine(600),           468, 0, { x: 0,  z: 30 },  620, 615);
+    registerItem('spine',    '5. The Spine (1100 m)',    kit.spine(1100),      SPINE_X, 0, { x: 0,  z: 34 }, 1380, 1110);
+    const spineEntry = entries[entries.length - 1];
+    spineEntry.camPos.set(SPINE_X + 420, 620, 1380);
+    spineEntry.camTarget.set(SPINE_X, 540, 0);
+    spineEntry.eyePos.set(SPINE_X + 8, 1.7, 38);
+    spineEntry.eyeTarget.set(SPINE_X, 14, 0);
+
+    // Curved clear dome glass patch (~208 m across, matClearGlass) resting directly on the Spine crown hub
+    {
+      const rSegs = 32, rings = 8, maxR = 104, spineH = 1100;
+      const gPos = [], gIdx = [];
+      gPos.push(0, spineH + 0.20, 0);
+      for (let ri = 1; ri <= rings; ri++) {
+        const r = (ri / rings) * maxR;
+        const y = spineH + 0.20 - (r * r) / 2500;
+        for (let si = 0; si < rSegs; si++) {
+          const a = (si / rSegs) * Math.PI * 2;
+          gPos.push(Math.cos(a) * r, y, -Math.sin(a) * r);
+        }
+      }
+      for (let si = 0; si < rSegs; si++) {
+        gIdx.push(0, 1 + si, 1 + ((si + 1) % rSegs));
+      }
+      for (let ri = 1; ri < rings; ri++) {
+        const row0 = 1 + (ri - 1) * rSegs;
+        const row1 = 1 + ri * rSegs;
+        for (let si = 0; si < rSegs; si++) {
+          const sn = (si + 1) % rSegs;
+          gIdx.push(row0 + si, row1 + si, row1 + sn, row0 + si, row1 + sn, row0 + sn);
+        }
+      }
+      const patchGeo = new THREE.BufferGeometry();
+      patchGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
+      patchGeo.setIndex(gIdx);
+      patchGeo.computeVertexNormals();
+      const domePatch = new THREE.Mesh(patchGeo, kit.materials.matClearGlass);
+      domePatch.position.set(SPINE_X, 0, 0);
+      domePatch.castShadow = false;
+      domePatch.receiveShadow = false;
+      scene.add(domePatch);
+    }
 
     // ---------- "Spread 3 seeded towers of each variant" comparison group (built up front -> zero hitch) ----------
     const spreadNear = new THREE.Group();
@@ -567,6 +614,26 @@
     document.getElementById('btn-cutaway').addEventListener('click', () => {
       selectEntry(entries[2], false);
       flyTo(new THREE.Vector3(LIFT_X + 68, -28, 92), new THREE.Vector3(LIFT_X, -38, 0));
+    });
+
+    document.getElementById('btn-hub').addEventListener('click', () => {
+      const se = entries.find(e => e.id === 'spine');
+      if (se) selectEntry(se, false);
+      flyTo(new THREE.Vector3(SPINE_X + 74, 1038, 80), new THREE.Vector3(SPINE_X, 1086, 0));
+    });
+
+    document.getElementById('btn-skygarden').addEventListener('click', () => {
+      const tb = entries.find(e => e.id === 'towerB');
+      if (tb) {
+        selectEntry(tb, false);
+        const sgv = tb.building.userData.skyGardenView;
+        if (sgv) {
+          flyTo(
+            new THREE.Vector3(tb.x + sgv.eye.x, sgv.eye.y, tb.z + sgv.eye.z),
+            new THREE.Vector3(tb.x + sgv.target.x, sgv.target.y, tb.z + sgv.target.z)
+          );
+        }
+      }
     });
 
     controls.addEventListener('start', () => { camLerpK = 0; });

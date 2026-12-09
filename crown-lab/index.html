@@ -320,6 +320,7 @@
     const kit = makeCrownKit(THREE, { seed: 36 });
     window.kit = kit;
     const entries = [];
+    window.__entries = entries; // shots.py budget check
     const nearRoot = new THREE.Group();
     const farRoot = new THREE.Group();
     farRoot.visible = false;

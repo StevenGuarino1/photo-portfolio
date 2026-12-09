@@ -26,6 +26,12 @@ anywhere, so it is the city's main landmark.
    slot or open shaft around the base so you can see them go down, like the Lift Hub cutaway).
 6. FAR VERSION: keeps the tall slim silhouette, the crown hub and the fan ring (fans can be static in far).
    Spine far budget may go up to 3k tris (it is seen from 5 km).
+7. NIGHT = THE CITY'S HEARTBEAT (the cool part): the tent pole must read at night from 5 km as a quiet sign of
+   life, not a dark stick. (a) Small warm marker lights (emissive pips) around the hub ring and each outrigger
+   ring. (b) Warm light pulses travelling slowly UP the data/power trunks: ~40-60 small instanced pips moving in
+   update() (no allocations), spaced so the mast looks like it is breathing. (c) The hub's underside and fan
+   housings glow faintly warm. All emissive, no lights; Control Centre stays the only cool-white light. Day: calm,
+   pale, engineered; the pulses can be invisible by day (scale with nightK).
 
 ## Job 2: liftCore() (reusable lift core, used in the Lattice tower's sky gardens first)
 Steven: "the core in the sky garden should be an elevator; exit door on every floor."
@@ -43,8 +49,10 @@ Steven: "the core in the sky garden should be an elevator; exit door on every fl
 Same as before (FOUNDATION; budgets: <= 25k tris near / <= 6 draw calls per building, Spine near may go to 40k;
 far <= 2k tris, 1-2 draw calls, Spine far <= 3k; no lights; chained onBeforeCompile; no per-frame allocations;
 deterministic). Every tree/shrub through plantTree with obstacles registered; kit.report() clips must stay 0.
-Lab: the Spine entry builds spine(1100) with its dome glass patch; its camera frames the whole height, and add one
-button "Spine Hub" that flies the camera up to look at the crown hub and fans. Label "5. The Spine (1100 m)".
+Lab: the Spine entry builds spine(1100) with its dome glass patch; its camera frames the whole height. Label
+"5. The Spine (1100 m)". Add two camera buttons with THESE ids (the screenshot script clicks them, day and night):
+  id="btn-hub"       "Spine Hub": looks up at the crown hub, fans and glass from ~60 m below and to the side.
+  id="btn-skygarden" "Sky Garden": eye level (1.7 m) inside the lowest Lattice sky garden, facing the lift doors.
 
 ## Extra detail (so it reads right first time)
 - Fans: 6-8 fans, each ~12-18 m across, in a ring just under the hub, turning slowly (a few rpm); slim pale
@@ -53,6 +61,8 @@ button "Spine Hub" that flies the camera up to look at the crown hub and fans. L
   the hub spokes look like they push UP into the glass (not hang from it).
 - Spine near view must stay smooth at 1100 m: merge the lattice; instance repeated clamps, fan blades, doors.
 - Lift doors: 1.1 m wide x 2.3 m tall; indicator strip glows warm at night (emissive, no lights).
+- Reality: the hub presses on the glass but is NOT a cable net or heavy ring (lie list stays true); the pulses are
+  real (status lights on live trunks). Say at the top if anything here fails the reality check.
 
 ## Format (STRICT: Steven installs your reply with a script, no human fixes it)
 - For each WHOLE function you replace or add (spine, liftCore, any new helper): write a line

@@ -92,7 +92,26 @@ def main():
     print('Installed. Taking shots (about 5 minutes; keep games closed)...')
     out = Path(sys.argv[1]).resolve().parent / 'shots'
     subprocess.run([sys.executable, '-I', str(ROOT / 'crown-lab' / 'shots.py'), str(out)], cwd=ROOT)
-    print(f'\nShots in {out}\nPaste Claude the lines above (shots / report / errors / 4K).')
+    review_sheet(out)
+    print(f'\nShots in {out}\nPaste Claude the lines above (budgets / report / errors / 4K). Review picture: {out / "REVIEW.png"}')
+
+
+def review_sheet(out, names=None):
+    """One picture for review: the shots this round cares about (set REVIEW in the round folder's PROMPT? no: list here)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        print('(no PIL: skipped REVIEW.png)'); return
+    names = names or ['spine-1-focus', 'spine-3-night', 'spine-hub-day', 'spine-hub-night',
+                      'lattice-1-focus', 'lattice-2-street', 'skygarden-day', 'skygarden-night', '00-sky']
+    ims = [Image.open(out / f'{n}.png') for n in names if (out / f'{n}.png').exists()]
+    if not ims: return
+    w, h = 800, 450
+    cols = 3; rows = (len(ims) + cols - 1) // cols
+    sheet = Image.new('RGB', (w * cols, h * rows), 'white')
+    for i, im in enumerate(ims):
+        sheet.paste(im.convert('RGB').resize((w, h)), ((i % cols) * w, (i // cols) * h))
+    sheet.save(out / 'REVIEW.png')
 
 
 main()

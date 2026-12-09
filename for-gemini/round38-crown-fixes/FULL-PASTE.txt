@@ -144,6 +144,7 @@ Steven's screenshots if he attached them. Fix every point. Same rules and budget
 - Hoist cables follow the moving cars: one instanced cable per car, its length/scale updated in update(t) (no
   per-frame allocations). Pods on the spine move along their rail the same way.
 - Furniture atlas: one 1024 px canvas, ~8 cells, simple clean silhouettes in the kit's palette (no clutter).
+- Taller sky gardens must NOT make towers taller: keep each tower's total height h; fewer enclosed floors instead.
 - Keep builder signatures, layout, budgets and the chained onBeforeCompile. Bump customProgramCacheKey.
 
 ## Priority (if you can't finish all at full quality, finish fewer, fully, and list what's left)

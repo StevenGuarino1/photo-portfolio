@@ -3542,19 +3542,7 @@
       cs.crowd.gain.setTargetAtTime(low * (1 - Math.min(1, Math.max(0, ht) / 60)) * downtown * (1 - night * 0.7) * (0.03 + cs.mod * 0.015), now, 0.4); // was 0.1: hiss read as rain
       cs.wind.gain.setTargetAtTime(0, now, 0.6); // off: high hiss sounded like constant rain (Steven 12-07)
       const pan = (g) => { const p2 = ctx.createStereoPanner(); p2.pan.value = Math.random() * 1.6 - 0.8; g.connect(p2).connect(audio.master); };
-      csHorn -= dt;
-      if (csHorn < 0) {
-        csHorn = 5 + Math.random() * 14;
-        if (low > 0.3 && Math.random() < 0.8) {
-          const g = ctx.createGain(), lp = ctx.createBiquadFilter(), k = (0.04 + Math.random() * 0.06) * low;
-          lp.type = "lowpass"; lp.frequency.value = 1400;
-          const f = 330 + Math.random() * 140, len = 0.18 + Math.random() * 0.35;
-          for (const m of [1, 1.26]) { const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = f * m; o.connect(lp); o.start(now); o.stop(now + len + 0.05); }
-          lp.connect(g);
-          g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(k, now + 0.02); g.gain.setValueAtTime(k, now + len); g.gain.linearRampToValueAtTime(0, now + len + 0.04);
-          pan(g);
-        }
-      }
+      // (Claude 12-09) car horns removed (Steven: the random honking is annoying; sound comes later)
       csBell -= dt;
       if (csBell < 0) {
         csBell = 40 + Math.random() * 60;

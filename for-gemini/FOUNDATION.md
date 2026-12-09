@@ -21,6 +21,9 @@ say so at the top of your reply instead of working around it.
   Everyone gets the basics (food, water, air, a bed); work earns the extras. No food markets for staples.
 - The rim keeps its current impressive height; its housing count is allowed to stretch belief (Steven 12-09).
 - ONE DISTRICT PER ROUND, finished and polished, never many places at once.
+- Fire is SOLVED (light, non-flammable future materials): no fire escapes, fire breaks or safety clutter.
+- No wind or weather inside the dome: towers can be far more slender than on Earth; it never rains (no gutters,
+  pitched roofs or chimneys; open-sided floors are fine). Weight is precious: light frames, lattices, cables, thin shells.
 - The rim (outside the hull, under the lip): a ring-shaped GLASS CANOPY from the lip down encloses the rim-home wall;
   at its base a ring promenade with shops and parks; below that industrial windows / more homes; boosters lowest.
   Reference sketch: design/refs/rim-sketch-2026-12-08.webp.
@@ -58,7 +61,8 @@ say so at the top of your reply instead of working around it.
   away toward the edge, so from most places you look past the lip to Earth far below. The edge is a low lip
   (glass rail later), not a wall. Held level: the lake, the flat section and the Sky Well. One divot, valleys.
 - We GROW the existing city (crowd-lab/v2) onto this ground; we do not rebuild it. The Sky Well cutout, Steven's
-  Well Tower apartment and the blue core towers stay exactly as they are.
+  Well Tower apartment are shelved (Steven decides later). The blue core towers keep their blue and height but get
+  redesigned (round 36 crown kit).
 - Units = metres. Ground plane (u, v) from the city centre; +u points toward the Gate; y is up.
 - `landscape-lab/sky-terrain.js` is the ONE source of ground truth: `SkyTerrain.make({ R, seed })` gives
   `height(u,v)` (mound included), `zone(u,v)`, `mound(u,v)`, the Sky Well shape, the viewpoints and stats. It is pure data (no three.js, no DOM).

@@ -29,7 +29,8 @@ function makeLand(opts = {}) {
     { name: "nw", compass: 327, gameDeg: 121, tint: "greyblue" }, // (Claude 12-08) aimed at the Sky Well (was 315)
   ];
   // Outer shoulder terraces: [step edge t, drop in metres] -> lip = -320
-  const STEPS = [[0.69, 40], [0.82, 40], [0.93, 40]];
+  // (Claude 12-08, Steven: the steps hid the city) no terrace steps; the extra 120 m drop is one smooth S-curve below
+  const STEPS = [];
   // 3 valley axis game angles (forest 86, farms 280, lake 182)
   const valleys = VAL.map((v) => mod360(88 - v[1]));
   const circuitR = 1450 * S;
@@ -73,9 +74,7 @@ function makeLand(opts = {}) {
 
   const rawHeightRT = (r, th) => {
     const t = r / R;
-    let terr = 0;
-    for (let i = 0; i < STEPS.length; i++) terr -= STEPS[i][1] * ss(STEPS[i][0] - 0.008, STEPS[i][0] + 0.008, t);
-    let h = -200 * Math.pow(Math.max(0, t), 1.7) + terr; // lip = -320
+    let h = -200 * Math.pow(Math.max(0, t), 1.7) - 120 * ss(0.5, 1.0, t); // smooth outer shoulder, lip = -320
     const EDGE = 1 - ss(0.80, 0.985, t);
     const ramp = ss(0.1, 0.5, t);
     const rampM = ss(0.1, 0.4, t);
@@ -136,10 +135,10 @@ function makeLand(opts = {}) {
   // ---------- 3 Stepped Lake Reservoirs ----------
   // Each basin's water level = rawHeight on the lake axis at its upper end - 1 m.
   // (Round 32) basins sit between the terrace steps; each dam is the terrace wall below it
-  const LAKE_SPEC = [
-    { tTop: 0.56,  tBot: 0.682, level: -127.7, crest: -125.7, damT: 0.682, hasCascade: true  },
-    { tTop: 0.698, tBot: 0.812, level: -200.1, crest: -198.1, damT: 0.812, hasCascade: true  },
-    { tTop: 0.828, tBot: 0.922, level: -255.0, crest: -253.0, damT: 0.922, hasCascade: false },
+  const LAKE_SPEC = [ // (Claude 12-08) smooth shoulder: ~25 m dams; the valley falls fast so the upper two are short
+    { tTop: 0.56, tBot: 0.608, level: -132.4, crest: -130.4, damT: 0.608, hasCascade: true },
+    { tTop: 0.68, tBot: 0.726, level: -192.7, crest: -190.7, damT: 0.726, hasCascade: true },
+    { tTop: 0.82, tBot: 0.94, level: -277.0, crest: -275.0, damT: 0.94, hasCascade: false },
   ];
   const lakes = LAKE_SPEC.map((sp, id) => ({ id, ...sp }));
 
@@ -155,7 +154,7 @@ function makeLand(opts = {}) {
   // Which lake basin (0..2) does a point lie inside, if any?
   const lakeBasinAt = (r, th, rawH) => {
     const t = r / R;
-    if (t < 0.56 || t >= 0.922) return null;
+    if (t < 0.56 || t >= 0.94) return null;
     const lk = lakeLateral(r, th);
     if (lk.d > lk.w * 1.25) return null;
     for (let i = 0; i < lakes.length; i++) {
@@ -208,7 +207,7 @@ function makeLand(opts = {}) {
   };
   const lakeAt = (r, th, margin = 0) => {
     const t = r / R;
-    if (t < 0.54 || t > 0.93) return null;
+    if (t < 0.54 || t > 0.95) return null;
     const lk = lakeLateral(r, th);
     if (lk.d > lk.w * 1.38) return null;
     for (let i = 0; i < lakes.length; i++) {
@@ -250,9 +249,9 @@ function makeLand(opts = {}) {
     }
 
     // Infinity lake dam embankment crest at t ~ 0.920..0.926 (crest -253.0), dropping cleanly into step 0.93
-    if (t > 0.916 && t < 0.936) {
+    if (t > 0.934 && t < 0.954) {
       const b2 = lakes[2];
-      const band = ss(0.916, 0.921, t) * (1 - ss(0.926, 0.935, t));
+      const band = ss(0.934, 0.939, t) * (1 - ss(0.944, 0.953, t));
       const latMask = 1 - ss(lk.w * 0.92, lk.w * 1.28, lk.d);
       const minEmbank = b2.crest;
       if (h < minEmbank && band * latMask > 0) {
@@ -558,21 +557,21 @@ function makeLand(opts = {}) {
   // ---------- Automatic Port Self-Test (all 14 points within 0.05 m) ----------
   const selfTest = () => {
     const TESTS = [
-      [1600, 0, -88.49, "homes"],
-      [2200, 300, -242.73, "villas"],
-      [-1500, -200, -138.32, "lake"],
-      [-2300, 40, -265.08, "lake"],
-      [-2000, 600, -243.82, "park"],
-      [200, 1700, -161.12, "forest"],
-      [150, 2300, -268.58, "forest"],
-      [-400, -1700, -178.49, "farms"],
-      [500, -2200, -265.55, "farms"],
-      [1200, -1200, -101.93, "homes"],
-      [-1600, -1600, -250.56, "villas"],
-      [-2480, 0, -317.29, "lip"],
-      [0, 2490, -318.64, "lip"],
-      [1500, 1400, -203.49, "villas"],
-      [2490, 0, -318.64, null],
+      [1600, 0, -111.44, "homes"],
+      [2200, 300, -267.40, "villas"],
+      [-1500, -200, -152.05, "lake"],
+      [-2300, 40, -296.88, "lake"],
+      [-2000, 600, -253.31, "park"],
+      [200, 1700, -195.13, "forest"],
+      [150, 2300, -300.72, "forest"],
+      [-400, -1700, -180.24, "farms"],
+      [500, -2200, -293.62, "farms"],
+      [1200, -1200, -137.00, "homes"],
+      [-1600, -1600, -279.23, "villas"],
+      [-2480, 0, -317.20, "lip"],
+      [0, 2490, -318.62, "lip"],
+      [1500, 1400, -225.54, "villas"],
+      [2490, 0, -318.62, null],
       [1000, 0, -44.06, null],
     ];
     let ok = true;

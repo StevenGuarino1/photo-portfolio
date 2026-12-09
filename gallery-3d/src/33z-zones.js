@@ -833,6 +833,16 @@ function buildZones(ctx) {
           foamGeo.addBox(cBotX + outX * 2.5, spillBot + 0.12, cBotZ + outZ * 2.5, segLen, 0.32, 6.2, rot);
         }
       } else {
+        // (Round 34) clean spillway opening on the infinity lake axis for the waterfall outflow channel
+        let inSpillway = false;
+        {
+          const [mu, mv] = xzToUV(mx, mz);
+          const ga = ((88 - land.valleyAxisTh(2, b.damT)) * Math.PI) / 180;
+          const aM = Math.atan2(mv, mu);
+          const dArc = Math.abs(Math.atan2(Math.sin(aM - ga), Math.cos(aM - ga))) * rDam;
+          if (dArc < Math.max(8.5, segLen * 0.52)) inSpillway = true;
+        }
+        if (inSpillway) continue;
         const wallTop = Math.max(gm + 1.0, b.crest);
         const bermOut = 14.0, bermIn = 10.0;
         const cL0 = [x0 - o0x * 3.2, wallTop, z0 - o0z * 3.2];

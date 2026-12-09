@@ -535,12 +535,16 @@ function buildRim(ctx) {
     const vSign = (P.x * D.y - P.y * D.x) >= 0 ? 1 : -1;
     const valLook = [[2, 7, 0.4], [168, 6, 2.1], [266, 5, 4.0]];
     const gaps = [];
-    for (const [a0, ma, ph] of valLook) {
-      const th = a0 + ma * Math.sin(2.6 * PI * 0.986 + ph);
+    const wfEndPosts = [];
+    for (let vi = 0; vi < valLook.length; vi++) {
+      const [a0, ma, ph] = valLook[vi];
+      // (Round 34) valley 2's gap is centred on the waterfall spillway axis (t = 0.99)
+      const th = vi === 2 && C.land ? C.land.valleyAxisTh(2, 0.99) : a0 + ma * Math.sin(2.6 * PI * 0.986 + ph);
       let ag = (((88 - th) % 360) + 360) % 360 * (PI / 180);
       if (vSign < 0) ag = (PI2 - ag) % PI2;
-      const hw = 22.0 / RG;
+      const hw = (vi === 2 ? 19.0 : 22.0) / RG;
       gaps.push([ag - hw, ag + hw]);
+      if (vi === 2) wfEndPosts.push(ag - hw, ag + hw);
     }
     gaps.sort((a, b) => a[0] - b[0]);
     const airHalf = 11.5 / RG;
@@ -558,6 +562,13 @@ function buildRim(ctx) {
       bRail.addBand(RG - 0.5, lipY + 0.05, RG - 0.5, lipY + 1.08, segs, a0, a1, false, 0, 0.14);
       bMetal.addBand(RG - 0.58, lipY + 1.08, RG - 0.42, lipY + 1.14, segs, a0, a1, false);
       bMetal.addBand(RG - 0.65, lipY, RG - 0.35, lipY + 0.10, segs, a0, a1, false);
+    }
+    // (Round 34) short metal end posts closing the rail on both sides of the waterfall gap
+    const postHalf = 0.22 / RG;
+    for (const aPost of wfEndPosts) {
+      bMetal.addBand(RG - 0.66, lipY, RG - 0.66, lipY + 1.22, 2, aPost - postHalf, aPost + postHalf, false);
+      bMetal.addBand(RG - 0.34, lipY, RG - 0.34, lipY + 1.22, 2, aPost - postHalf, aPost + postHalf, false);
+      bMetal.addBand(RG - 0.68, lipY + 1.22, RG - 0.32, lipY + 1.25, 2, aPost - postHalf, aPost + postHalf, false);
     }
     bMetal.addBand(RG + 0.35, lipY - 2.35, RG + 0.35, lipY - 0.35, 256, 0, PI2, false);
     bMetal.addBand(RG + 0.35, lipY - 2.35, RG - 0.25, lipY - 2.35, 192, 0, PI2, false);

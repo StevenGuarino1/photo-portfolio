@@ -3463,6 +3463,7 @@
       C.rim = buildRim({ C, root, add, farLayer, kU, cityU, toXZ, D, P });
       C.boosters = buildBoosters({ C, root, add, farLayer, kU, cityU, toXZ, D, P, wellPtUV });
       if (C.clear) C.zones = buildZones({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
+      if (C.clear) C.waterfall = buildWaterfall({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
       {
         const ventTex = canvasTex(256, 256, (g, w, h) => {
           const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
@@ -3602,6 +3603,7 @@
         C.rim?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
         C.boosters?.update(t, nightK, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z);
         C.zones?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z, far);
+        C.waterfall?.update(t, nightK, sunDir, camera.position.x - root.position.x, camera.position.y - root.position.y, camera.position.z - root.position.z, far);
         C.skyWell.update(t, nightK, d);
         C.tunM.color.setRGB(1, 0.84, 0.63).multiplyScalar(0.8 + nightK * 1.2);
         C.coreM.color.setRGB(1, 0.69, 0.44).multiplyScalar(0.75 + 0.2 * Math.sin(t * 1.7) + nightK * 1.0);

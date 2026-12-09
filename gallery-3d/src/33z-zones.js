@@ -2038,7 +2038,9 @@ function buildZones(ctx) {
 
   // Deterministic seeded tree sampling (dense in forest, scattered in park/flank, NEVER in farms/lip/water)
   const MAX_TREES = 24000; // (trees also keep off the Sky Well plaza ring, below)
-  let treeCount = medianTrees.length;
+  // (Claude 12-08) round 33 street + square trees
+  for (const st of organicNet.trees) pushTree(st.u, st.v, st.y - 0.2, st.scale);
+  let treeCount = medianTrees.length + organicNet.trees.length;
   const cellForest = 16.5 * S;
   for (let u0 = -R + 30 * S; u0 < R - 30 * S && treeCount < MAX_TREES; u0 += cellForest) {
     for (let v0 = -R + 30 * S; v0 < R - 30 * S && treeCount < MAX_TREES; v0 += cellForest) {
@@ -2119,6 +2121,8 @@ function buildZones(ctx) {
   };
   sampleLaneLamps(circuitPts, 4.0, true);
   for (const rl of ridgeLanes) sampleLaneLamps(rl.pts, rl.width * 0.5, false);
+  // (Claude 12-08) round 33 street + square lamps (calm warm heads, same instanced meshes)
+  for (const lp of organicNet.lamps) { const [lx, lz] = toXZ(lp.u, lp.v); lampList.push({ x: lx, y: lp.y, z: lz }); }
 
   const postGeo = new THREE.CylinderGeometry(0.11, 0.14, 5.2, 5);
   const postMat = farLayer(new THREE.MeshStandardMaterial({

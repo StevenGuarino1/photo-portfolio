@@ -119,7 +119,7 @@
         vec2 uv = vec2(dot(p, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)})));
         float th = atan(uv.y, uv.x);
         float rd = 635.0 + 32.0 * sin(3.0 * th + 0.7) + 14.0 * sin(5.0 * th) + 30.0;
-        return min(length(uv) - rd, wellMarginXZ(p) - 150.0);
+        return min(length(uv) - rd, wellMarginXZ(p) - 25.0); // (Claude 12-08) well buffer 150 -> 25 m: the city reaches the rim
       }`;
     const GTOWER = { c: [-1148, 351] };
     const MUSEUM = { c: [1009, -788] };
@@ -959,7 +959,7 @@
     // Kept zone (Downtown + 150 m round the Sky Well) keeps Hold exactly; outside it blends as a boundary-projected
     // offset over width = clamp(450 + 4 * |gap|, 450, 900) m, clamped against any bump, with a level lip at -200.
     const downD = (u, v) => Math.hypot(u, v) - (rD(Math.atan2(v, u)) + 30);
-    const keepD = (u, v) => Math.min(downD(u, v), wellMargin(u, v) - 150);
+    const keepD = (u, v) => Math.min(downD(u, v), wellMargin(u, v) - 25); // (Claude 12-08) was 150: an empty lawn ring round the well
     C.downD = downD; C.keepD = keepD;
     const land = makeLand({ R: C.RG, keepD });
     if (!land.selfTest()) console.warn("[33l-land] selfTest FAILED - check terrain port!");

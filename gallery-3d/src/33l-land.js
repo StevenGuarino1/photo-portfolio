@@ -26,7 +26,7 @@ function makeLand(opts = {}) {
   const RIDGES = [
     { name: "east", compass: 88, gameDeg: 0, tint: "sand" },
     { name: "sw", compass: 217, gameDeg: 231, tint: "terracotta" },
-    { name: "nw", compass: 315, gameDeg: 133, tint: "greyblue" },
+    { name: "nw", compass: 327, gameDeg: 121, tint: "greyblue" }, // (Claude 12-08) aimed at the Sky Well (was 315)
   ];
   // Outer shoulder terraces: [step edge t, drop in metres] -> lip = -320
   const STEPS = [[0.69, 40], [0.82, 40], [0.93, 40]];

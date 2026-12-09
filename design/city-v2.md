@@ -670,3 +670,8 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
 - Checked: selfTest pass; edge 13.2 / 13.2 / 16.4 deg below eye from the Circuit (E / SW / NW); lanes 11.8% (13.8% last stretch); hull clearance 118 m.
 - check.py FAIL by one frame: zone route (drop to the ground gallery and back) 1 frame just over 50 ms at 3.1 s; it was exactly 50 ms before this round. GPU 47%. Not fixed yet.
 - Left for later (Gemini could not see the code): promenade gap under the infinity lake for the waterfall; trees slid off the steps.
+
+## SKY WELL FITTED INTO THE PLAN (Claude, 2026-12-08 late)
+- The empty 150 m lawn round the well is gone: kept-zone buffer 150 -> 25 m (JS keepD + GLSL keepDXZ); a 60 m paved plaza ring round the rim; buildings and trees keep off it; NW ridge re-aimed at the well (compass 327).
+- The near-invisible seal under the well (5% glass) is now a framed GLASS FLOOR (steel grid every 24 m, cut-out texture: blended came out black) + a dark ring frame. View: clouds/Earth below; the main booster later (round 30 is told to keep it in view).
+- Still to do: shaft walls as windows into each floor below + a glass lift; reshape the apartment for the new rim (Steven OK'd).

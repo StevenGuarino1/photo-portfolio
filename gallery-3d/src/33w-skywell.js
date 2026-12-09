@@ -190,7 +190,42 @@ vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
     cg.setAttribute("position", new THREE.Float32BufferAttribute(capPos, 3));
     cg.setIndex(capIdx);
     cg.computeVertexNormals();
-    add(new THREE.Mesh(cg, seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.05, side: THREE.DoubleSide }), "cityWellGlassOrg", kU))), 1);
+    add(new THREE.Mesh(cg, seeThrough(farLayer(new THREE.MeshBasicMaterial({ color: 0xbfe0f0, opacity: 0.10, side: THREE.DoubleSide }), "cityWellGlassOrg", kU))), 1);
+    // (Claude 12-08) THE GLASS FLOOR: the seal under the well becomes a framed glass floor you look down through
+    // (Earth below, later the main booster). Steel grid every 24 m + a heavy ring frame; same fan geometry.
+    {
+      const pa = cg.attributes.position, uvs = new Float32Array(pa.count * 2);
+      for (let i = 0; i < pa.count; i++) { uvs[i * 2] = pa.getX(i) / 24; uvs[i * 2 + 1] = pa.getZ(i) / 24; }
+      const fg = cg.clone();
+      fg.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+      fg.translate(0, 0.4, 0);
+      const gcv = document.createElement("canvas"); gcv.width = gcv.height = 128;
+      { const g = gcv.getContext("2d"); const w = 128, h = 128; // plain canvas: keeps the see-through panes
+        g.clearRect(0, 0, w, h);
+        g.fillStyle = "rgba(38,44,52,0.95)";
+        g.fillRect(0, 0, w, 7); g.fillRect(0, 0, 7, h);              // main beams
+        g.fillStyle = "rgba(60,68,78,0.6)";
+        g.fillRect(0, h / 2 - 1, w, 2); g.fillRect(w / 2 - 1, 0, 2, h); } // pane mullions
+      const gridTex = new THREE.CanvasTexture(gcv);
+      gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping; gridTex.colorSpace = THREE.SRGBColorSpace; gridTex.anisotropy = 8;
+      const gm = farLayer(new THREE.MeshBasicMaterial({ map: gridTex, alphaTest: 0.5, side: THREE.DoubleSide }), "cityWellFloorGrid", kU); // cut-out, not blended (blended came out black)
+      add(new THREE.Mesh(fg, gm), 0);
+      // heavy ring frame where the glass meets the shaft wall
+      const rp = [], ri = [];
+      for (let i = 0; i <= N; i++) {
+        const a = (i / N) * Math.PI * 2;
+        for (const off of [SHAFT_OFF + 1, SHAFT_OFF - 5]) {
+          const [x, z] = wellPtXZ(a, off);
+          rp.push(x, coneY(Math.hypot(x, z)) + 2.2, z);
+        }
+        if (i > 0) { const k = i * 2; ri.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+      }
+      const rg = new THREE.BufferGeometry();
+      rg.setAttribute("position", new THREE.Float32BufferAttribute(rp, 3));
+      rg.setIndex(ri);
+      rg.computeVertexNormals();
+      add(new THREE.Mesh(rg, farLayer(new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide }), "cityWellFloorRing", kU)), 0);
+    }
   }
 
   // 2. TERRACED RIM PROMENADES (3 WALKABLE TIERS + 6 GRAND STAIRS + CLEAR RAILINGS)

@@ -876,6 +876,16 @@ function buildZones(ctx) {
     pathGeo.addRibbon(lipPts, 4.2, true, false, pathCol, 0.05);
   }
 
+  // --- (Claude 12-08) SKY WELL PLAZA RING: paved ring 25..60 m out from the rim, where the NW ridge arrives ---
+  {
+    const ringPts = [];
+    for (let i = 0; i < 240; i++) {
+      const [u, v] = C.wellPtUV((i / 240) * Math.PI * 2, 42);
+      ringPts.push({ u, v, y: H(u, v) + 0.2 });
+    }
+    pathGeo.addRibbon(ringPts, 36, true, false, plazaCol, 0.05);
+  }
+
   // --- TURNING PLAZAS, LOOKOUT BALCONIES, TERRACE CONTOUR STREETS, TUNNEL PORTALS, STAIRS & FUNICULARS ---
   {
     // 1. Turning plazas where the 3 ridge lanes meet the first terrace step (t ~0.678)
@@ -1549,6 +1559,7 @@ function buildZones(ctx) {
     for (let c = 0; c < corners.length; c++) {
       const [pu, pv] = corners[c];
       if (keepD(pu, pv) < 12) return false;
+      if (C.wellMargin(pu, pv) < 60) return false; // (Claude 12-08) open plaza ring round the Sky Well
       const zc = land.zone(pu, pv);
       if (!isLandmark && zc !== "dense" && zc !== "homes" && zc !== "villas" && zc !== "civic") return false;
       if (zc === "lip" || zc === "lake" || zc === "stream") return false;
@@ -1891,7 +1902,7 @@ function buildZones(ctx) {
   }
 
   // Deterministic seeded tree sampling (dense in forest, scattered in park/flank, NEVER in farms/lip/water)
-  const MAX_TREES = 24000;
+  const MAX_TREES = 24000; // (trees also keep off the Sky Well plaza ring, below)
   let treeCount = medianTrees.length;
   const cellForest = 16.5 * S;
   for (let u0 = -R + 30 * S; u0 < R - 30 * S && treeCount < MAX_TREES; u0 += cellForest) {
@@ -1901,6 +1912,7 @@ function buildZones(ctx) {
       const r = Math.hypot(u, v);
       if (r < 620 * S || r > 2435 * S) continue;
       if (keepD(u, v) < 16) continue;
+      if (C.wellMargin(u, v) < 45) continue; // (Claude 12-08) Sky Well plaza ring
       const z = land.zone(u, v);
       if (z !== "forest" && z !== "park" && z !== "flank") continue;
       // Density by zone: dense forest (~82%), scattered park (~22%), light flank (~14%)

@@ -664,3 +664,9 @@ easiest; 40 assumed); 75 kPa air and breeder reactors = Claude says just accept.
   45 m bank + 25 m berm outside (no leaks), water mesh follows the outline. Lake ground tint only under water (33g).
   Levels and dams unchanged. selfTest passes; check.py PASS GPU 47%.
 - Noticed, not changed: farm zone has dark contour stripes every 5 m (rice-terrace look) that read as jagged dashes.
+
+## ROUND 32 INSTALLED (2026-12-08 late): one dome + terraced shoulder
+- lipY -320 (C.MH 320), domeH 1420; 3 terraces (t .69/.82/.93, 40 m each); lakes on terraces (-127.7 / -200.1 / -255); ridge lanes stop at the first step; terrace streets + tunnel portals; 3 funiculars + stairs (east = arrival from the airlock); step buildings; one continuous dome (R RG+45, equator lipY-50) + lip rail + emergency seal; pad at RG+80 with a glass tube.
+- Checked: selfTest pass; edge 13.2 / 13.2 / 16.4 deg below eye from the Circuit (E / SW / NW); lanes 11.8% (13.8% last stretch); hull clearance 118 m.
+- check.py FAIL by one frame: zone route (drop to the ground gallery and back) 1 frame just over 50 ms at 3.1 s; it was exactly 50 ms before this round. GPU 47%. Not fixed yet.
+- Left for later (Gemini could not see the code): promenade gap under the infinity lake for the waterfall; trees slid off the steps.

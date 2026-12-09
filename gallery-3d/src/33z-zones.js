@@ -265,11 +265,13 @@ function buildZones(ctx) {
   }
   const circGrade = relaxLaneGrades(circuitPts, 0.112, 0.112, true, false);
 
-  // --- 3 RIDGE LANES (East = 14 m arrival boulevard; SW & NW = 6 m wiggling; bend around kept zone) ---
+  // --- 3 RIDGE LANES (stop at first step t ~0.678 in turning plazas; no switchbacks down steps) ---
   const ridgeLanes = [];
+  const terracePlazas = [];
+  const firstStepR = 0.678 * land.R;
   for (let ri = 0; ri < 3; ri++) {
     const rawPts = [];
-    const rMax = 2460 * S;
+    const rMax = firstStepR;
     for (let r = 640 * S; r <= rMax + 0.1; r += 22 * S) {
       const rr = Math.min(r, rMax);
       let th = land.ridgeCompassAt(ri, rr);
@@ -309,7 +311,128 @@ function buildZones(ctx) {
       pts,
       grades,
     });
+    const endP = pts[pts.length - 1];
+    if (endP) terracePlazas.push({ ri, u: endP.u, v: endP.v, y: endP.y, radius: ri === 0 ? 18 : 13 });
   }
+
+  // --- TERRACE CONTOUR CAR STREETS (3 terraces x 3 ridges, inside city zones, hollow-hill tunnel portals) ---
+  const terraceStreets = [];
+  const TERR_CFG = [
+    { tStreet: 0.718, tPortal: 0.700 },
+    { tStreet: 0.846, tPortal: 0.830 },
+    { tStreet: 0.956, tPortal: 0.940 },
+  ];
+  const isCityZone = (z) => z === "dense" || z === "homes" || z === "villas" || z === "civic";
+  for (let ti = 0; ti < TERR_CFG.length; ti++) {
+    const rSt = TERR_CFG[ti].tStreet * land.R;
+    const rPo = TERR_CFG[ti].tPortal * land.R;
+    for (let ri = 0; ri < 3; ri++) {
+      const thMid = land.ridgeCompassAt(ri, rSt);
+      const aMid = (88 - thMid) * DEG;
+      const stepDeg = 0.6;
+      const maxSpanDeg = ti === 2 ? 12 : 14;
+      let negDeg = 0, posDeg = 0;
+      for (let d = stepDeg; d <= maxSpanDeg; d += stepDeg) {
+        const a = aMid - d * DEG;
+        const u = Math.cos(a) * rSt, v = Math.sin(a) * rSt;
+        if (!isCityZone(land.zone(u, v)) || land.valley(u, v).strength > 0.10) break;
+        negDeg = d;
+      }
+      for (let d = stepDeg; d <= maxSpanDeg; d += stepDeg) {
+        const a = aMid + d * DEG;
+        const u = Math.cos(a) * rSt, v = Math.sin(a) * rSt;
+        if (!isCityZone(land.zone(u, v)) || land.valley(u, v).strength > 0.10) break;
+        posDeg = d;
+      }
+      // Trim 1.8 deg inside city edge so tunnel portals sit solidly in the ridge cliff face
+      negDeg = Math.max(0, negDeg - 1.8);
+      posDeg = Math.max(0, posDeg - 1.8);
+      if (negDeg + posDeg < 4.0) continue;
+      const raw = [];
+      const a0 = aMid - negDeg * DEG;
+      const a1 = aMid + posDeg * DEG;
+      for (let k = 0; k < 3; k++) {
+        const f = k / 3;
+        const rr = rPo + (rSt - rPo) * f;
+        raw.push({ u: Math.cos(a0) * rr, v: Math.sin(a0) * rr });
+      }
+      const nArc = Math.max(8, Math.round(((a1 - a0) * rSt) / (20 * S)));
+      for (let i = 0; i <= nArc; i++) {
+        const a = a0 + (a1 - a0) * (i / nArc);
+        raw.push({ u: Math.cos(a) * rSt, v: Math.sin(a) * rSt });
+      }
+      for (let k = 1; k <= 3; k++) {
+        const f = k / 3;
+        const rr = rSt + (rPo - rSt) * f;
+        raw.push({ u: Math.cos(a1) * rr, v: Math.sin(a1) * rr });
+      }
+      const pts = raw.map((p) => {
+        const g = H(p.u, p.v);
+        return { u: p.u, v: p.v, g, y: g + 0.18, minFloor: g + 0.16 };
+      });
+      const grades = relaxLaneGrades(pts, 0.10, 0.115, false, false);
+      const pS = pts[0], pE = pts[pts.length - 1];
+      terraceStreets.push({
+        ri,
+        ti,
+        width: 6.5,
+        pts,
+        grades,
+        portals: [
+          { u: pS.u, v: pS.v, y: pS.y, inU: -Math.cos(a0), inV: -Math.sin(a0) },
+          { u: pE.u, v: pE.v, y: pE.y, inU: -Math.cos(a1), inV: -Math.sin(a1) },
+        ],
+      });
+    }
+  }
+
+  // --- 3 RIDGE FUNICULAR + STAIR SPINES (first step t ~0.678 down to lip path / east airlock) ---
+  const funicularLines = [];
+  const FUN_SAMPLES = 64;
+  for (let ri = 0; ri < 3; ri++) {
+    const r0 = firstStepR;
+    const r1 = ri === 0 ? 2474 * S : 2468 * S;
+    const pts = [];
+    for (let i = 0; i < FUN_SAMPLES; i++) {
+      const f = i / (FUN_SAMPLES - 1);
+      const rr = r0 + (r1 - r0) * f;
+      const th = ri === 0 ? land.ridges[0].compass : land.ridgeCompassAt(ri, rr);
+      const [u, v] = land.toGameUV(rr, th);
+      const g = H(u, v);
+      pts.push({ u, v, r: rr, g, y: g + 1.25 });
+    }
+    // Gentle upward-only smoothing so rail crests smoothly over steps without clipping terrain
+    for (let it = 0; it < 4; it++) {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const avg = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) * 0.25;
+        pts[i].y = Math.max(pts[i].g + 1.15, avg);
+      }
+    }
+    funicularLines.push({ ri, isArrival: ri === 0, r0, r1, pts });
+  }
+
+  // Building exclusion check against terrace contour streets, turning plazas, funiculars & stair-streets
+  const nearTerraceInfra = (u, v, pad) => {
+    for (let i = 0; i < terracePlazas.length; i++) {
+      const pl = terracePlazas[i];
+      if (Math.hypot(u - pl.u, v - pl.v) < pl.radius + pad) return true;
+    }
+    for (let i = 0; i < terraceStreets.length; i++) {
+      const pts = terraceStreets[i].pts;
+      const lim = terraceStreets[i].width * 0.5 + pad;
+      for (let j = 0; j < pts.length; j += 2) {
+        if (Math.hypot(u - pts[j].u, v - pts[j].v) < lim) return true;
+      }
+    }
+    for (let i = 0; i < funicularLines.length; i++) {
+      const pts = funicularLines[i].pts;
+      const lim = (funicularLines[i].isArrival ? 12.5 : 11.0) + pad;
+      for (let j = 0; j < pts.length; j += 2) {
+        if (Math.hypot(u - pts[j].u, v - pts[j].v) < lim) return true;
+      }
+    }
+    return false;
+  };
 
   // Helper: nearest point on a polyline
   const nearestOnLine = (pts, u, v) => {
@@ -632,6 +755,65 @@ function buildZones(ctx) {
   }), "cityZoneFoam", kU);
   registerMesh(new THREE.Mesh(foamGeo.toGeometry(), foamMat), 0, true);
 
+  // --- STREAM STEP CASCADES (forest & farm streams dropping down terrace steps 0.69 & 0.82) ---
+  {
+    const scPos = [], scNor = [], scUV = [], scIdx = [];
+    const stFoamGeo = makeGeoBuilder(false);
+    const sampleSt = (st, r) => {
+      const f = (r - st.rSpring) / st.step;
+      const i0 = Math.max(0, Math.min(st.pts.length - 2, Math.floor(f)));
+      const k = Math.max(0, Math.min(1, f - i0));
+      const a = st.pts[i0], b = st.pts[i0 + 1];
+      return { u: a.u + (b.u - a.u) * k, v: a.v + (b.v - a.v) * k, y: a.y + (b.y - a.y) * k };
+    };
+    const halfW = 4.3;
+    for (const st of land.streams) {
+      if (st.name === "lake") continue;
+      for (const [c] of land.STEPS) {
+        const rMid = c * land.R;
+        if (rMid <= st.rSpring + 15 * S || rMid >= st.rEnd - 15 * S) continue;
+        const rA = (c - 0.010) * land.R, rB = (c + 0.010) * land.R;
+        const slices = 8;
+        const baseV = scPos.length / 3;
+        let arcLen = 0, prevX = 0, prevY = 0, prevZ = 0;
+        for (let i = 0; i <= slices; i++) {
+          const rr = rA + (rB - rA) * (i / slices);
+          const p = sampleSt(st, rr);
+          const pNext = sampleSt(st, Math.min(rB + 4, rr + 4));
+          const [px, pz] = toXZ(p.u, p.v);
+          const [nx, nz] = toXZ(pNext.u, pNext.v);
+          const py = p.y + 0.55;
+          if (i > 0) arcLen += Math.hypot(px - prevX, py - prevY, pz - prevZ);
+          prevX = px; prevY = py; prevZ = pz;
+          let dx = nx - px, dz = nz - pz;
+          const dl = Math.hypot(dx, dz) || 1;
+          dx /= dl; dz /= dl;
+          const rx = -dz, rz = dx;
+          const nrmX = dx * 0.72, nrmY = 0.69, nrmZ = dz * 0.72;
+          scPos.push(px - rx * halfW, py, pz - rz * halfW, px + rx * halfW, py, pz + rz * halfW);
+          scNor.push(nrmX, nrmY, nrmZ, nrmX, nrmY, nrmZ);
+          scUV.push(0, arcLen / 18.0, 1, arcLen / 18.0);
+          if (i > 0) {
+            const k0 = baseV + (i - 1) * 2, k1 = baseV + i * 2;
+            scIdx.push(k0, k1, k0 + 1, k0 + 1, k1, k1 + 1);
+          }
+        }
+        const foot = sampleSt(st, rB);
+        const [fx, fz] = toXZ(foot.u, foot.v);
+        stFoamGeo.addDisc(fx, foot.y + 0.42, fz, 6.2, 14);
+      }
+    }
+    if (scIdx.length) {
+      const scGeo = new THREE.BufferGeometry();
+      scGeo.setAttribute("position", new THREE.Float32BufferAttribute(scPos, 3));
+      scGeo.setAttribute("normal", new THREE.Float32BufferAttribute(scNor, 3));
+      scGeo.setAttribute("uv", new THREE.Float32BufferAttribute(scUV, 2));
+      scGeo.setIndex(scIdx);
+      registerMesh(new THREE.Mesh(scGeo, cascMat), 1, true);
+      registerMesh(new THREE.Mesh(stFoamGeo.toGeometry(), foamMat), 0, true);
+    }
+  }
+
   // --- STREAMS (blue ribbon ~8 m on carved strictly-downhill beds), SPRINGS, WEIRS, DRAIN POOLS ---
   const streamGeo = makeGeoBuilder(false);
   const stoneWaterGeo = makeGeoBuilder(true);
@@ -692,6 +874,258 @@ function buildZones(ctx) {
       lipPts.push({ u, v, y: H(u, v) + 0.16 });
     }
     pathGeo.addRibbon(lipPts, 4.2, true, false, pathCol, 0.05);
+  }
+
+  // --- TURNING PLAZAS, LOOKOUT BALCONIES, TERRACE CONTOUR STREETS, TUNNEL PORTALS, STAIRS & FUNICULARS ---
+  {
+    // 1. Turning plazas where the 3 ridge lanes meet the first terrace step (t ~0.678)
+    for (const pl of terracePlazas) {
+      const [px, pz] = toXZ(pl.u, pl.v);
+      pathGeo.addCylinder(px, pl.y - 2.6, pl.y + 0.18, pz, pl.radius, pl.radius, 24, plazaCol);
+    }
+
+    // 2. Three wider railed lookout balconies cantilevering 8 m out over the lip at the valley lookouts
+    const balcGlassGeo = makeGeoBuilder(true);
+    const balcMetalGeo = makeGeoBuilder(true);
+    const glassCol = [0.68, 0.85, 0.98];
+    const metalCol = [0.24, 0.27, 0.31];
+    for (const lk of land.markers.lookouts) {
+      const rl = Math.hypot(lk.u, lk.v) || 1;
+      const ru = lk.u / rl, rv = lk.v / rl;
+      const tu = -rv, tv = ru;
+      const yLip = H(ru * (land.R - 2), rv * (land.R - 2));
+      const rot = dirToRotY(ru, rv);
+      const midR = land.R + 3.0;
+      const [bx, bz] = toXZ(ru * midR, rv * midR);
+      pathGeo.addBox(bx, yLip - 0.45, bz, 10.0, 1.0, 44.0, rot, plazaCol);
+      const [fx, fz] = toXZ(ru * (land.R + 7.85), rv * (land.R + 7.85));
+      balcGlassGeo.addBox(fx, yLip + 0.55, fz, 0.14, 1.08, 44.0, rot, glassCol);
+      balcMetalGeo.addBox(fx, yLip + 1.11, fz, 0.22, 0.08, 44.2, rot, metalCol);
+      for (const sgn of [-1, 1]) {
+        const [sx, sz] = toXZ(ru * (land.R + 3.8) + tu * (sgn * 21.9), rv * (land.R + 3.8) + tv * (sgn * 21.9));
+        balcGlassGeo.addBox(sx, yLip + 0.55, sz, 8.2, 1.08, 0.14, rot, glassCol);
+        balcMetalGeo.addBox(sx, yLip + 1.11, sz, 8.3, 0.08, 0.22, rot, metalCol);
+        const [ux, uz] = toXZ(ru * (land.R + 2.5) + tu * (sgn * 14.0), rv * (land.R + 2.5) + tv * (sgn * 14.0));
+        balcMetalGeo.addBox(ux, yLip - 1.6, uz, 9.0, 1.8, 0.9, rot, metalCol);
+      }
+    }
+
+    // 3. Terrace contour car streets (merged asphalt) + hollow-hill tunnel portals
+    const tRoadGeo = makeGeoBuilder(false);
+    const pFrameGeo = makeGeoBuilder(true);
+    const pDarkGeo = makeGeoBuilder(true);
+    const pGlowGeo = makeGeoBuilder(true);
+    const frameCol = [0.62, 0.61, 0.58];
+    const darkCol = [0.04, 0.05, 0.07];
+    const glowCol = [1.0, 0.85, 0.62];
+    for (const ts of terraceStreets) {
+      tRoadGeo.addRibbon(ts.pts, ts.width, false, false, null, 0.06);
+      for (const pt of ts.portals) {
+        const rot = dirToRotY(pt.inU, pt.inV);
+        const tu = -pt.inV, tv = pt.inU;
+        const [fx, fz] = toXZ(pt.u + pt.inU * 4.2, pt.v + pt.inV * 4.2);
+        pFrameGeo.addBox(fx, pt.y + 6.1, fz, 10.0, 1.3, 11.4, rot, frameCol);
+        for (const sgn of [-1, 1]) {
+          const [px, pz] = toXZ(pt.u + pt.inU * 4.2 + tu * (sgn * 5.2), pt.v + pt.inV * 4.2 + tv * (sgn * 5.2));
+          pFrameGeo.addBox(px, pt.y + 3.0, pz, 10.0, 6.4, 1.4, rot, frameCol);
+        }
+        const [dx, dz] = toXZ(pt.u + pt.inU * 4.8, pt.v + pt.inV * 4.8);
+        pDarkGeo.addBox(dx, pt.y + 2.75, dz, 8.6, 5.5, 9.2, rot, darkCol);
+        const [gx, gz] = toXZ(pt.u + pt.inU * 1.4, pt.v + pt.inV * 1.4);
+        pGlowGeo.addBox(gx, pt.y + 5.25, gz, 2.2, 0.22, 6.6, rot, glowCol);
+      }
+    }
+    const tRoadMat = farLayer(new THREE.MeshStandardMaterial({
+      color: 0x3b3f46, roughness: 0.88, metalness: 0.05, envMapIntensity: 0.25,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    }), "cityTerraceRoad", kU);
+    registerMesh(new THREE.Mesh(tRoadGeo.toGeometry(), tRoadMat), 0, false);
+    const pFrameMat = farLayer(new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.86, metalness: 0.06, envMapIntensity: 0.3,
+    }), "cityPortalFrame", kU);
+    registerMesh(new THREE.Mesh(pFrameGeo.toGeometry(), pFrameMat), 0, true);
+    const pDarkMat = farLayer(new THREE.MeshBasicMaterial({ vertexColors: true }), "cityPortalDark", kU);
+    registerMesh(new THREE.Mesh(pDarkGeo.toGeometry(), pDarkMat), 0, true);
+    const pGlowMat = farLayer(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), "cityPortalGlow", kU);
+    registerMesh(new THREE.Mesh(pGlowGeo.toGeometry(), pGlowMat), 0, true);
+
+    // 4. Stair-streets beside each funicular spine + dual-rail funicular guideways & stations
+    const funRailGeo = makeGeoBuilder(true);
+    const railCol = [0.34, 0.38, 0.44];
+    const pierCol = [0.56, 0.56, 0.54];
+    const trackTexData = new Float32Array(FUN_SAMPLES * 3 * 4);
+    for (let fi = 0; fi < funicularLines.length; fi++) {
+      const fl = funicularLines[fi];
+      const railHalf = fl.isArrival ? 2.8 : 2.0;
+      const stairOff = fl.isArrival ? 8.6 : 7.2;
+      const stairPts = [];
+      for (let i = 0; i < fl.pts.length; i++) {
+        const p = fl.pts[i];
+        const [px, pz] = toXZ(p.u, p.v);
+        const off = (fi * FUN_SAMPLES + i) * 4;
+        trackTexData[off] = px;
+        trackTexData[off + 1] = p.y;
+        trackTexData[off + 2] = pz;
+        trackTexData[off + 3] = 1.0;
+        const q = fl.pts[Math.min(fl.pts.length - 1, i + 1)];
+        const pm = fl.pts[Math.max(0, i - 1)];
+        let du = q.u - pm.u, dv = q.v - pm.v;
+        const dl = Math.hypot(du, dv) || 1;
+        du /= dl; dv /= dl;
+        const tu = -dv, tv = du;
+        const su = p.u + tu * stairOff, sv = p.v + tv * stairOff;
+        const sg = H(su, sv);
+        stairPts.push({ u: su, v: sv, y: sg + 0.18, g: sg, du, dv });
+        if (i < fl.pts.length - 1) {
+          const mu = (p.u + q.u) * 0.5, mv = (p.v + q.v) * 0.5, my = (p.y + q.y) * 0.5;
+          const segLen = Math.hypot(q.u - p.u, q.v - p.v) + 0.4;
+          const rot = dirToRotY(q.u - p.u, q.v - p.v);
+          for (const sgn of [-1, 1]) {
+            const [rx, rz] = toXZ(mu + tu * (sgn * railHalf), mv + tv * (sgn * railHalf));
+            funRailGeo.addBox(rx, my - 0.15, rz, segLen, 0.36, 0.52, rot, railCol);
+          }
+          if (i % 3 === 0 || i === fl.pts.length - 2) {
+            const pierH = Math.max(2.2, p.y - p.g + 2.5);
+            funRailGeo.addBox(px, p.y - pierH * 0.5 - 0.25, pz, 1.2, pierH, railHalf * 2 + 1.4, rot, pierCol);
+          }
+        }
+      }
+      for (const endIdx of [0, fl.pts.length - 1]) {
+        const ep = fl.pts[endIdx];
+        const [ex, ez] = toXZ(ep.u, ep.v);
+        const rot = dirToRotY(fl.pts[1].u - fl.pts[0].u, fl.pts[1].v - fl.pts[0].v);
+        const spanW = railHalf * 2 + 4.8;
+        funRailGeo.addBox(ex, ep.y + 4.6, ez, 11.0, 0.35, spanW, rot, railCol);
+        balcGlassGeo.addBox(ex, ep.y + 4.82, ez, 10.6, 0.16, spanW - 0.4, rot, glassCol);
+      }
+      pathGeo.addRibbon(stairPts, 4.6, false, false, stairCol, 0.05);
+      for (let i = 0; i < stairPts.length - 1; i++) {
+        const a = stairPts[i], b = stairPts[i + 1];
+        const horiz = Math.hypot(b.u - a.u, b.v - a.v) || 1;
+        const slope = Math.abs(b.g - a.g) / horiz;
+        if (slope > 0.16) {
+          const nSteps = Math.max(2, Math.min(6, Math.round(Math.abs(b.g - a.g) / 1.4)));
+          const rot = dirToRotY(b.u - a.u, b.v - a.v);
+          for (let s = 0; s < nSteps; s++) {
+            const f = (s + 0.5) / nSteps;
+            const [sx, sz] = toXZ(a.u + (b.u - a.u) * f, a.v + (b.v - a.v) * f);
+            const sy = a.g + (b.g - a.g) * f;
+            pathGeo.addBox(sx, sy - 0.35, sz, horiz / nSteps + 0.5, 1.3, 5.0, rot, stairCol);
+          }
+        }
+      }
+    }
+    const balcGlassMat = farLayer(new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.14, metalness: 0.1, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide,
+    }), "cityBalconyGlass", kU);
+    registerMesh(new THREE.Mesh(balcGlassGeo.toGeometry(), balcGlassMat), 1, true);
+    const balcMetalMat = farLayer(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.65 }), "cityBalconyMetal", kU);
+    registerMesh(new THREE.Mesh(balcMetalGeo.toGeometry(), balcMetalMat), 0, true);
+    const funRailMat = farLayer(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.58 }), "cityFunRail", kU);
+    registerMesh(new THREE.Mesh(funRailGeo.toGeometry(), funRailMat), 0, true);
+
+    // 5. Animated glass funicular cars (2 per ridge, counter-moving, moved in the vertex shader)
+    const funTrackTex = new THREE.DataTexture(trackTexData, FUN_SAMPLES, 3, THREE.RGBAFormat, THREE.FloatType);
+    funTrackTex.minFilter = THREE.NearestFilter;
+    funTrackTex.magFilter = THREE.NearestFilter;
+    funTrackTex.generateMipmaps = false;
+    funTrackTex.needsUpdate = true;
+    const mkCarBufs = () => ({ pos: [], nor: [], info: [], rail: [], idx: [] });
+    const pushCarBox = (B, cx, cy, cz, sx, sy, sz, tid, phase, speed, railOff) => {
+      const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+      const faces = [
+        [[1, 0, 0],  [[hx, -hy, -hz], [hx, -hy, hz], [hx, hy, hz], [hx, hy, -hz]]],
+        [[-1, 0, 0], [[-hx, -hy, hz], [-hx, -hy, -hz], [-hx, hy, -hz], [-hx, hy, hz]]],
+        [[0, 1, 0],  [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]]],
+        [[0, -1, 0], [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]]],
+        [[0, 0, 1],  [[hx, -hy, hz], [-hx, -hy, hz], [-hx, hy, hz], [hx, hy, hz]]],
+        [[0, 0, -1], [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz]]],
+      ];
+      for (const [n, vs] of faces) {
+        const b0 = B.pos.length / 3;
+        for (const v of vs) {
+          B.pos.push(cx + v[0], cy + v[1], cz + v[2]);
+          B.nor.push(n[0], n[1], n[2]);
+          B.info.push(tid, phase, speed);
+          B.rail.push(railOff);
+        }
+        B.idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      }
+    };
+    const buildCarGeo = (B) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(B.pos, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(B.nor, 3));
+      g.setAttribute("aCarInfo", new THREE.Float32BufferAttribute(B.info, 3));
+      g.setAttribute("aRailOff", new THREE.Float32BufferAttribute(B.rail, 1));
+      g.setIndex(B.idx);
+      return g;
+    };
+    const carFrameB = mkCarBufs();
+    const carGlassB = mkCarBufs();
+    for (let fi = 0; fi < funicularLines.length; fi++) {
+      const isArr = fi === 0;
+      const cw = isArr ? 4.4 : 3.2, ch = isArr ? 3.5 : 3.0, cl = isArr ? 11.2 : 7.8;
+      const railHalf = isArr ? 2.8 : 2.0;
+      const spd = isArr ? 0.0062 : 0.0054;
+      for (let ci = 0; ci < 2; ci++) {
+        const phase = ci * 0.5 + fi * 0.17;
+        const rOff = ci === 0 ? -railHalf : railHalf;
+        pushCarBox(carFrameB, 0, 0.45, 0, cw, 0.72, cl, fi, phase, spd, rOff);
+        pushCarBox(carFrameB, 0, ch + 0.15, 0, cw + 0.12, 0.34, cl + 0.15, fi, phase, spd, rOff);
+        pushCarBox(carFrameB, 0, ch * 0.5 + 0.4, cl * 0.46, cw - 0.1, ch - 0.5, 0.35, fi, phase, spd, rOff);
+        pushCarBox(carFrameB, 0, ch * 0.5 + 0.4, -cl * 0.46, cw - 0.1, ch - 0.5, 0.35, fi, phase, spd, rOff);
+        pushCarBox(carGlassB, 0, ch * 0.5 + 0.45, 0, cw - 0.18, ch - 0.65, cl - 0.6, fi, phase, spd, rOff);
+      }
+    }
+    const patchFunMat = (mat, key) => {
+      const prev = mat.onBeforeCompile;
+      mat.onBeforeCompile = (sh, rr) => {
+        prev(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uFunTrack = { value: funTrackTex };
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", `#include <common>
+            attribute vec3 aCarInfo;
+            attribute float aRailOff;
+            uniform float uTime;
+            uniform sampler2D uFunTrack;`)
+          .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+            float fCyc = fract(uTime * aCarInfo.z + aCarInfo.y);
+            float fTri = fCyc < 0.5 ? fCyc * 2.0 : (1.0 - fCyc) * 2.0;
+            float fS = smoothstep(0.06, 0.94, fTri);
+            float fIdx = fS * 63.0;
+            int fI0 = int(floor(fIdx));
+            int fI1 = min(63, fI0 + 1);
+            float fFr = fIdx - float(fI0);
+            int fTid = int(aCarInfo.x + 0.5);
+            vec3 fP0 = texelFetch(uFunTrack, ivec2(fI0, fTid), 0).xyz;
+            vec3 fP1 = texelFetch(uFunTrack, ivec2(fI1, fTid), 0).xyz;
+            vec3 funPos = mix(fP0, fP1, fFr);
+            vec3 fPA = texelFetch(uFunTrack, ivec2(max(0, fI0 - 1), fTid), 0).xyz;
+            vec3 fPB = texelFetch(uFunTrack, ivec2(min(63, fI1 + 1), fTid), 0).xyz;
+            vec3 funFwd = normalize(vec3(fPB.x - fPA.x, 0.0, fPB.z - fPA.z) + vec3(1e-5, 0.0, 0.0));
+            vec3 funRt = normalize(cross(vec3(0.0, 1.0, 0.0), funFwd));
+            objectNormal = funRt * objectNormal.x + vec3(0.0, 1.0, 0.0) * objectNormal.y + funFwd * objectNormal.z;`)
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            transformed = funPos + funRt * (transformed.x + aRailOff) + vec3(0.0, 1.0, 0.0) * transformed.y + funFwd * transformed.z;`);
+      };
+      mat.customProgramCacheKey = () => key;
+      return mat;
+    };
+    const funFrameMat = patchFunMat(farLayer(new THREE.MeshStandardMaterial({
+      color: 0xd8dde4, roughness: 0.35, metalness: 0.65,
+    }), "cityFunFrame", kU), "cityFunFrameV1");
+    const funFrameMesh = new THREE.Mesh(buildCarGeo(carFrameB), funFrameMat);
+    funFrameMesh.frustumCulled = false;
+    registerMesh(funFrameMesh, 0, true);
+    const funGlassMat = patchFunMat(farLayer(new THREE.MeshStandardMaterial({
+      color: 0xaad8ff, emissive: 0xffe4b8, emissiveIntensity: 0.42,
+      roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.56, depthWrite: false,
+    }), "cityFunGlass", kU), "cityFunGlassV1");
+    const funGlassMesh = new THREE.Mesh(buildCarGeo(carGlassB), funGlassMat);
+    funGlassMesh.frustumCulled = false;
+    registerMesh(funGlassMesh, 1, true);
   }
 
   // --- EDGE WALKS along both flanks of all 3 ridges (where valley strength crosses 0.12) ---
@@ -1093,10 +1527,16 @@ function buildZones(ctx) {
 
   // Helper: place a grounded box (all 4 corners validated inside allowed build zones)
   const tryAddBuilding = (u, v, bw, bd, floors, rotRadUV, forceBucket = -1, isLandmark = false) => {
+    // Vary block length 0.7-1.3x to break up ring regularity from above
+    if (!isLandmark) {
+      const lenScale = 0.7 + rand() * 0.6;
+      if (bw >= bd) bw *= lenScale; else bd *= lenScale;
+    }
     const hw = bw * 0.5, hd = bd * 0.5;
     const cu = Math.cos(rotRadUV), su = Math.sin(rotRadUV);
     // All 4 corners + centre must stay in allowed buildable city zone & outside kept zone
     let yMin = Infinity, yMax = -Infinity;
+    let stepHit = null;
     const zCenter = land.zone(u, v);
     if (!isLandmark && zCenter !== "dense" && zCenter !== "homes" && zCenter !== "villas" && zCenter !== "civic") return false;
     const corners = [
@@ -1115,16 +1555,28 @@ function buildZones(ctx) {
       const hy = H(pu, pv);
       if (hy < yMin) yMin = hy;
       if (hy > yMax) yMax = hy;
+      if (!isLandmark) {
+        const st = land.terraceStep(pu, pv);
+        if (st && (!stepHit || st.top < stepHit.top)) stepHit = st;
+      }
     }
     const diag = Math.hypot(hw, hd);
     if (!isLandmark) {
       if (nearCarLane(u, v, diag + 4.0)) return false;
+      if (nearTerraceInfra(u, v, diag + 4.0)) return false;
       if (nearExcl(u, v, diag + 2.0)) return false;
     }
     const bucket = forceBucket >= 0 ? forceBucket : (zCenter === "civic" ? 3 : land.ridgeIndex(u, v));
     const roofH = floors * 3.3;
-    const yBot = yMin - 1.6; // grounded below lowest corner -> zero floating
-    const yTop = yMax + roofH;
+    let yBot, yTop;
+    if (stepHit) {
+      // (Round 32) step building: base at the lower street, roof capped at the upper street (never blocks the view)
+      yBot = Math.min(yMin, stepHit.bottom) - 2.0;
+      yTop = Math.min(stepHit.top, Math.max(yBot + 7.5, yMax + 3.3));
+    } else {
+      yBot = yMin - 1.6; // grounded below lowest corner -> zero floating
+      yTop = yMax + roofH;
+    }
     const h = yTop - yBot;
     const [bx, bz] = toXZ(u, v);
     const rotY = dirToRotY(cu, su);
@@ -1154,6 +1606,26 @@ function buildZones(ctx) {
     }
   }
 
+  // (Round 32) Monaco/Genoa step-building bands lining all 3 terrace steps inside city ridges
+  for (let si = 0; si < land.STEPS.length; si++) {
+    const c = land.STEPS[si][0];
+    for (const dt of [-0.004, 0.004]) {
+      const rStep = (c + dt) * R;
+      const circum = 2 * Math.PI * rStep;
+      const nArc = Math.max(40, Math.floor(circum / (36 * S)));
+      const da = (Math.PI * 2) / nArc;
+      const aOff = rand() * da;
+      for (let k = 0; k < nArc; k++) {
+        const a = aOff + k * da + (rand() - 0.5) * da * 0.18;
+        const rr = rStep + (rand() - 0.5) * 4 * S;
+        const u = Math.cos(a) * rr, v = Math.sin(a) * rr;
+        const z = land.zone(u, v);
+        if (z !== "homes" && z !== "villas") continue;
+        tryAddBuilding(u, v, 16 + rand() * 6, 22 + rand() * 8, 3, a);
+      }
+    }
+  }
+
   // Polar-contour rings: boxes sit along the contour & ridge lane with ~12 m open cross-streets
   let rBand = 670 * S;
   while (rBand < 2410 * S) {
@@ -1169,8 +1641,9 @@ function buildZones(ctx) {
     const aOff = rand() * da;
 
     for (let k = 0; k < nArc; k++) {
-      const a = aOff + k * da;
-      const u = Math.cos(a) * rMid, v = Math.sin(a) * rMid;
+      const a = aOff + k * da + (rand() - 0.5) * da * 0.18;
+      const rSeg = rMid + (rand() - 0.5) * 11 * S; // radial jitter per arc segment to break up ring regularity
+      const u = Math.cos(a) * rSeg, v = Math.sin(a) * rSeg;
       if (keepD(u, v) < 16) continue;
       const z = land.zone(u, v);
       if (z !== "dense" && z !== "homes" && z !== "villas" && z !== "civic") continue;

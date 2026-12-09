@@ -12,8 +12,9 @@ function buildRim(ctx) {
   const RG = C.RG;
   const S = C.R / 360;
   const lipY = C.lipY;
-  const yTop = lipY - 6 * S;      // right under the deck band (-225 at RG=2500)
-  const yProm = lipY - 150;       // promenade deck (-350)
+  const yTop = lipY - 6 * S;      // right under the deck band (-345 at lipY=-320)
+  const yEq = lipY - 50;          // continuous dome equator (-370 at lipY=-320)
+  const yProm = lipY - 150;       // promenade deck (-470)
   const yIndBot = lipY - 200;     // bottom of industry + cooling ring (-400)
   const wallH = yTop - yProm;     // 125 m
   const indH = yProm - yIndBot;   // 50 m
@@ -68,11 +69,12 @@ function buildRim(ctx) {
   secTex.needsUpdate = true;
 
   // ---------- Canopy Profile Curve (cubic Bezier, peak RG+45.1 at ~38% down) ----------
+  // (Round 32) continuous dome lower half: vertical tangent at (RG+45, lipY-50) -> (RG+PROM_W, yProm)
   const evalCanopy = (s) => {
-    const u = 1 - s;
-    const rOff = 3 * u * u * s * 54 + 3 * u * s * s * 54 + s * s * s * PROM_W;
-    const t = 3 * u * u * s * 0.06 + 3 * u * s * s * 0.48 + s * s * s * 1.0;
-    return [RG + rOff, yTop - t * wallH];
+    const u = 1 - s, u2 = u * u, s2 = s * s;
+    const rOff = u2 * u * 45 + 3 * u2 * s * 45 + 3 * u * s2 * 41 + s2 * s * PROM_W;
+    const y = u2 * u * yEq + 3 * u2 * s * (yEq - 42) + 3 * u * s2 * (yProm + 32) + s2 * s * yProm;
+    return [RG + rOff, y];
   };
   const sampleCanopy = (n) => {
     const pts = [];
@@ -502,7 +504,7 @@ function buildRim(ctx) {
     for (let i = 0; i < prof.length - 1; i++) {
       const p0 = prof[i], p1 = prof[i + 1];
       // Build bottom-to-top order (p1 is lower than p0) so normals point cleanly outward
-      b.addBand(p1[0], p1[1], p0[0], p0[1], radSegs, AIR_GAP_A, PI2 - AIR_GAP_A, false, p1[2] / 10.0, p0[2] / 10.0);
+      b.addBand(p1[0], p1[1], p0[0], p0[1], radSegs, 0, PI2, false, p1[2] / 10.0, p0[2] / 10.0);
     }
     return b.finish();
   };
@@ -521,9 +523,50 @@ function buildRim(ctx) {
       b.addBand(rC, yC - halfH, rC, yC + halfH, 160, AIR_GAP_A, PI2 - AIR_GAP_A, false);
       b.addBand(rC + halfH, yC, rC - halfH, yC, 160, AIR_GAP_A, PI2 - AIR_GAP_A, false);
     };
-    addSeamTube(RG + 0.7, yTop - 0.3, 0.45);          // top canopy spring seam
+    // (Round 32) equator glow joins the main dome bottom and the lower sheet; promenade foot seam
+    b.addBand(RG + 44.6, yEq - 0.65, RG + 44.6, yEq + 0.65, 224, 0, PI2, false);
+    b.addBand(RG + 45.2, yEq, RG + 43.3, yEq, 224, 0, PI2, false);
     addSeamTube(RG + PROM_W + 0.15, yProm + 0.45, 0.45); // foot canopy seam
     addRim(new THREE.Mesh(b.finish(), canopyGlowMat), 1, sharedGroup);
+  }
+
+  // (Round 32) Lip 1.1 m glass rail (gaps at the airlock and the 3 valley lookouts) + Emergency Seal shutter strip
+  {
+    const vSign = (P.x * D.y - P.y * D.x) >= 0 ? 1 : -1;
+    const valLook = [[2, 7, 0.4], [168, 6, 2.1], [266, 5, 4.0]];
+    const gaps = [];
+    for (const [a0, ma, ph] of valLook) {
+      const th = a0 + ma * Math.sin(2.6 * PI * 0.986 + ph);
+      let ag = (((88 - th) % 360) + 360) % 360 * (PI / 180);
+      if (vSign < 0) ag = (PI2 - ag) % PI2;
+      const hw = 22.0 / RG;
+      gaps.push([ag - hw, ag + hw]);
+    }
+    gaps.sort((a, b) => a[0] - b[0]);
+    const airHalf = 11.5 / RG;
+    const spans = [];
+    let cur = airHalf;
+    for (const [g0, g1] of gaps) {
+      if (g0 > cur) spans.push([cur, g0]);
+      cur = Math.max(cur, g1);
+    }
+    if (cur < PI2 - airHalf) spans.push([cur, PI2 - airHalf]);
+    const bRail = makeBuilder();
+    const bMetal = makeBuilder();
+    for (const [a0, a1] of spans) {
+      const segs = Math.max(8, Math.round(((a1 - a0) / PI2) * 256));
+      bRail.addBand(RG - 0.5, lipY + 0.05, RG - 0.5, lipY + 1.08, segs, a0, a1, false, 0, 0.14);
+      bMetal.addBand(RG - 0.58, lipY + 1.08, RG - 0.42, lipY + 1.14, segs, a0, a1, false);
+      bMetal.addBand(RG - 0.65, lipY, RG - 0.35, lipY + 0.10, segs, a0, a1, false);
+    }
+    bMetal.addBand(RG + 0.35, lipY - 2.35, RG + 0.35, lipY - 0.35, 256, 0, PI2, false);
+    bMetal.addBand(RG + 0.35, lipY - 2.35, RG - 0.25, lipY - 2.35, 192, 0, PI2, false);
+    bMetal.addBand(RG + 0.35, lipY - 0.35, RG - 0.25, lipY - 0.35, 192, 0, PI2, false);
+    addRim(new THREE.Mesh(bRail.finish(), canopyMat), 1, sharedGroup);
+    const sealMat = farLayer(new THREE.MeshStandardMaterial({
+      color: 0x22262e, roughness: 0.52, metalness: 0.78, side: THREE.DoubleSide,
+    }), "rimLipSeal", kU);
+    addRim(new THREE.Mesh(bMetal.finish(), sealMat), 0, sharedGroup);
   }
 
   // ============================================================================

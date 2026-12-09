@@ -28,6 +28,8 @@ function makeLand(opts = {}) {
     { name: "sw", compass: 217, gameDeg: 231, tint: "terracotta" },
     { name: "nw", compass: 315, gameDeg: 133, tint: "greyblue" },
   ];
+  // Outer shoulder terraces: [step edge t, drop in metres] -> lip = -320
+  const STEPS = [[0.69, 40], [0.82, 40], [0.93, 40]];
   // 3 valley axis game angles (forest 86, farms 280, lake 182)
   const valleys = VAL.map((v) => mod360(88 - v[1]));
   const circuitR = 1450 * S;
@@ -71,8 +73,10 @@ function makeLand(opts = {}) {
 
   const rawHeightRT = (r, th) => {
     const t = r / R;
-    let h = -200 * Math.pow(Math.max(0, t), 1.7);
-    const EDGE = 1 - ss(0.9, 0.985, t);
+    let terr = 0;
+    for (let i = 0; i < STEPS.length; i++) terr -= STEPS[i][1] * ss(STEPS[i][0] - 0.008, STEPS[i][0] + 0.008, t);
+    let h = -200 * Math.pow(Math.max(0, t), 1.7) + terr; // lip = -320
+    const EDGE = 1 - ss(0.80, 0.985, t);
     const ramp = ss(0.1, 0.5, t);
     const rampM = ss(0.1, 0.4, t);
     for (let i = 0; i < VAL.length; i++) {
@@ -131,24 +135,13 @@ function makeLand(opts = {}) {
 
   // ---------- 3 Stepped Lake Reservoirs ----------
   // Each basin's water level = rawHeight on the lake axis at its upper end - 1 m.
-  const LAKE_BOUNDS = [
-    [0.56, 0.69],
-    [0.69, 0.82],
-    [0.82, 0.95],
+  // (Round 32) basins sit between the terrace steps; each dam is the terrace wall below it
+  const LAKE_SPEC = [
+    { tTop: 0.56,  tBot: 0.682, level: -127.7, crest: -125.7, damT: 0.682, hasCascade: true  },
+    { tTop: 0.698, tBot: 0.812, level: -200.1, crest: -198.1, damT: 0.812, hasCascade: true  },
+    { tTop: 0.828, tBot: 0.922, level: -255.0, crest: -253.0, damT: 0.922, hasCascade: false },
   ];
-  const lakes = LAKE_BOUNDS.map(([tTop, tBot], id) => {
-    const axisThTop = valleyAxisTh(2, tTop);
-    const level = rawHeightRT(tTop * R, axisThTop) - 1.0;
-    return {
-      id,
-      tTop,
-      tBot,
-      level,
-      crest: level + 2.0,
-      damT: id < 2 ? tBot : 0.94,
-      hasCascade: id < 2,
-    };
-  });
+  const lakes = LAKE_SPEC.map((sp, id) => ({ id, ...sp }));
 
   // Helper: lake valley lateral coordinate for (r, th)
   const lakeLateral = (r, th) => {
@@ -162,12 +155,12 @@ function makeLand(opts = {}) {
   // Which lake basin (0..2) does a point lie inside, if any?
   const lakeBasinAt = (r, th, rawH) => {
     const t = r / R;
-    if (t < 0.56 || t >= 0.945) return null;
+    if (t < 0.56 || t >= 0.922) return null;
     const lk = lakeLateral(r, th);
     if (lk.d > lk.w * 1.25) return null;
     for (let i = 0; i < lakes.length; i++) {
       const b = lakes[i];
-      if (t >= b.tTop && t < (i === 2 ? 0.945 : b.tBot)) {
+      if (t >= b.tTop && t < b.tBot) {
         return rawH < b.level ? b : null;
       }
     }
@@ -179,7 +172,7 @@ function makeLand(opts = {}) {
   // sheet cut through the hills. Now each basin is a smooth rounded outline in valley coords (s = 0 at tTop,
   // 1 at its dam; d = metres across the valley), the ground is dug to match, and the water mesh follows it.
   const LAKE_SC = 0.95, LAKE_TIP = 0.03; // ellipse centre (s) near the dam; the tip sits just past the dam above
-  const lakeEnd = (i) => (i === 2 ? 0.942 : lakes[i].tBot);
+  const lakeEnd = (i) => lakes[i].tBot;
   const lakeA = (i, s, side, w) =>
     0.84 * w * (1 + 0.06 * Math.sin(7.1 * s + i * 2.3 + side * 1.1) + 0.035 * Math.sin(15.7 * s + i * 1.3 - side * 0.7));
   const lakeShape = (i, r, th, lk) => {
@@ -215,7 +208,7 @@ function makeLand(opts = {}) {
   };
   const lakeAt = (r, th, margin = 0) => {
     const t = r / R;
-    if (t < 0.54 || t > 0.95) return null;
+    if (t < 0.54 || t > 0.93) return null;
     const lk = lakeLateral(r, th);
     if (lk.d > lk.w * 1.38) return null;
     for (let i = 0; i < lakes.length; i++) {
@@ -251,17 +244,17 @@ function makeLand(opts = {}) {
         if (near > 0) h = h * (1 - near) + (shore + sh.e * 0.12) * near;
         // ...and a firm ~25 m lakeside berm where the natural ground falls below the water (no leaks)
         const berm = (1 - ss(22, 40, sh.e)) * fade;
-        if (berm > 0 && h < shore) h += (shore - h) * berm;
+        const bermY = b.level + 1.5;
+        if (berm > 0 && h < bermY) h += (bermY - h) * berm;
       }
     }
 
-    // Perimeter embankment guard: ensure ground outside/around basins never leaks below level + 1.5
-    // (rock dam crest at t ~ 0.945..0.965 and outer basin side rims; fades out completely before lip)
-    if (t > 0.935 && t < 0.978) {
+    // Infinity lake dam embankment crest at t ~ 0.920..0.926 (crest -253.0), dropping cleanly into step 0.93
+    if (t > 0.916 && t < 0.936) {
       const b2 = lakes[2];
-      const band = ss(0.935, 0.945, t) * (1 - ss(0.962, 0.978, t));
-      const latMask = 1 - ss(lk.w * 0.95, lk.w * 1.32, lk.d);
-      const minEmbank = b2.level + 1.8;
+      const band = ss(0.916, 0.921, t) * (1 - ss(0.926, 0.935, t));
+      const latMask = 1 - ss(lk.w * 0.92, lk.w * 1.28, lk.d);
+      const minEmbank = b2.crest;
       if (h < minEmbank && band * latMask > 0) {
         h = h + (minEmbank - h) * band * latMask;
       }
@@ -272,6 +265,19 @@ function makeLand(opts = {}) {
   const height = (u, v) => {
     const [r, th] = toPlanRT(u, v);
     return heightRT(r, th);
+  };
+
+  // Returns null or { top, bottom, c, step, drop } when (u, v) lies inside a terrace step band (|t - c| < 0.012)
+  const terraceStep = (u, v) => {
+    const [r, th] = toPlanRT(u, v);
+    const t = r / R;
+    for (let i = 0; i < STEPS.length; i++) {
+      const c = STEPS[i][0];
+      if (Math.abs(t - c) < 0.012) {
+        return { step: i, c, drop: STEPS[i][1], top: heightRT((c - 0.012) * R, th), bottom: heightRT((c + 0.012) * R, th) };
+      }
+    }
+    return null;
   };
 
   // ---------- Downhill-Only Streams (baked once Hseam is ready) ----------
@@ -456,7 +462,15 @@ function makeLand(opts = {}) {
   // ---------- Plan Markers (all pushed outside kept zone: keepD >= 20) ----------
   const mkPlanPt = (r, compassDeg, extra = {}) => {
     const [u0, v0] = toGameUV(r * S, compassDeg);
-    const [u, v, rr] = pushOutOfKept(u0, v0, 22);
+    let [u, v, rr] = pushOutOfKept(u0, v0, 22);
+    const t = rr / R;
+    for (let i = 0; i < STEPS.length; i++) {
+      if (Math.abs(t - STEPS[i][0]) < 0.015) {
+        rr = (STEPS[i][0] - 0.016) * R;
+        [u, v] = toGameUV(rr, compassDeg);
+        break;
+      }
+    }
     return { u, v, r: rr, th: compassDeg, ...extra };
   };
 
@@ -526,9 +540,9 @@ function makeLand(opts = {}) {
       mkPlanPt(820, 306, { ridge: 2 }),
     ],
     pads: [
-      mkPlanPt(2050, 100, { ridge: 0, radius: 18 * S }),
-      mkPlanPt(2050, 230, { ridge: 1, radius: 18 * S }),
-      mkPlanPt(2050, 300, { ridge: 2, radius: 18 * S }),
+      mkPlanPt(1900, 100, { ridge: 0, radius: 18 * S }),
+      mkPlanPt(1900, 230, { ridge: 1, radius: 18 * S }),
+      mkPlanPt(1900, 300, { ridge: 2, radius: 18 * S }),
     ],
     midTowers,
     metro,
@@ -545,26 +559,28 @@ function makeLand(opts = {}) {
   const selfTest = () => {
     const TESTS = [
       [1600, 0, -88.49, "homes"],
-      [2200, 300, -162.09, "villas"],
+      [2200, 300, -242.73, "villas"],
       [-1500, -200, -138.32, "lake"],
-      [-2300, 40, -208.45, "lake"],
-      [-2000, 600, -165.56, "park"],
-      [200, 1700, -158.10, "forest"],
-      [150, 2300, -218.77, "forest"],
-      [-400, -1700, -138.49, "farms"],
-      [500, -2200, -209.74, "farms"],
+      [-2300, 40, -265.08, "lake"],
+      [-2000, 600, -243.82, "park"],
+      [200, 1700, -161.12, "forest"],
+      [150, 2300, -268.58, "forest"],
+      [-400, -1700, -178.49, "farms"],
+      [500, -2200, -265.55, "farms"],
       [1200, -1200, -101.93, "homes"],
-      [-1600, -1600, -173.14, "villas"],
-      [-2480, 0, -197.29, "lip"],
-      [0, 2490, -198.64, "lip"],
-      [1500, 1400, -140.67, "villas"],
+      [-1600, -1600, -250.56, "villas"],
+      [-2480, 0, -317.29, "lip"],
+      [0, 2490, -318.64, "lip"],
+      [1500, 1400, -203.49, "villas"],
+      [2490, 0, -318.64, null],
+      [1000, 0, -44.06, null],
     ];
     let ok = true;
     for (let i = 0; i < TESTS.length; i++) {
       const [u, v, expH, expZ] = TESTS[i];
       const gotH = rawHeight(u, v);
       const gotZ = rawZone(u, v);
-      if (Math.abs(gotH - expH) > 0.05 || gotZ !== expZ) {
+      if (Math.abs(gotH - expH) > 0.05 || (expZ !== null && gotZ !== expZ)) {
         console.warn(`[33l-land] selfTest FAIL #${i} (${u},${v}): got h=${gotH.toFixed(2)} z=${gotZ}, expected h=${expH} z=${expZ}`);
         ok = false;
       }
@@ -576,6 +592,7 @@ function makeLand(opts = {}) {
     R,
     S,
     VAL,
+    STEPS,
     ridges: RIDGES,
     valleys,
     circuitR,
@@ -589,6 +606,7 @@ function makeLand(opts = {}) {
     rawHeight,
     rawZone,
     height,
+    terraceStep,
     zone,
     valley,
     ridgeIndex,

@@ -28,16 +28,16 @@
     // layout's radius (its filler districts go in stage 2). Ground inside C.R is untouched, so Steven's district
     // (Sky Well, Well Tower apartment, Wedge pad, core towers) does not move. Outside C.R the new land falls away
     // MH metres to the lip (snow-globe mound, held level under the kept district).
-    C.RG = 2500; C.MH = 200; C.lipY = -C.MH;
+    C.RG = 2500; C.MH = 320; C.lipY = -C.MH;
     const moundY = (r) => {
       if (r <= C.R) return 0;
       const t = Math.min(1, (r - C.R) / (C.RG - C.R));
-      return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground, ~17 deg at the lip
+      return -C.MH * t * t * (3 - t) * 0.5; // flat where it meets the old ground
     };
     C.moundY = moundY;
     // (Claude 12-08, stage 2) Old filler districts off (Steven: scrap them); ?filler=1 brings them back.
     C.clear = !/[?&]filler=1/.test(location.search);
-    C.domeH = 1300; // dome height over the lip: top ~1.1 km over the centre, ~400 m clear over the 700 m spire
+    C.domeH = 1420; // dome height over the lip: top stays at +1.1 km over the centre, ~400 m clear over the 700 m spire
     const kU = { value: 16 };
     const root = new THREE.Group();
     root.position.set(C.x, C.y, C.z);
@@ -3487,11 +3487,11 @@
       // (stage 1) The dome spans the new lip: it reads C.R, so it gets a view of C where R = RG, and stands on the
       // lip (domeG at lipY). Writes (C.domeM ...) still land on C.
       const domeG = new THREE.Group();
-      domeG.position.y = C.lipY;
-      domeG.scale.y = C.domeH / (C.RG - 1.5); // (stage 2) a lower lid: room over the towers, not a 2.5 km bubble
+      domeG.position.y = C.lipY - 50; // continuous dome equator 50 m below lip; lower half continues in 33r-rim.js
+      domeG.scale.y = (C.domeH + 50) / (C.RG + 45 - 1.5); // top stays at lipY + domeH (+1.1 km)
       root.add(domeG);
       C.domeG = domeG;
-      const Cdome = new Proxy(C, { get: (o, k) => (k === "R" ? o.RG : o[k]), set: (o, k, v) => { o[k] = v; return true; } });
+      const Cdome = new Proxy(C, { get: (o, k) => (k === "R" ? o.RG + 45 : o[k]), set: (o, k, v) => { o[k] = v; return true; } });
       const addDome = (mesh, order, parent = domeG) => add(mesh, order, parent);
       C.dome = (/[?&]dome=geo/.test(location.search) ? buildSkyDomeGeo : buildSkyDome)({ C: Cdome, add: addDome, farLayer, kU, cityU, toXZ, D, P }); // ?dome=geo = round 11 dome
       const beamTex = canvasTex(4, 256, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.7, "rgba(255,255,255,0.25)"); gr.addColorStop(0.97, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, { repeat: false });
@@ -3616,13 +3616,39 @@
     // ledge and a plain AIRLOCK block in the dome's foot leads in (placeholder). ?filler=1 = the old bridge + ramp.
     const CL = C.clear;
     const Y = CL ? C.y + C.lipY - 6 : C.y + 28;
-    const half = 17, padU = CL ? C.RG + 60 : C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
-    const AL = { u0: C.RG - 26, uR: C.RG - 4, u1: padU - half, w: 20, top: C.y + C.lipY + 24 }; // airlock block
+    const half = 17, padU = CL ? C.RG + 80 : C.R + 118, BW = 5.5, rampU0 = C.R - 315, rampU1 = C.R - 30;
+    const AL = { u0: C.RG - 26, uR: C.RG - 4, u1: CL ? C.RG + 2 : padU - half, w: 20, top: C.y + C.lipY + 24 }; // airlock block
     const [x, z] = XZ(padU, 0);
     const rot = Math.atan2(-D.y, D.x);
     const padM = new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.7, metalness: 0.4 });
     const glowM = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
     const add = (m) => { m.frustumCulled = false; m.userData.keep = true; m.rotation.y = rot; R.add(m); return m; };
+    if (CL) {
+      // Short glass connecting tube (6 m outer round, 4 m inner deck) from airlock through dome sheet to pad
+      const u0T = AL.u1 - 1, u1T = padU - half + 1, tubeLen = u1T - u0T, uMid = (u0T + u1T) * 0.5;
+      const yTube = Y + 3.0;
+      const [tx, tz] = XZ(uMid, 0);
+      const tubeGlassM = new THREE.MeshStandardMaterial({
+        color: 0xaad6ff, roughness: 0.14, metalness: 0.12, transparent: true, opacity: 0.36, depthWrite: false, side: THREE.DoubleSide,
+      });
+      const tubeMesh = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, tubeLen, 24, 1, true).rotateZ(Math.PI * 0.5), tubeGlassM);
+      tubeMesh.position.set(tx, yTube, tz);
+      add(tubeMesh);
+      const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(tubeLen, 0.42, 4.0), padM);
+      deckMesh.position.set(tx, yTube - 1.85, tz);
+      add(deckMesh);
+      // Round metal collar + subtle seal accent right where the tube passes through the dome sheet
+      const dyEq = yTube - (C.y + C.lipY - 50);
+      const sinP = Math.min(0.99, Math.max(0, dyEq / (C.domeH + 50)));
+      const uCollar = (C.RG + 45 - 1.5) * Math.sqrt(1 - sinP * sinP);
+      const [cx, cz] = XZ(uCollar, 0);
+      const collarMesh = new THREE.Mesh(new THREE.TorusGeometry(3.45, 0.62, 14, 32).rotateY(Math.PI * 0.5), padM);
+      collarMesh.position.set(cx, yTube, cz);
+      add(collarMesh);
+      const collarGlow = new THREE.Mesh(new THREE.TorusGeometry(4.02, 0.11, 8, 32).rotateY(Math.PI * 0.5), glowM);
+      collarGlow.position.set(cx, yTube, cz);
+      add(collarGlow);
+    }
     const box = (u0, u1, v0, v1, y0, y1, m) => {
       const [cx, cz] = XZ((u0 + u1) / 2, (v0 + v1) / 2);
       const o = add(new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, y1 - y0, v1 - v0), m));

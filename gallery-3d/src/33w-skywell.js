@@ -172,7 +172,25 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), win);
 diffuseColor.rgb = mix(diffuseColor.rgb, wallC * 0.48 * depthAO, max(slab, seam * (1.0 - aa)));
 float lit = step(hH(vec3(floor(bay), floor(fl), 5.0)), 0.32 + 0.52 * uNight);
 vec3 glow = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.88, 0.64), hH(vec3(floor(bay), floor(fl), 6.0)));
-vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
+vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);
+// (Claude 12-08) below the shaft homes the wall is a window into each floor of the city: mall, farm hall, industry, engines
+if (vHW.y < -42.0) {
+  float yy = vHW.y;
+  float L = yy > -78.0 ? 0.0 : (yy > -133.0 ? 1.0 : (yy > -203.0 ? 2.0 : 3.0));
+  float bTop = L < 0.5 ? -42.0 : (L < 1.5 ? -78.0 : (L < 2.5 ? -133.0 : -203.0));
+  float slabL = step(bTop - 5.0, yy);
+  float bayW = L < 0.5 ? 8.0 : (L < 1.5 ? 12.0 : (L < 2.5 ? 16.0 : 24.0));
+  float fbx = fract(vArc / bayW);
+  float mull = 1.0 - step(0.05, fbx) * step(fbx, 0.95);
+  vec3 lightC = L < 0.5 ? vec3(1.0, 0.92, 0.78) : (L < 1.5 ? vec3(1.0, 0.32, 0.82) : (L < 2.5 ? vec3(1.0, 0.50, 0.16) : vec3(0.35, 0.55, 1.0)));
+  float kk = (L < 0.5 ? 0.42 : (L < 1.5 ? 0.34 : (L < 2.5 ? 0.30 : 0.12))) * (0.35 + 0.65 * hH(vec3(floor(vArc / bayW), L, 9.0)));
+  float rowsL = (L > 0.5 && L < 1.5) ? step(0.82, fract(yy / 2.4)) : ((L > 1.5 && L < 2.5) ? step(0.9, fract(yy / 9.0)) : 0.0);
+  float glassL = (1.0 - slabL) * (1.0 - mull);
+  if (L > 2.5) glassL *= step(0.78, fract(yy / 7.0)); // engines: dark walls, thin slits
+  diffuseColor.rgb = mix(vec3(0.15, 0.16, 0.18), vec3(0.04, 0.05, 0.06) + lightC * 0.06, glassL);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06), rowsL * glassL);
+  hEm = lightC * kk * glassL * (1.0 - rowsL * 0.7) * (0.5 + 0.5 * uNight);
+}`)
         .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.14, win);")
         .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += hEm;");
     };
@@ -525,7 +543,7 @@ vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
   {
     const r = rng(1337), N = 144, TIER_STEP = 18;
     const ledgeG = [], ledgeLitG = [], stairG = [];
-    for (let y = -22; y > BOT + 20; y -= TIER_STEP) {
+    for (let y = -22; y > Math.max(BOT + 20, -41); y -= TIER_STEP) { // (Claude) homes only in the top band
       const rows = [], litRows = [];
       for (let i = 0; i <= N; i++) {
         const a = (i / N) * Math.PI * 2;
@@ -562,7 +580,7 @@ vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
     for (let k = 0; k < 620; k++) {
       const a = r() * Math.PI * 2;
       if (Math.abs(angDiff(a, canalA)) < 0.12) continue;
-      const [ux, uv] = wellPtUV(a, SHAFT_OFF), floorY = coneY(Math.hypot(...toXZ(ux, uv))) + 10;
+      const [ux, uv] = wellPtUV(a, SHAFT_OFF), floorY = Math.max(coneY(Math.hypot(...toXZ(ux, uv))) + 10, -40);
       if (floorY > -20) continue;
       const tier = Math.floor(r() * Math.max(1, Math.floor((-14 - floorY) / TIER_STEP)));
       const y = -22 - tier * TIER_STEP + (r() < 0.3 ? 3.6 : 0);
@@ -604,7 +622,7 @@ vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
     for (let k = 0; k < 440; k++) {
       const a = r() * Math.PI * 2;
       if (Math.abs(angDiff(a, canalA)) < 0.08) continue;
-      const [x, z] = wellPtXZ(a, SHAFT_OFF - 0.6), low = coneY(Math.hypot(x, z)) + 16;
+      const [x, z] = wellPtXZ(a, SHAFT_OFF - 0.6), low = Math.max(coneY(Math.hypot(x, z)) + 16, -40);
       const y = -7.2 - r() * Math.max(10, -7.2 - low);
       if (y >= low) vines.push({ x, z, a, y, w: 1.8 + r() * 3.4, l: 7 + r() * 28 });
     }
@@ -612,7 +630,7 @@ vec3 hEm = glow * win * lit * (0.06 + uNight * 0.78);`)
       const a = r() * Math.PI * 2;
       if (Math.abs(angDiff(a, canalA)) < 0.1) continue;
       const onRim = k < 90, off = onRim ? (k < 45 ? -10.8 : -18.5) : SHAFT_OFF - 3.6;
-      const [x, z] = wellPtXZ(a, off), low = coneY(Math.hypot(x, z)) + 16;
+      const [x, z] = wellPtXZ(a, off), low = Math.max(coneY(Math.hypot(x, z)) + 16, -40);
       const y = onRim ? (k < 45 ? -3.6 : -7.2) : -22 - Math.floor(r() * 8) * TIER_STEP;
       if (y >= low) shrubs.push({ x, z, y, s: 1.2 + r() * 1.9 });
     }
@@ -1569,10 +1587,39 @@ vec3 aptEm = aLightCol * aLit * aWin * (0.06 + uNight * (0.58 + lampGlow * 0.75)
   const m4M = new THREE.Matrix4(), qM = new THREE.Quaternion(), sM = new THREE.Vector3(), pM = new THREE.Vector3(), Y1 = new THREE.Vector3(0, 1, 0);
   let lastT = 0;
 
+  // (Claude 12-08) GLASS LIFT: a glass tube on the shaft wall facing the apartment, from the rim down to the glass
+  // floor; one car rides it (also the future 'loading ride' between the surface and the floors below).
+  let liftCar = null, liftTop = 0, liftBot = 0;
+  {
+    const aL = TOWER_A + Math.PI;
+    const [lu, lv] = wellPtUV(aL, SHAFT_OFF - 7);
+    const [lx, lz] = toXZ(lu, lv);
+    liftTop = 4; liftBot = coneY(Math.hypot(lx, lz)) + 6;
+    const tubeH = liftTop - liftBot + 4;
+    const glassM = farLayer(new THREE.MeshStandardMaterial({ color: 0xbfe4ff, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }), "wellLiftGlass", kU);
+    const frameM = farLayer(new THREE.MeshStandardMaterial({ color: 0x30353d, roughness: 0.45, metalness: 0.75 }), "wellLiftFrame", kU);
+    const tube = add(new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, tubeH, 24, 1, true), glassM), 1);
+    tube.position.set(lx, (liftTop + liftBot) / 2, lz);
+    const ribs = new THREE.CylinderGeometry(5.9, 5.9, 0.6, 24, 1, true);
+    const ribG = [];
+    for (let y = liftBot; y < liftTop; y += 12) ribG.push(ribs.clone().translate(lx, y, lz));
+    add(new THREE.Mesh(safeMerge(ribG), frameM), 0);
+    const carG = new THREE.Group();
+    const cab = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 4.2, 20), farLayer(new THREE.MeshStandardMaterial({ color: 0xfff0d8, emissive: 0xffd9a0, emissiveIntensity: 0.6, roughness: 0.3, transparent: true, opacity: 0.85 }), "wellLiftCab", kU));
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(4.9, 4.9, 0.5, 20).translate(0, 2.3, 0), frameM);
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(4.9, 4.9, 0.5, 20).translate(0, -2.3, 0), frameM);
+    carG.add(cab, lid, floor);
+    carG.position.set(lx, liftTop, lz);
+    for (const m of [cab, lid, floor]) m.frustumCulled = false;
+    root.add(carG);
+    liftCar = carG;
+  }
+
   return {
     tower: { u: tu, v: tv, y: APT_Y, a: tAng },
     wedgePad, // Object3D on the Wedge pad deck; its world matrix gives position + heading (local +z = out over the well)
     update(t, nightK, cityDist) {
+      if (liftCar) { const k = 0.5 - 0.5 * Math.cos(t * 0.05); liftCar.position.y = liftTop + (liftBot - liftTop) * (k * k * (3 - 2 * k)); } // ~2 min round trip
       const dt = Math.min(0.1, Math.max(0, t - lastT));
       lastT = t;
       if (elevCool > 0) elevCool = Math.max(0, elevCool - dt);

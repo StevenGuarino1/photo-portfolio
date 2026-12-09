@@ -79,7 +79,11 @@ class WS:
 class Page:
     def __init__(self, width=1400, height=800, gpu=True, scrollbars=False):
         self.dir = tempfile.mkdtemp(prefix="cdp-")
-        port = 9333
+        # (12-09) a free port each time: with a fixed 9333, a Chrome left behind by a killed test kept the port and
+        # every later test silently drove ITS tab (two tests shared one page; 38 of them piled up on the GPU)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
         args = [CHROME, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={self.dir}",
                 f"--window-size={width},{height}", *([] if scrollbars else ["--hide-scrollbars"]), "--autoplay-policy=no-user-gesture-required",
                 "--no-first-run", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"]

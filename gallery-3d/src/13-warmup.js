@@ -271,6 +271,23 @@
           if (trackMain && alive()) st.progress = 0.80 + 0.20 * (done / inFlight.length);
         })));
       }
+      // 5. (12-09) First use of each built shader, a few per frame. compileAsync only waits for the link; three.js
+      // still runs onFirstUse (shader/program info logs + uniform and attribute lookups, each a blocking trip to
+      // the GPU process) the first time a program draws. The ground-light variants all draw for the first time on
+      // the same frame at 5 km: that was the zone route's 42-55 ms frame. Cached after this, so drawing is free.
+      // Only this region's own materials (every variant each has built): other programs, like the cloud effect's
+      // stand-in compiles, may never draw at all, and one of those does not link (touching it logs a shader error).
+      const progs = new Set();
+      for (const o of [...objs, ...customDepths.map((c) => ({ material: c.mat }))])
+        for (const m of Array.isArray(o.material) ? o.material : [o.material])
+          if (m) for (const pr of renderer.properties.get(m).programs?.values() || []) progs.add(pr);
+      t0 = performance.now();
+      for (const pr of progs) {
+        if (!alive() || !reg.loaded) break;
+        if (pr.isReady && !pr.isReady()) continue; // still linking: don't block on it here
+        try { pr.getUniforms(); pr.getAttributes(); } catch {}
+        if (performance.now() - t0 > 3) { await nextRaf(); t0 = performance.now(); }
+      }
       if (trackMain && alive()) { st.progress = 1; st.settled = true; st.stage = ""; }
     }
 

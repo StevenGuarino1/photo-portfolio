@@ -1011,15 +1011,21 @@
       if (kd >= bw) return L;
       return L + gap * (1 - sm(kd / bw)) * lipFade;
     };
-    if (C.clear) land.bakeStreams(Hseam);
+    // (Claude 12-09) One ground function for the streams AND the sheet, blended from the OLD ground next to Downtown
+    // (HoldK is 0 outside it, which made a 50 m cliff with sawtooth teeth all round the core); next to the Sky Well
+    // ring it stays level 0. Streams are baked on this same surface so water never floats over the blend band.
+    const HedgeK = (u, v) => {
+      const kd = keepD(u, v);
+      if (kd <= 0) return HoldK(u, v);
+      const hs = Hseam(u, v);
+      if (kd >= 60) return hs;
+      const eb = downD(u, v) <= wellMargin(u, v) - 25 ? Hold(u, v) : 0;
+      return eb + (hs - eb) * sm(kd / 60);
+    };
+    if (C.clear) land.bakeStreams(HedgeK);
 
     const H = C.clear
-      ? (u, v) => {
-          const kd = keepD(u, v);
-          if (kd <= 0) return HoldK(u, v);
-          const hs = land.streamCarve(u, v, Hseam(u, v));
-          return kd < 60 ? HoldK(u, v) + (hs - HoldK(u, v)) * sm(kd / 60) : hs; // (Claude) no step at the kept-zone edge
-        }
+      ? (u, v) => (keepD(u, v) <= 0 ? HoldK(u, v) : land.streamCarve(u, v, HedgeK(u, v)))
       : (u, v) => Hold(u, v) + moundY(Math.hypot(u, v));
     C.H = H;
 

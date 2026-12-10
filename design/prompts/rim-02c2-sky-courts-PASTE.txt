@@ -24,8 +24,9 @@ THE ROTUNDA (decided)
 - Inner curved wall = homes: the same interior-mapped rooms, window boxes and calm night lights as the facade,
   facing into the rotunda. Build the curved wall as flat facets (one facet per bay, about 5.5 m) so the room
   mapping works per facet. Balconies on the inner wall are welcome, following the same layout rules.
-- Sky streets (floors 11, 21, 31) that cross the opening become open walkways with railings spanning the mouth,
-  like bridges through the rotunda.
+- The sky streets at floors 11 and 21 cross the opening as open walkways with railings spanning the mouth along
+  the facade line, like bridges through the rotunda (floor 31 is above the ceiling, so it runs on normally). The
+  sky streets' 4 m recess is part of the wall's revolved profile, so it gets cut with the rest of the gap.
 - The base ring of the rotunda (bottom 3 floors of its inner wall) = shop shells, like the Rim Shops on the
   facade (simple placeholders; a later round fills them).
 - The floor = an open plaza and garden: paving, a few trees, grass patches, benches (simple instanced shapes,
@@ -40,6 +41,8 @@ THE ROTUNDA (decided)
 HOW TO BUILD IT (decided)
 - Claim cells through the existing layout table: set the reserved A channel (A = rotunda id + 1) on every cell
   in each opening's angle span and floor range, so the facade shader and the balcony pool skip those cells.
+- Where things live: rotunda geometry goes in midGroup (it shows whenever the mid wall does); beyond that the far
+  cylinder's shader paints the openings.
 - Cut the hole: the mid/near wall is a revolved band (addBand over 0..2PI, 384 segments). Build it as arcs
   instead, leaving a gap over each rotunda's opening span for the rotunda's floor range; the rotunda's curved
   wall, floor and ceiling fill the gap. The bottom 3 floors' plaza mesh also gets the gap.

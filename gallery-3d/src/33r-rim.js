@@ -1901,8 +1901,11 @@ function buildRim(ctx) {
   const homeAtlases = homesNew ? buildHomeAtlases() : null;
   const uHomeRoomSize = { value: new THREE.Vector3(4.6, 2.6, 3.2) };
 
+  // (Gemini 12-10, rim-03) 1-ULP pull-forward against coplanar seams; ?zfix=0 = off
+  const rimZFix = !(typeof location !== "undefined" && /(?:[?&])zfix=0(?:&|$)/.test(location.search));
   const rimWallMat = farLayer(new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 0.78, metalness: 0.08,
+    ...(rimZFix ? { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 } : {}),
   }), "rimWallBase", kU);
 
   if (!homesNew) {

@@ -1,0 +1,43 @@
+You are fixing a rendering bug in "Sky City" (Three.js 0.187, WebGL2). Attached: gallery-3d/src/33r-rim.js (the RIM:
+a ring-shaped wall of homes, facade at radius RG = 2500 m, about 125 m tall) and gallery-3d/src/10-core.js (renderer
+and camera setup). Also attached: 3 pictures (1 = the owner's screenshot on Ultra, 2-3 = the same bug reproduced at
+about 1.5 km by day and night).
+
+THE BUG
+Seen from outside the disc, roughly 700 m to 3 km away, the rim's wall of homes is covered in big wavy dark
+zebra stripes (moire). They swim as the camera moves. Up close the wall looks fine.
+
+WHAT WE ALREADY KNOW (tested, don't redo)
+- It is NOT the window pattern aliasing: a test that faded ALL wall-shader detail (windows, slabs, balcony bands)
+  to one flat average colour at distance changed nothing. The stripes stayed identical.
+- It is NOT sun shadows: the sun's shadow camera only covers about 500 m (30-lobby.js) and rim meshes don't
+  receive shadows.
+- The far/mid LOD groups are exclusive (farGroup vs midGroup switch at about 3 km), so it is not the two wall
+  cylinders overlapping each other.
+
+MAIN SUSPECT: depth-buffer precision (z-fighting)
+The camera is PerspectiveCamera(62, aspect, near 0.05, far 9000) with a normal 24-bit depth buffer and no
+logarithmic or reversed depth. At 1.5 km that can only separate surfaces about 3 m apart (~z^2 / (near * 2^24)).
+So any surface lying within a few metres of the wall face (in midGroup at that range: sky-street recess walls,
+shopfront/plaza walls at r = RG, the rotunda pieces, the fin/lift cores, canopy, promenade, industry band, the
+dome glass or ribs where they meet the rim, anything else near r = RG) will fight the wall in big wavy bands.
+The dark colour of the stripes suggests a dark surface (glass, soffit, a recess wall) poking through the facade.
+
+WHAT TO DO
+1. Find the real cause. List every mesh in 33r-rim.js (and anything else drawn there) that sits within ~4 m of
+   the wall face at r = RG, and say which one makes these stripes. If it's not depth precision, say what it is.
+2. Fix it at the root, for the whole game, not only the rim. Pick the best option and say why:
+   a) reversed-Z depth (WebGLRenderer { reversedDepthBuffer: true } in recent Three.js, needs EXT_clip_control;
+      keep a safe fallback when the extension is missing), or
+   b) logarithmicDepthBuffer (watch the cost: it disables early-z and touches every custom shader), or
+   c) remove/offset the overlapping geometry (polygonOffset, pull it back, or hide it in the far range).
+   Check it doesn't break: custom onBeforeCompile shaders, the depth-based effects (GTAO ambient occlusion,
+   clouds, any depth reads), shadows, or the 0.05 m near plane the player needs up close.
+3. Keep the look the same everywhere else. Do not restyle the wall.
+
+RETURN FORMAT (I apply it by hand, so keep it exact)
+- First 3 lines: the cause in plain words, and which fix you chose.
+- Then each change as: FILE, then the exact existing lines to FIND (unique, copied from the file), then the
+  REPLACE lines. Only the changed parts, no whole files.
+- Last: a short "how to test" list (where to stand, what you should see), and any URL flag to turn the fix off
+  for a before/after (use ?zfix=0).

@@ -1249,10 +1249,50 @@
   }
   let viewFov = false;
   let camOverride = null; // test builds only: a fixed camera for screenshots
+  // (Gemini 12-10, rim-03) Adaptive near plane (?zfix=0 disables): keeps 0.05 m up close (rooms, walking, vehicles,
+  // near the city) and raises camera.near smoothly in empty air so 24-bit depth stays sharp
+  // at km range without breaking GTAO, Takram clouds, portals, or custom shaders.
+  const ZFIX = !/(?:[?&])zfix=0(?:&|$)/.test(location.search);
+  function updateCameraNear(hasView, viewNear) {
+    let want = hasView ? (viewNear ?? 0.05) : 0.05;
+    if (ZFIX && !hasView && here === regions.lobby) {
+      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+      const C = here.api?.city;
+      if (C?.RG && C.D && C.P && cy > Math.min(5000, (C.y || 0) - 2000)) {
+        const dx = cx - (C.x || 0), dy = cy - (C.y || 0), dz = cz - (C.z || 0);
+        const r = Math.hypot(dx, dz);
+        const lipY = C.lipY ?? -320;
+        // Conservative clearance outside the city envelope (canopy RG+45 + 20 m pad; plumes to lipY-1500)
+        const dRad = r - (C.RG + 65);
+        const dTop = dy - (lipY + C.RG + 100);
+        const dBot = (lipY - 1500) - dy;
+        let clear = Math.max(dRad, dTop, dBot, 0);
+        // Keep full clearance around the airlock approach-lights boom (+D, RG..RG+260)
+        if (clear > 0) {
+          const u = dx * C.D.x + dz * C.D.y;
+          const v = dx * C.P.x + dz * C.P.y;
+          const du = u < C.RG ? C.RG - u : u > C.RG + 260 ? u - (C.RG + 260) : 0;
+          clear = Math.min(clear, Math.max(0, Math.hypot(du, v, dy - (lipY - 8)) - 20));
+        }
+        if (clear > 10) want = clamp(0.05 + (clear - 10) * 0.02, 0.05, 20);
+      } else if (me.flying && !nearLobby() && here.api?.floor) {
+        const l = here.toLocal(cx, cz);
+        const fy = here.api.floor(l.x, l.z, cy);
+        if (Number.isFinite(fy) && cy - fy > 60) {
+          want = clamp(0.05 + (cy - fy - 60) * 0.02, 0.05, 20);
+        }
+      }
+    }
+    if (Math.abs(camera.near - want) > Math.max(0.002, camera.near * 0.02)) {
+      camera.near = want;
+      camera.updateProjectionMatrix();
+    }
+  }
   function placeCamera(t) {
     if (camOverride) {
       camera.position.set(camOverride.x, camOverride.y, camOverride.z);
       camera.rotation.set(camOverride.pitch ?? 0, camOverride.yaw ?? 0, 0);
+      updateCameraNear(false);
       camera.updateMatrixWorld();
       return;
     }
@@ -1264,6 +1304,7 @@
       const fov = baseFov * (v.fov ?? 1);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       viewFov = true;
+      updateCameraNear(true, v.near);
       camera.updateMatrixWorld();
       return;
     }
@@ -1279,6 +1320,7 @@
       camera.fov = baseFov / zoom;
       camera.updateProjectionMatrix();
     }
+    updateCameraNear(false);
     camera.updateMatrixWorld();
   }
 

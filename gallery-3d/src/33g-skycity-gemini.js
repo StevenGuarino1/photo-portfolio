@@ -3909,6 +3909,9 @@
     const RIM = C.rim ? { yP: C.y + C.lipY - 150, FS: (Math.PI * 2) / 32, PH: 80 / C.RG } : null;
     const rimP = (r, a, t = 0) => [r * Math.cos(a) - t * Math.sin(a), -r * Math.sin(a) - t * Math.cos(a)]; // rim (r, angle, along) -> (u, v)
     if (RIM) SURF.push((px, pz) => {
+      // (Claude 12-10) the 15 rotunda plazas (33r-rim.js) are walkable floor at Edgewalk level
+      const yRot = C.rim.rotundaFloorAt ? C.rim.rotundaFloorAt(px, pz) : null;
+      if (yRot != null) return yRot;
       const [u, v] = UV(px, pz), r = Math.hypot(u, v);
       if (r > C.RG + 0.3 && r < C.RG + 30) return RIM.yP;
       if (r > C.RG - 20 && r <= C.RG + 0.3) {
@@ -3945,15 +3948,27 @@
     }
     if (RIM) { // promenade walls: homes (with plaza openings), the glass, and each fin (doorway RG+10.5..25.5 left open)
       const lo = RIM.yP - 2, hi = RIM.yP + 12, Wr = (p, q) => W(p[0], p[1], q[0], q[1], lo, hi);
+      // (Claude 12-10) at the 15 rotunda lift cores the opening is the rotunda's mouth and the wall is its round drum
+      const ROT = C.rim.rotunda, isRot = (i) => !!(ROT && ROT.isFin(i % 32));
+      const halfAt = (i) => (isRot(i) ? ROT.halfA : RIM.PH);
       for (let i = 0; i < 32; i++) {
         const af = i * RIM.FS, an = af + RIM.FS, hw = i === 0 ? 30 : 3;
-        for (let k = 0; k < 6; k++) { // home wall between this plaza and the next
-          const a0 = af + RIM.PH + ((an - af - 2 * RIM.PH) * k) / 6, a1 = af + RIM.PH + ((an - af - 2 * RIM.PH) * (k + 1)) / 6;
+        const s0 = af + halfAt(i), s1 = an - halfAt(i + 1);
+        for (let k = 0; k < 6; k++) { // home wall between this opening and the next
+          const a0 = s0 + ((s1 - s0) * k) / 6, a1 = s0 + ((s1 - s0) * (k + 1)) / 6;
           Wr(rimP(C.RG + 0.3, a0), rimP(C.RG + 0.3, a1));
         }
-        for (let k = 0; k < 3; k++) Wr(rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * k) / 3), rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * (k + 1)) / 3));
-        Wr(rimP(C.RG - 20, af - RIM.PH), rimP(C.RG + 0.3, af - RIM.PH));
-        Wr(rimP(C.RG - 20, af + RIM.PH), rimP(C.RG + 0.3, af + RIM.PH));
+        if (isRot(i)) { // the rotunda's curved inner wall, leaving its mouth open
+          const ru = rimP(1, af), tu = rimP(0, af, 1), cu = ru[0] * ROT.cr, cv = ru[1] * ROT.cr, R = ROT.r - 0.5;
+          const phiOpen = Math.atan2(C.RG * Math.sin(ROT.halfA), C.RG * Math.cos(ROT.halfA) - ROT.cr);
+          const pt = (phi) => [cu + R * (Math.cos(phi) * ru[0] + Math.sin(phi) * tu[0]), cv + R * (Math.cos(phi) * ru[1] + Math.sin(phi) * tu[1])];
+          const N = 40, p0 = phiOpen, p1 = Math.PI * 2 - phiOpen;
+          for (let k = 0; k < N; k++) Wr(pt(p0 + ((p1 - p0) * k) / N), pt(p0 + ((p1 - p0) * (k + 1)) / N));
+        } else {
+          for (let k = 0; k < 3; k++) Wr(rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * k) / 3), rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * (k + 1)) / 3));
+          Wr(rimP(C.RG - 20, af - RIM.PH), rimP(C.RG + 0.3, af - RIM.PH));
+          Wr(rimP(C.RG - 20, af + RIM.PH), rimP(C.RG + 0.3, af + RIM.PH));
+        }
         for (let k = 0; k < 6; k++) Wr(rimP(C.RG + 29, af + (RIM.FS * k) / 6), rimP(C.RG + 29, af + (RIM.FS * (k + 1)) / 6)); // the glass
         for (const [r0, r1] of [[C.RG - 0.5, C.RG + 10.5], [C.RG + 25.5, C.RG + 30]]) { // fin blocks either side of the doorway
           Wr(rimP(r0, af, -hw), rimP(r1, af, -hw)); Wr(rimP(r0, af, hw), rimP(r1, af, hw));

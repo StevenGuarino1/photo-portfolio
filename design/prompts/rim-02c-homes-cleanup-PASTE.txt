@@ -51,16 +51,19 @@ J. Keep ?homes=0 giving the old wall exactly. Add ?tidy=0 to show last round's v
    that is cheap; skip it if it would double the code.
 
 K. SKY COURTS (new: the owner wants DEPTH, the wall is too flat). Carve real pockets into the wall:
-   - Each court is 4-8 floors tall, 2-4 bays wide, 10-15 m deep. Place them through the shared layout table,
-     roughly one every 200-300 m around the ring, sizes varied, never touching the shop floors or the sky
-     streets (so they sit in the bands between floors 3-10, 12-20, 22-30, 32-37), and clear of the lift cores.
+   - They must feel BIG and AIRY, never cramped (the owner: "I want it to feel airy, nothing claustrophobic").
+     Each court is 10-20 floors tall (about 35-65 m), 4-8 bays wide (about 22-44 m) and 15-25 m deep. A wide,
+     gently curved back wall is welcome if it's easy; straight is fine for now. Place them through the shared
+     layout table, roughly one every 300-500 m around the ring, sizes varied, never touching the shop floors,
+     and clear of the lift cores.
+   - Where a court spans a sky street (floor 11, 21 or 31), the sky street carries on across the opening as an
+     open walkway with a railing, like a bridge through the court. That's the crossing (no other bridge needed).
    - Real geometry, not paint: cut the opening out of the mid/near wall mesh and build the pocket: back wall,
      two side walls, a floor and a ceiling.
    - The back and side walls are homes too: the same interior-mapped rooms and window boxes, facing into the
      court (make the room mapping work on the side walls' orientation). Rooms turn the corners cleanly; nothing
      clips. A few small balconies on the back wall are welcome if they follow the same layout rules.
-   - The court floor is a little garden: a few small trees, grass and paving, a bench or two (simple
-     instanced shapes, in section 1). A slim footbridge or open stair crosses the opening at mid height.
+   - The court floor is a garden: trees, grass and paving, benches (simple instanced shapes, in section 1).
    - Night: a calm warm glow from the lit windows inside and a couple of garden lamps. Never too bright.
    - Far LOD: the far wall shows each court as a darker recess with a soft warm glow at night (shader only).
    - Budget: courts share the wall's material and meshes where possible; at most a few extra draw calls total.

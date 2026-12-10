@@ -1,37 +1,57 @@
 You are working on gallery-3d/src/33r-rim.js (Three.js 0.187, WebGL2), the RIM of "Sky City": a ring-shaped
-wall of homes ("Rim Homes") under a glass dome, with a walkway ("Edgewalk") at its base.
+wall of homes ("Rim Homes", facade at radius RG = 2500 m, about 125 m tall from the Edgewalk at yProm up to
+yTop) under a glass dome, with a walkway ("Edgewalk") at its base.
 
 Last round cleaned up the facade: one shared per-unit layout table (a DataTexture read by the wall shader and
 used by the near balcony geometry), balconies matching their units, calm night lights. KEEP all of that.
-This round adds DEPTH: the owner says the wall is too flat. Carve SKY COURTS into it.
+This round adds DEPTH and landmarks: carve giant ROUND COURTS ("rotundas") into the wall.
 
-SKY COURTS. Carve real pockets into the wall:
-   - They must feel BIG and AIRY, never cramped (the owner: "I want it to feel airy, nothing claustrophobic").
-     Each court is 10-20 floors tall (about 35-65 m), 4-8 bays wide (about 22-44 m) and 15-25 m deep. A wide,
-     gently curved back wall is welcome if it's easy; straight is fine for now. Place them through the shared
-     layout table, roughly one every 300-500 m around the ring, sizes varied, never touching the shop floors,
-     and clear of the lift cores.
-   - Where a court spans a sky street (floor 11, 21 or 31), the sky street carries on across the opening as an
-     open walkway with a railing, like a bridge through the court. That's the crossing (no other bridge needed).
-   - Real geometry, not paint: cut the opening out of the mid/near wall mesh and build the pocket: back wall,
-     two side walls, a floor and a ceiling.
-   - The back and side walls are homes too: the same interior-mapped rooms and window boxes, facing into the
-     court (make the room mapping work on the side walls' orientation). Rooms turn the corners cleanly; nothing
-     clips. A few small balconies on the back wall are welcome if they follow the same layout rules.
-   - The court floor is a garden: trees, grass and paving, benches (simple instanced shapes, in section 1).
-   - Night: a calm warm glow from the lit windows inside and a couple of garden lamps. Never too bright.
-   - Far LOD: the far wall shows each court as a darker recess with a soft warm glow at night (shader only).
-   - Budget: courts share the wall's material and meshes where possible; at most a few extra draw calls total.
+WHAT THE OWNER WANTS (his words: "they need to be massive", "visible from a large distance", "air, openness
+and depth"). These are the rim's landmarks, for the people living here and for the view from afar.
 
-- Claim the courts' units through the existing layout table: set the reserved A channel (A = court id + 1, or
-  just a flag) on every cell a court covers, so the shader and the balcony pool skip those cells.
-- How to cut the hole (decided): the mid/near wall is a revolved band (addBand over 0..2PI, 384 segments). Build
-  it as arcs instead, leaving a gap over each court's angle span for the court's floor range; the court's
-  back/side walls, floor and ceiling fill the gap. The far wall cylinder (farGroup) stays whole: the shader
-  paints courts there as darker recesses (calm warm glow at night) from the same table.- Never too bright (standing rule). Don't touch the shop floors, the dome, the Veil, the Edgewalk, lift cores.
+THE ROTUNDA (decided)
+- Count and spacing: one at every other lift core (the glass lift cores sit at the 32 old fin angles,
+  i * FIN_STEP): use i = 2, 4, ..., 30, so 15 rotundas, about 980 m apart, skipping the airlock at angle 0.
+  Centre each one on its lift core's angle, so the lift core stands inside the rotunda's mouth as a feature.
+- Shape in plan (seen from above): a CIRCLE carved into the wall, bigger than its opening. The circle's
+  diameter is about 110 m; its centre sits about 35 m behind the facade, so the facade opening (the chord where
+  the circle meets the wall line) is about 90-100 m wide and the circle bulges further back than a half circle.
+  The curved inner wall wraps more than 180 degrees around you, like standing inside a giant drum.
+- Height: floor at Edgewalk level (yProm, open to the walkway like a plaza), flat ceiling at about 80% of the
+  wall height (about 100 m up, on a floor line). Flat floor, flat ceiling, curved walls. Above the ceiling the
+  normal facade continues up to yTop (the top band stays for future high-end homes).
+- Inner curved wall = homes: the same interior-mapped rooms, window boxes and calm night lights as the facade,
+  facing into the rotunda. Build the curved wall as flat facets (one facet per bay, about 5.5 m) so the room
+  mapping works per facet. Balconies on the inner wall are welcome, following the same layout rules.
+- Sky streets (floors 11, 21, 31) that cross the opening become open walkways with railings spanning the mouth,
+  like bridges through the rotunda.
+- The base ring of the rotunda (bottom 3 floors of its inner wall) = shop shells, like the Rim Shops on the
+  facade (simple placeholders; a later round fills them).
+- The floor = an open plaza and garden: paving, a few trees, grass patches, benches (simple instanced shapes,
+  in section 1). Keep it open and airy.
+- The ceiling: flat and plain for now, with a soft calm glow ring at its edge at night. (A later round may put
+  something special up there; keep it a clean, separate surface.)
+- Night: calm, warm. The inner wall's lit windows plus a few garden lamps. Never too bright.
+- From far away (the far wall cylinder, farGroup, stays whole): the shader paints each rotunda as a big dark
+  recess the size and shape of the real opening, with a soft warm inner glow at night, so the 15 landmarks read
+  clearly across the ring.
+
+HOW TO BUILD IT (decided)
+- Claim cells through the existing layout table: set the reserved A channel (A = rotunda id + 1) on every cell
+  in each opening's angle span and floor range, so the facade shader and the balcony pool skip those cells.
+- Cut the hole: the mid/near wall is a revolved band (addBand over 0..2PI, 384 segments). Build it as arcs
+  instead, leaving a gap over each rotunda's opening span for the rotunda's floor range; the rotunda's curved
+  wall, floor and ceiling fill the gap. The bottom 3 floors' plaza mesh also gets the gap.
+- The existing small 20 m shop plazas at those lift cores go away inside a rotunda (the rotunda replaces them).
+- Keep clear of the lift core geometry (outside this paste; it stands at the rotunda's centre angle, about
+  0-10 m out from the facade), so leave a clear zone of about 12 m around that angle at the mouth.
+
+DON'T TOUCH: the dome, the Veil glass, the Edgewalk deck, the top band above yTop, the airlock. Keep the
+"(Claude 12-09) kill the night white wall" lines in the wall emissive. Keep ?homes=0 working.
 
 PERFORMANCE
-- At most a few extra draw calls. Report draw calls, triangles and GPU ms on Ultra and High, before and after.
+- A few extra draw calls at most (rotundas share the wall material; one instanced mesh for plaza trees/benches).
+- Report draw calls, triangles and GPU ms on Ultra and High, before and after (estimates are fine).
 
 OUTPUT (important)
 - Return the same two blocks as last round, each complete: section 1 (from the "// 1. RIM-HOME WALL SHADER +
@@ -48,5 +68,6 @@ OUTPUT (important)
 REFERENCE PICTURES (attached): the cleaned-up wall head-on at 120 m and 320 m by day, and at 120 m at night.
 
 CHECKS
-- A shot looking into one court from the Edgewalk, day and night; one from 300 m showing several courts.
-- Courts feel big and airy, rooms turn the corners cleanly, nothing clips.
+- From 320 m and from 1 km: several rotundas clearly visible as giant openings along the curve.
+- Standing on the Edgewalk at a rotunda's mouth, day and night: it feels huge and airy; rooms on the curved
+  wall line up; the sky-street bridges cross the opening; nothing clips.

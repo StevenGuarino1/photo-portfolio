@@ -1,9 +1,11 @@
 // ============================================================================
-// 33r-rim.js â€” Sky City v2: The Rim (Round 29)
-// Wall of homes under the lip, bulging second glass canopy, ring promenade,
-// 32 airtight bulkhead fins + lift cores + plazas, wider airlock fin +
-// approach lights, industry + cooling gill ring, chunky machinery band,
-// and integrated far LOD (> 3 km) + chunked near detail pool (< 650 m).
+// 33r-rim.js — Sky City v2: The Rim
+// Wall of homes under the lip, bulging glass dome canopy with lightweight
+// tapered iron shell (64 meridian ribs + 3 compression rings + warm night
+// joint nodes), ring promenade, 32 recessed plazas & wall-sunk lift cores,
+// slimmed wall-line airlock gate + approach lights, industry + cooling gill
+// ring, chunky machinery band, and integrated far LOD (> 3 km) + chunked
+// near detail pool (< 650 m).
 // ============================================================================
 
 function buildRim(ctx) {
@@ -21,10 +23,13 @@ function buildRim(ctx) {
   const FLOOR_H = 3.3;            // human-scale fixed floor height
   const PLAZA_H = 10.5;           // bottom 3 floors (shops / recessed plazas)
   const PROM_W = 30.0;            // promenade width (RG .. RG + 30)
-  const N_FINS = 32;
-  const FIN_STEP = PI2 / N_FINS;
-  const AIR_HALF_W = 30.0;        // fin 1 total width ~60 m
-  const AIR_GAP_A = AIR_HALF_W / RG;
+  const N_SECTORS = 32;           // 32 plazas & wall-sunk lift cores
+  const SEC_STEP = PI2 / N_SECTORS;
+  const AIR_HALF_W = 12.0;        // slimmed airlock gate set into wall line (24 m wide)
+  const N_RIBS = 64;              // 2x former fin count: light tapered iron shell ribs
+  const RIB_STEP = PI2 / N_RIBS;
+  const RING_S = [0.36, 0.64, 0.85]; // 3 compression rings partway down (topmost lowered from s=0)
+  const RING_STOPS = [0.0, 0.36, 0.64, 0.85, 1.0];
   const SKY_FLOORS = [11, 21, 31]; // 3 open-air recessed sky streets
 
   // Local group aligned so +X = +u (airlock, angle 0), -Z = +CCW from +u
@@ -41,7 +46,21 @@ function buildRim(ctx) {
 
   const addRim = (mesh, order, parent = sharedGroup) => add(mesh, order, parent);
 
-  // ---------- Seeded Sector Palette (32 muted architectural accents) ----------
+  // ---------- Unified Valley Lookout & Waterfall Gap Angles ----------
+  const vSign = (P.x * D.y - P.y * D.x) >= 0 ? 1 : -1;
+  const valLook = [[2, 7, 0.4], [168, 6, 2.1], [266, 5, 4.0]];
+  const valleyAngles = [];
+  for (let vi = 0; vi < valLook.length; vi++) {
+    const [a0, ma, ph] = valLook[vi];
+    // (Round 34) valley 2's gap is centred on the waterfall spillway axis (t = 0.99)
+    const th = vi === 2 && C.land ? C.land.valleyAxisTh(2, 0.99) : a0 + ma * Math.sin(2.6 * PI * 0.986 + ph);
+    let ag = (((88 - th) % 360) + 360) % 360 * (PI / 180);
+    if (vSign < 0) ag = (PI2 - ag) % PI2;
+    valleyAngles.push(ag);
+  }
+  const angDist = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+  // ---------- Seeded Architectural Accent Palette (smoothly blended, no fin seams) ----------
   const BASE_PALETTE = [
     0xc47a5a, 0x6b8f71, 0x5c7d99, 0xc7a258, 0xa86f7c, 0x5f8f8b, 0x9c8b68, 0x7b7fa8,
     0xb5845e, 0x72966a, 0x6886a6, 0xb89660, 0x997080, 0x619184, 0x8f886b, 0x827aa3,
@@ -50,44 +69,62 @@ function buildRim(ctx) {
   {
     const rPal = rng(2901);
     const tmp = new THREE.Color();
-    for (let i = 0; i < N_FINS; i++) {
+    for (let i = 0; i < N_SECTORS; i++) {
       tmp.setHex(BASE_PALETTE[(i + Math.floor(rPal() * 3)) % BASE_PALETTE.length]);
       tmp.offsetHSL((rPal() - 0.5) * 0.03, (rPal() - 0.5) * 0.06, (rPal() - 0.5) * 0.05);
       secColors.push(tmp.clone());
     }
   }
-  const secTexData = new Uint8Array(N_FINS * 4);
-  for (let i = 0; i < N_FINS; i++) {
+  const secTexData = new Uint8Array(N_SECTORS * 4);
+  for (let i = 0; i < N_SECTORS; i++) {
     secTexData[i * 4 + 0] = Math.round(secColors[i].r * 255);
     secTexData[i * 4 + 1] = Math.round(secColors[i].g * 255);
     secTexData[i * 4 + 2] = Math.round(secColors[i].b * 255);
     secTexData[i * 4 + 3] = 255;
   }
-  const secTex = new THREE.DataTexture(secTexData, N_FINS, 1, THREE.RGBAFormat);
-  secTex.magFilter = THREE.NearestFilter;
-  secTex.minFilter = THREE.NearestFilter;
+  const secTex = new THREE.DataTexture(secTexData, N_SECTORS, 1, THREE.RGBAFormat);
+  secTex.wrapS = THREE.RepeatWrapping;
+  secTex.magFilter = THREE.LinearFilter;
+  secTex.minFilter = THREE.LinearFilter;
   secTex.needsUpdate = true;
 
-  // ---------- Canopy Profile Curve (cubic Bezier, peak RG+45.1 at ~38% down) ----------
-  // (Round 32) continuous dome lower half: vertical tangent at (RG+45, lipY-50) -> (RG+PROM_W, yProm)
+  // ---------- Canopy Profile Curve (cubic Bezier, vertical tangent at RG+45, yEq -> RG+30, yProm) ----------
   const evalCanopy = (s) => {
     const u = 1 - s, u2 = u * u, s2 = s * s;
     const rOff = u2 * u * 45 + 3 * u2 * s * 45 + 3 * u * s2 * 41 + s2 * s * PROM_W;
     const y = u2 * u * yEq + 3 * u2 * s * (yEq - 42) + 3 * u * s2 * (yProm + 32) + s2 * s * yProm;
     return [RG + rOff, y];
   };
-  const sampleCanopy = (n) => {
+  // Exact curve position + inward unit normal (pointing into the dome interior)
+  const evalCanopyFrame = (s) => {
+    const [r, y] = evalCanopy(s);
+    const u = 1 - s, u2 = u * u, s2 = s * s;
+    const dr = 6 * u * s * (41 - 45) + 3 * s2 * (PROM_W - 41);
+    const dy = 3 * u2 * (-42) + 6 * u * s * ((yProm + 32) - (yEq - 42)) + 3 * s2 * (-32);
+    const len = Math.hypot(dr, dy) || 1;
+    // dy < 0 everywhere; outward normal is (-dy, dr)/len, so inward normal is (dy, -dr)/len
+    return [r, y, dy / len, -dr / len];
+  };
+  // Sample canopy with exact vertices on every horizontal compression ring (RING_S)
+  // Entry: [r, y, arcLen, ringV (0..4, integer at every ring), s]
+  const sampleCanopyTiered = (subsPerTier) => {
     const pts = [];
     let arcLen = 0;
-    for (let i = 0; i <= n; i++) {
-      const [r, y] = evalCanopy(i / n);
-      if (i > 0) arcLen += Math.hypot(r - pts[i - 1][0], y - pts[i - 1][1]);
-      pts.push([r, y, arcLen]);
+    for (let t = 0; t < RING_STOPS.length - 1; t++) {
+      const sA = RING_STOPS[t], sB = RING_STOPS[t + 1];
+      const startJ = t === 0 ? 0 : 1;
+      for (let j = startJ; j <= subsPerTier; j++) {
+        const f = j / subsPerTier;
+        const s = sA + (sB - sA) * f;
+        const [r, y] = evalCanopy(s);
+        if (pts.length > 0) arcLen += Math.hypot(r - pts[pts.length - 1][0], y - pts[pts.length - 1][1]);
+        pts.push([r, y, arcLen, t + f, s]);
+      }
     }
     return pts;
   };
-  const CANOPY_MID = sampleCanopy(16);
-  const CANOPY_FAR = sampleCanopy(8);
+  const CANOPY_MID = sampleCanopyTiered(4); // 16 segments, exact stops on compression rings
+  const CANOPY_FAR = sampleCanopyTiered(2); // 8 segments, exact stops on compression rings
 
   // ---------- Zero-Dependency Geometry Builder ----------
   function makeBuilder(hasExtra4 = false) {
@@ -133,7 +170,7 @@ function buildRim(ctx) {
       addQuad(pt(hx, -hy, -hz), pt(-hx, -hy, -hz), pt(-hx, hy, -hz), pt(hx, hy, -hz), 0, 0, 1, 1, nr(0, 0, -1), e4);
     };
     // Revolved smooth band from (r0,y0) to (r1,y1) over [aStart, aEnd]
-    const addBand = (r0, y0, r1, y1, segs, aStart = 0, aEnd = PI2, invert = false, v0 = 0, v1 = 1, e4 = [0, 0, 0, 0]) => {
+    const addBand = (r0, y0, r1, y1, segs, aStart = 0, aEnd = PI2, invert = false, v0 = 0, v1 = 1, e4 = [0, 0, 0, 0], uFn = null) => {
       const dr = r1 - r0, dy = y1 - y0;
       const len = Math.hypot(dr, dy) || 1;
       const nr = (invert ? -dy : dy) / len;
@@ -144,7 +181,7 @@ function buildRim(ctx) {
         const f = i / segs;
         const a = aStart + span * f;
         const ca = Math.cos(a), sa = Math.sin(a);
-        const u = (a * RG) / 10.0;
+        const u = uFn ? uFn(a) : (a * RG) / 10.0;
         pushV(r0 * ca, y0, -r0 * sa, nr * ca, ny, -nr * sa, u, v0, e4);
         pushV(r1 * ca, y1, -r1 * sa, nr * ca, ny, -nr * sa, u, v1, e4);
       }
@@ -177,7 +214,7 @@ function buildRim(ctx) {
   const uRimGlow = { value: 0.25 };
 
   // ============================================================================
-  // 1. RIM-HOME WALL SHADER + GEOMETRY (Far + Mid with 3D Sky Streets & Plazas)
+  // 1. RIM-HOME WALL SHADER + GEOMETRY (Far + Mid with 3D Sky Streets, Plazas & Sunk Lift Bays)
   // ============================================================================
   const rimWallMat = farLayer(new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 0.78, metalness: 0.08,
@@ -228,8 +265,8 @@ function buildRim(ctx) {
             float fl = h / FL_H;
             float flIdx = floor(fl);
             float flF = fract(fl);
-            float secIdx = floor(ang / (6.2831853 / 32.0));
-            vec3 secCol = texture2D(uSecTex, vec2((secIdx + 0.5) / 32.0, 0.5)).rgb;
+            // Smoothly filtered architectural accent palette (no hard seams at removed fin angles)
+            vec3 secCol = texture2D(uSecTex, vec2(ang / 6.2831853, 0.5)).rgb;
 
             // Branch-cut-free pixel footprint for smooth anti-aliasing at km range
             float pxW = length(vec2(dFdx(vRimP.x), dFdx(vRimP.z))) + length(vec2(dFdy(vRimP.x), dFdy(vRimP.z)));
@@ -388,14 +425,14 @@ function buildRim(ctx) {
     rimWallMat.customProgramCacheKey = () => "rimWallShader";
   }
 
-  // Far rim wall: 160-segment cylinder covering yProm..yTop (640 tris, 1 DC)
+  // Far rim wall: 160-segment cylinder covering yProm..yTop (320 tris, 1 DC)
   {
     const b = makeBuilder();
     b.addBand(RG, yProm, RG, yTop, 160, 0, PI2, false, 0, 1);
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, farGroup);
   }
 
-  // Mid/Near upper rim wall: 384-segment revolved wall with 3 real 4 m recessed sky streets
+  // Mid/Near upper rim wall: 3 real 4 m recessed sky streets + 32 recessed lift alcoves sunk into wall face
   {
     const b = makeBuilder();
     const prof = [[RG, yProm + PLAZA_H]];
@@ -407,23 +444,45 @@ function buildRim(ctx) {
       }
     }
     prof.push([RG, yTop]);
-    for (let i = 0; i < prof.length - 1; i++) {
-      b.addBand(prof[i][0], prof[i][1], prof[i + 1][0], prof[i + 1][1], 384, 0, PI2, false, 0, 1);
+
+    const rLiftBack = RG - 7.5;
+    const liftHalfA = 4.4 / RG; // 8.8 m wide vertical lift alcove sunk into wall face
+    for (let i = 0; i < N_SECTORS; i++) {
+      const aSec = i * SEC_STEP;
+      const a0 = aSec - liftHalfA;
+      const a1 = aSec + liftHalfA;
+      const aNext0 = (i + 1) * SEC_STEP - liftHalfA;
+
+      // Sunk lift alcove back wall + top cap at yTop
+      b.addBand(rLiftBack, yProm + PLAZA_H, rLiftBack, yTop, 1, a0, a1, false, 0, 1);
+      b.addBand(RG, yTop, rLiftBack, yTop, 1, a0, a1, false, 0, 1);
+
+      // Side return walls closing the lift alcove cleanly along every vertical wall & sky-street segment
+      for (let k = 0; k < prof.length - 1; k++) {
+        const rA = prof[k][0], yA = prof[k][1];
+        const rB = prof[k + 1][0], yB = prof[k + 1][1];
+        if (Math.abs(yB - yA) > 0.01) {
+          b.addQuad(ptAt(rA, yA, a0), ptAt(rLiftBack, yA, a0), ptAt(rLiftBack, yB, a0), ptAt(rA, yB, a0));
+          b.addQuad(ptAt(rLiftBack, yA, a1), ptAt(rA, yA, a1), ptAt(rA, yB, a1), ptAt(rLiftBack, yB, a1));
+        }
+        // Continuous outer home wall & sky streets between recessed lift bays
+        b.addBand(rA, yA, rB, yB, 11, a1, aNext0, false, 0, 1);
+      }
     }
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, midGroup);
   }
 
-  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (Â±80 m at each fin)
+  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (±80 m at each sector angle)
   {
     const b = makeBuilder();
     const y0 = yProm, y1 = yProm + PLAZA_H;
     const rIn = RG - 20.0;
-    const pHalfA = 80.0 / RG; // Â±80 m either side of each fin
-    for (let i = 0; i < N_FINS; i++) {
-      const aFin = i * FIN_STEP;
-      const a0 = aFin - pHalfA;
-      const a1 = aFin + pHalfA;
-      const aNext0 = (i + 1) * FIN_STEP - pHalfA;
+    const pHalfA = 80.0 / RG; // ±80 m either side of each plaza angle
+    for (let i = 0; i < N_SECTORS; i++) {
+      const aSec = i * SEC_STEP;
+      const a0 = aSec - pHalfA;
+      const a1 = aSec + pHalfA;
+      const aNext0 = (i + 1) * SEC_STEP - pHalfA;
       // Recessed plaza back wall at r = RG - 20 (6 segments)
       b.addBand(rIn, y0, rIn, y1, 6, a0, a1, false);
       // Plaza floor slab at y0 (upward normal: from RG inward to rIn)
@@ -440,10 +499,11 @@ function buildRim(ctx) {
   }
 
   // ============================================================================
-  // 2. SECOND GLASS CANOPY + GLOWING SEAM OUTLINE LINES
+  // 2. GLASS DOME CANOPY + LIGHTWEIGHT TAPERED IRON SHELL & WARM NIGHT JOINTS
   // ============================================================================
-  const canopyMat = farLayer(new THREE.MeshBasicMaterial({
-    color: 0xaad4ff, transparent: true, opacity: 1.0,
+  const canopyMat = farLayer(new THREE.MeshStandardMaterial({
+    color: 0xaad4ff, roughness: 0.08, metalness: 0.0,
+    transparent: true, opacity: 1.0,
     depthWrite: false, fog: false, side: THREE.DoubleSide,
   }), "rimCanopyBase", kU);
   canopyMat.blending = THREE.NormalBlending;
@@ -454,14 +514,16 @@ function buildRim(ctx) {
       sh.uniforms.uNight = cityU.uNight;
       sh.uniforms.uSunDir = uSunDir;
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vCanW;\nvarying vec3 vCanN;\nvarying vec2 vCanUV;")
+        .replace("#include <common>", "#include <common>\nvarying vec3 vCanW;\nvarying vec3 vCanL;\nvarying vec3 vCanN;\nvarying vec2 vCanUV;")
         .replace("#include <begin_vertex>", `#include <begin_vertex>
           vCanUV = uv;
+          vCanL = transformed;
           vCanW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-          vCanN = normalize(mat3(modelMatrix) * normal); // (Claude) basic material has no objectNormal`);
+          vCanN = normalize(mat3(modelMatrix) * objectNormal);`);
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
           varying vec3 vCanW;
+          varying vec3 vCanL;
           varying vec3 vCanN;
           varying vec2 vCanUV;
           uniform float uNight;
@@ -469,79 +531,363 @@ function buildRim(ctx) {
         .replace("#include <dithering_fragment>", `
           vec3 V = normalize(cameraPosition - vCanW);
           vec3 N = normalize(vCanN);
-          float ndv = abs(dot(N, V));
-          float fres = pow(1.0 - ndv, 2.8);
-          // Faint ~10 m glass pane grid, anti-aliased cleanly at distance
-          vec2 pF = fract(vCanUV);
-          vec2 pAA = fwidth(vCanUV);
+          if (!gl_FrontFacing) N = -N;
+          float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+          // Panel grid locked directly to the 64 meridian ribs x 3 compression rings
+          // Each iron bay subdivides cleanly into 12 x 2 glass panes (panes grow taller toward top)
+          vec2 pUV = vec2(vCanUV.x * 12.0, vCanUV.y * 2.0);
+          vec2 paneId = floor(pUV);
+          vec2 hPane = fract(sin(vec2(
+            dot(paneId, vec2(127.1, 311.7)),
+            dot(paneId, vec2(269.5, 183.3))
+          )) * 43758.5453);
+
+          // Subtle per-pane random normal tilt so individual panes catch moving sun glints
+          vec3 T = cross(vec3(0.0, 1.0, 0.0), N);
+          float tLen = length(T);
+          T = tLen > 0.001 ? T / tLen : vec3(1.0, 0.0, 0.0);
+          vec3 B = cross(N, T);
+          vec3 Npane = normalize(N + T * (hPane.x - 0.5) * 0.064 + B * (hPane.y - 0.5) * 0.064);
+          float ndvP = clamp(dot(Npane, V), 0.0, 1.0);
+
+          // Physical Schlick Fresnel: nearly clear straight-through, strongly reflective at grazing angles
+          float fres = 0.045 + 0.955 * pow(1.0 - ndvP, 4.2);
+
+          // Analytical sky reflection + soft blurred city-light & lit-homes reflection
+          vec3 sunD = normalize(uSunDir);
+          vec3 R = reflect(-V, Npane);
+          float skyT = smoothstep(-0.12, 0.68, R.y);
+          vec3 daySky = mix(vec3(0.78, 0.89, 0.97), vec3(0.30, 0.55, 0.86), skyT);
+          daySky += vec3(1.0, 0.93, 0.80) * pow(max(dot(R, sunD), 0.0), 10.0) * 0.24;
+          vec3 nightSky = mix(vec3(0.07, 0.12, 0.21), vec3(0.02, 0.04, 0.09), skyT);
+          vec3 skyRefl = mix(daySky, nightSky, uNight);
+
+          // Soft blur of lit rim homes & warm promenade bounce reflected on the glass
+          float homeBand = smoothstep(-0.56, -0.04, R.y) * (1.0 - smoothstep(0.18, 0.54, R.y));
+          float reflAz = atan(-R.z, R.x);
+          float wRow = 0.5 + 0.5 * sin(R.y * 54.0 + vCanL.y * 0.20);
+          float wCol = 0.5 + 0.5 * sin(reflAz * 170.0 + sin(R.y * 21.0) * 1.8);
+          float wCluster = smoothstep(0.24, 0.86, wRow * 0.62 + wCol * 0.52);
+          float promGlow = smoothstep(-0.08, -0.44, R.y) * (1.0 - smoothstep(-0.44, -0.86, R.y));
+          float insideView = gl_FrontFacing ? 0.40 : 1.0;
+          vec3 cityBlur = vec3(1.00, 0.78, 0.46) * (homeBand * (0.28 + 0.72 * wCluster) + promGlow * 0.68);
+          vec3 cityRefl = cityBlur * mix(0.06, 0.92, uNight) * insideView;
+
+          vec3 reflCol = skyRefl + cityRefl;
+          #ifdef USE_ENVMAP
+            float stdF = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+            vec3 envLin = reflectedLight.indirectSpecular / max(stdF, 0.045);
+            vec3 envRefl = pow(envLin / (envLin + vec3(1.0)), vec3(0.4545));
+            reflCol = mix(reflCol, envRefl + cityRefl, 0.55);
+          #endif
+
+          // Faint green-blue architectural glass tint that thickens at grazing angles
+          float edgeThick = pow(1.0 - ndvP, 1.85);
+          vec3 tintDay = mix(vec3(0.68, 0.88, 0.86), vec3(0.32, 0.66, 0.64), edgeThick);
+          vec3 tintNight = mix(vec3(0.10, 0.20, 0.26), vec3(0.05, 0.14, 0.20), edgeThick);
+          vec3 glassTint = mix(tintDay, tintNight, uNight);
+
+          // Panel seams / mullions + thin slightly bright bevelled edge on each pane
+          vec2 pF = fract(pUV);
+          vec2 pAA = max(fwidth(pUV), vec2(0.0005));
           vec2 pDist = min(pF, 1.0 - pF);
-          float paneU = 1.0 - smoothstep(0.015, 0.03 + pAA.x * 1.4, pDist.x);
-          float paneV = 1.0 - smoothstep(0.015, 0.03 + pAA.y * 1.4, pDist.y);
-          float paneFade = 1.0 - clamp(max(pAA.x, pAA.y) * 2.2, 0.0, 1.0);
-          float pane = max(paneU, paneV) * paneFade * 0.42;
+          float paneFade = 1.0 - clamp(max(pAA.x, pAA.y) * 2.4, 0.0, 1.0);
+          float seamU = 1.0 - smoothstep(0.008, 0.018 + pAA.x * 1.3, pDist.x);
+          float seamV = 1.0 - smoothstep(0.008, 0.018 + pAA.y * 1.3, pDist.y);
+          float seam = max(seamU, seamV) * paneFade;
+          float edgeU = smoothstep(0.010, 0.022 + pAA.x, pDist.x) * (1.0 - smoothstep(0.024 + pAA.x, 0.054 + pAA.x * 1.8, pDist.x));
+          float edgeV = smoothstep(0.010, 0.022 + pAA.y, pDist.y) * (1.0 - smoothstep(0.024 + pAA.y, 0.054 + pAA.y * 1.8, pDist.y));
+          float paneEdge = max(edgeU, edgeV) * paneFade;
 
-          // Specular sky/sun sheen
-          vec3 H = normalize(V + normalize(uSunDir));
-          float spec = pow(max(dot(N, H), 0.0), 48.0) * (1.0 - uNight * 0.75) * 0.65;
+          // Subtle procedural grime & rain streaks gathered just below each ring and along ribs
+          float onCanopy = step(0.0, vCanUV.y);
+          float belowRing = fract(vCanUV.y);
+          float ribDist = min(fract(vCanUV.x), 1.0 - fract(vCanUV.x));
+          float stX = vCanUV.x * 64.0;
+          float streak = 0.5 + 0.30 * sin(stX * 3.7 + sin(stX * 1.3)) + 0.20 * sin(stX * 11.3 + vCanUV.y * 0.65);
+          float streakDrip = smoothstep(0.30, 0.88, streak);
+          float ringDrip = step(0.98, vCanUV.y) * exp(-belowRing * mix(16.0, 4.2, streakDrip));
+          float ribGrime = exp(-ribDist * 18.0) * (0.48 + 0.52 * streakDrip);
+          float grime = clamp((ringDrip * 0.62 + ribGrime * 0.42) * paneFade * onCanopy, 0.0, 0.42);
 
-          vec3 dayTint = vec3(0.66, 0.85, 1.00);
-          vec3 nightTint = vec3(0.32, 0.56, 0.82);
-          vec3 glassCol = mix(dayTint, nightTint, uNight);
-          glassCol += vec3(0.95, 0.97, 1.0) * spec + vec3(0.55, 0.78, 0.98) * pane * 0.35;
+          // Crisp per-pane sun glint as camera moves
+          vec3 H = normalize(V + sunD);
+          float ndh = max(dot(Npane, H), 0.0);
+          float dayK = 1.0 - uNight * 0.92;
+          float broadSpec = pow(ndh, 64.0) * 0.32 * dayK;
+          float sharpGlint = pow(ndh, 360.0) * (1.1 + 1.9 * step(0.52, hPane.x)) * (1.0 - grime * 0.75) * dayK;
 
-          float alpha = clamp(0.07 + fres * 0.44 + pane * 0.14 + spec * 0.35, 0.05, 0.62);
+          // Compose glass colour & transparency
+          vec3 grimeCol = mix(vec3(0.42, 0.46, 0.44), vec3(0.11, 0.13, 0.16), uNight);
+          vec3 edgeCol = mix(vec3(0.84, 0.95, 0.96), vec3(0.34, 0.48, 0.58), uNight);
+          vec3 glassCol = mix(glassTint, reflCol, clamp(fres * 1.15, 0.08, 0.94));
+          glassCol = mix(glassCol, grimeCol, grime * 0.52);
+          glassCol = mix(glassCol, vec3(0.08, 0.11, 0.14), seam * 0.70);
+          glassCol += edgeCol * paneEdge * mix(0.28, 0.15, uNight);
+          glassCol += vec3(1.0, 0.98, 0.92) * (broadSpec + sharpGlint);
+
+          float alpha = clamp(
+            mix(0.055, 0.09, uNight)
+            + fres * mix(0.62, 0.68, uNight)
+            + seam * 0.24
+            + paneEdge * 0.08
+            + grime * 0.10
+            + broadSpec * 0.32 + sharpGlint * 0.62,
+            0.045,
+            0.84
+          );
           // Distance atmospheric soften beyond 15 km
           alpha *= 1.0 - smoothstep(14000.0, 28000.0, vHzD);
           gl_FragColor = vec4(glassCol, alpha);
           #include <dithering_fragment>`);
     };
-    canopyMat.customProgramCacheKey = () => "rimCanopyShader";
+    canopyMat.customProgramCacheKey = () => "rimCanopyShaderV2";
   }
 
+  // Canopy U maps directly onto the 64-rib shell (exact integer on every rib at (i+0.5)*RIB_STEP)
+  const canopyUMap = (a) => (a / PI2) * N_RIBS - 0.5;
   const buildCanopyGeo = (prof, radSegs) => {
     const b = makeBuilder();
-    // Stops cleanly at Fin 1's side bulkheads (Â±AIR_GAP_A) so nothing cuts the canopy
     for (let i = 0; i < prof.length - 1; i++) {
       const p0 = prof[i], p1 = prof[i + 1];
       // Build bottom-to-top order (p1 is lower than p0) so normals point cleanly outward
-      b.addBand(p1[0], p1[1], p0[0], p0[1], radSegs, 0, PI2, false, p1[2] / 10.0, p0[2] / 10.0);
+      b.addBand(p1[0], p1[1], p0[0], p0[1], radSegs, 0, PI2, false, p1[3], p0[3], [0, 0, 0, 0], canopyUMap);
     }
     return b.finish();
   };
   addRim(new THREE.Mesh(buildCanopyGeo(CANOPY_FAR, 128), canopyMat), 1, farGroup);
   addRim(new THREE.Mesh(buildCanopyGeo(CANOPY_MID, 320), canopyMat), 1, midGroup);
 
-  // Canopy thin glowing outline lines (top seam + foot seam)
+  // Subtle continuous foot glass-edge seam along the promenade curb (no fin/airlock cutouts, no floating equator tube)
   const canopyGlowMat = farLayer(new THREE.MeshBasicMaterial({
-    color: 0x9ad8ff, transparent: true, opacity: 0.9,
+    color: 0x9ad8ff, transparent: true, opacity: 0.45,
     depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide,
   }), "rimCanopyGlow", kU);
   canopyGlowMat.blending = THREE.AdditiveBlending;
   {
     const b = makeBuilder();
-    const addSeamTube = (rC, yC, halfH) => {
-      b.addBand(rC, yC - halfH, rC, yC + halfH, 160, AIR_GAP_A, PI2 - AIR_GAP_A, false);
-      b.addBand(rC + halfH, yC, rC - halfH, yC, 160, AIR_GAP_A, PI2 - AIR_GAP_A, false);
-    };
-    // (Round 32) equator glow joins the main dome bottom and the lower sheet; promenade foot seam
-    b.addBand(RG + 44.6, yEq - 0.65, RG + 44.6, yEq + 0.65, 224, 0, PI2, false);
-    b.addBand(RG + 45.2, yEq, RG + 43.3, yEq, 224, 0, PI2, false);
-    addSeamTube(RG + PROM_W + 0.15, yProm + 0.45, 0.45); // foot canopy seam
+    const rC = RG + PROM_W + 0.08, yC = yProm + 0.22, halfH = 0.20;
+    b.addBand(rC, yC - halfH, rC, yC + halfH, 192, 0, PI2, false);
+    b.addBand(rC + halfH, yC, rC - halfH, yC, 192, 0, PI2, false);
     addRim(new THREE.Mesh(b.finish(), canopyGlowMat), 1, sharedGroup);
+  }
+
+  // ---------- Lightweight Iron Dome Shell (1 merged mesh + 1 merged warm night joint-light mesh) ----------
+  const ironShellMat = farLayer(new THREE.MeshStandardMaterial({
+    color: 0x262b33, roughness: 0.38, metalness: 0.84,
+  }), "rimIronShellBase", kU);
+  {
+    const prev = ironShellMat.onBeforeCompile;
+    ironShellMat.onBeforeCompile = (sh, rr) => {
+      prev(sh, rr);
+      sh.uniforms.uNight = cityU.uNight;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vIronN;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvIronN = normalize(objectNormal);");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vIronN;\nuniform float uNight;")
+        .replace("#include <map_fragment>", `#include <map_fragment>
+          float ironTop = smoothstep(0.32, 0.90, normalize(vIronN).y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.51, 0.58), ironTop * 0.48);`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          float ironHi = smoothstep(0.45, 0.94, normalize(vIronN).y);
+          totalEmissiveRadiance += vec3(0.14, 0.18, 0.23) * ironHi * (1.0 - uNight * 0.82);`);
+    };
+    ironShellMat.customProgramCacheKey = () => "rimIronShellShader";
+  }
+
+  const jointLightMat = farLayer(new THREE.MeshBasicMaterial({
+    color: 0xffd088, transparent: true, opacity: 1.0,
+    depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide,
+  }), "rimJointLightBase", kU);
+  jointLightMat.blending = THREE.AdditiveBlending;
+  {
+    const prev = jointLightMat.onBeforeCompile;
+    jointLightMat.onBeforeCompile = (sh, rr) => {
+      prev(sh, rr);
+      sh.uniforms.uNight = cityU.uNight;
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vJLUV;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvJLUV = uv;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vJLUV;\nuniform float uNight;")
+        .replace("#include <dithering_fragment>", `
+          float d = length(vJLUV - 0.5) * 2.0;
+          float core = pow(max(0.0, 1.0 - d), 7.0) * 1.15;
+          float halo = pow(max(0.0, 1.0 - d), 2.3) * 0.34;
+          float nightOn = smoothstep(0.08, 0.72, uNight);
+          float inten = (core + halo) * nightOn * (1.0 - smoothstep(10000.0, 22000.0, vHzD));
+          gl_FragColor = vec4(vec3(1.0, 0.77, 0.42) * inten, inten);
+          #include <dithering_fragment>`);
+    };
+    jointLightMat.customProgramCacheKey = () => "rimJointLightShader";
+  }
+
+  {
+    const bShell = makeBuilder();
+    const bJointL = makeBuilder();
+    const GLASS_CLEAR = 0.45; // sits strictly inside both CANOPY_MID & CANOPY_FAR: zero z-fighting
+
+    // Helper: extrude a tapered 4-sided structural rib along an ordered upward polyline of
+    // stations { r, y, nInR, nInY, w, d } at azimuth a
+    const addRibChain = (stations, a) => {
+      for (let k = 0; k < stations.length - 1; k++) {
+        const s0 = stations[k], s1 = stations[k + 1];
+        const hw0 = s0.w * 0.5, hw1 = s1.w * 0.5;
+        const ri0 = s0.r + s0.nInR * s0.d, yi0 = s0.y + s0.nInY * s0.d;
+        const ri1 = s1.r + s1.nInR * s1.d, yi1 = s1.y + s1.nInY * s1.d;
+        const A0 = ptAt(s0.r, s0.y, a, -hw0), B0 = ptAt(s0.r, s0.y, a, hw0);
+        const C0 = ptAt(ri0, yi0, a, hw0), D0 = ptAt(ri0, yi0, a, -hw0);
+        const A1 = ptAt(s1.r, s1.y, a, -hw1), B1 = ptAt(s1.r, s1.y, a, hw1);
+        const C1 = ptAt(ri1, yi1, a, hw1), D1 = ptAt(ri1, yi1, a, -hw1);
+        bShell.addQuad(A0, B0, B1, A1); // outer / top face
+        bShell.addQuad(C0, D0, D1, C1); // inner / underside face
+        bShell.addQuad(B0, C0, C1, B1); // +tan side face
+        bShell.addQuad(D0, A0, A1, D1); // -tan side face
+      }
+    };
+
+    // Helper: cubic Bezier sample in (r, y) with continuous inward normal (rotated 90 deg CCW from upward tangent)
+    const sampleBezierStations = (p0, p1, p2, p3, segs, wStart, wEnd, dStart, dEnd) => {
+      const out = [];
+      for (let j = 0; j <= segs; j++) {
+        const t = j / segs, u = 1 - t, u2 = u * u, t2 = t * t;
+        const r = u2 * u * p0[0] + 3 * u2 * t * p1[0] + 3 * u * t2 * p2[0] + t2 * t * p3[0];
+        const y = u2 * u * p0[1] + 3 * u2 * t * p1[1] + 3 * u * t2 * p2[1] + t2 * t * p3[1];
+        const dr = 3 * u2 * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t2 * (p3[0] - p2[0]);
+        const dy = 3 * u2 * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t2 * (p3[1] - p2[1]);
+        const l = Math.hypot(dr, dy) || 1;
+        out.push({
+          r, y,
+          nInR: -dy / l, nInY: dr / l,
+          w: wStart + (wEnd - wStart) * t,
+          d: dStart + (dEnd - dStart) * t,
+        });
+      }
+      return out;
+    };
+
+    // Precompute the canopy meridian rib profile (bottom s=1 -> top s=0) once
+    const canopyRibStations = [];
+    for (let k = CANOPY_MID.length - 1; k >= 0; k--) {
+      const s = CANOPY_MID[k][4];
+      const [rG, yG, nInR, nInY] = evalCanopyFrame(s);
+      const rise = 1.0 - s; // 0 at promenade base, 1 at equator
+      canopyRibStations.push({
+        r: rG + nInR * GLASS_CLEAR,
+        y: yG + nInY * GLASS_CLEAR,
+        nInR, nInY,
+        w: 0.88 - 0.44 * rise, // tapers from 0.88 m at lip base to 0.44 m at equator
+        d: 1.28 - 0.66 * rise, // tapers from 1.28 m deep to 0.62 m deep
+      });
+    }
+
+    // Upper crown arch: continues C1-smoothly from equator (s=0) up and inward to land directly on the lip
+    const eqSt = canopyRibStations[canopyRibStations.length - 1];
+    const crownStations = sampleBezierStations(
+      [eqSt.r, eqSt.y],
+      [eqSt.r, eqSt.y + (lipY - eqSt.y) * 0.58],
+      [RG + 16.0, lipY - 1.4],
+      [RG - 0.25, lipY - 1.4],
+      8, 0.44, 0.34, 0.62, 0.44
+    );
+
+    // Wall-top landing strut: springs from upper rib (s=0.09) cleanly into the wall top (RG, yTop)
+    const [rHaunchG, yHaunchG, nHR, nHY] = evalCanopyFrame(0.09);
+    const rHaunch = rHaunchG + nHR * (GLASS_CLEAR + 0.25);
+    const yHaunch = yHaunchG + nHY * (GLASS_CLEAR + 0.25);
+    const strutStations = sampleBezierStations(
+      [rHaunch, yHaunch],
+      [rHaunch - 6.0, yHaunch + (yTop - yHaunch) * 0.65],
+      [RG + 14.0, yTop - 0.6],
+      [RG - 0.35, yTop - 0.6],
+      5, 0.38, 0.32, 0.48, 0.40
+    );
+
+    // Precompute ring cross-section stations (3 compression rings + base curb)
+    const ringSpecs = [
+      { s: RING_S[0], h: 0.48, d: 0.58 }, // topmost compression ring (lowered to s=0.36)
+      { s: RING_S[1], h: 0.54, d: 0.66 }, // middle compression ring (s=0.64)
+      { s: RING_S[2], h: 0.60, d: 0.74 }, // lower compression ring (s=0.85)
+      { s: 1.00,      h: 0.44, d: 0.54 }, // promenade lip curb ring (s=1.00)
+    ];
+
+    // Helper: add crossed soft warm night-light glow quads at a structural joint
+    const addJointGlow = (r, y, a, size = 1.65) => {
+      bJointL.addQuad(
+        ptAt(r, y - size, a, -size), ptAt(r, y - size, a, size),
+        ptAt(r, y + size, a, size),  ptAt(r, y + size, a, -size)
+      );
+      bJointL.addQuad(
+        ptAt(r - size, y - size, a, 0), ptAt(r + size, y - size, a, 0),
+        ptAt(r + size, y + size, a, 0), ptAt(r - size, y + size, a, 0)
+      );
+    };
+
+    // Build all 64 tapered meridian ribs, landing anchors, rivet/joint collars & night joint nodes
+    for (let i = 0; i < N_RIBS; i++) {
+      const a = (i + 0.5) * RIB_STEP; // straddles airlock & sunk lift cores cleanly
+      addRibChain(canopyRibStations, a);
+      addRibChain(crownStations, a);
+      addRibChain(strutStations, a);
+
+      // Base anchor shoe mounted solidly onto the promenade outer lip & fascia
+      const pFoot = ptAt(RG + PROM_W - 0.35, yProm - 1.05, a, 0);
+      bShell.addBox(pFoot[0], pFoot[1], pFoot[2], 1.45, 2.35, 1.25, a);
+      // Lip anchor shoe into lip seal strip
+      const pLipShoe = ptAt(RG + 0.25, lipY - 1.4, a, 0);
+      bShell.addBox(pLipShoe[0], pLipShoe[1], pLipShoe[2], 1.1, 0.85, 0.78, a);
+
+      // Rivet / joint collar nodes where each meridian rib crosses the 3 compression rings
+      for (let ri = 0; ri < 3; ri++) {
+        const rs = ringSpecs[ri];
+        const [rG, yG, nInR, nInY] = evalCanopyFrame(rs.s);
+        const rJ = rG + nInR * (GLASS_CLEAR + rs.d * 0.52);
+        const yJ = yG + nInY * (GLASS_CLEAR + rs.d * 0.52);
+        const pJ = ptAt(rJ, yJ, a, 0);
+        // Gusset plate + rivet boss collar
+        bShell.addBox(pJ[0], pJ[1], pJ[2], rs.d + 0.26, rs.h + 0.38, 1.18, a);
+        const rLamp = rG + nInR * (GLASS_CLEAR + rs.d + 0.35);
+        const yLamp = yG + nInY * (GLASS_CLEAR + rs.d + 0.35);
+        addJointGlow(rLamp, yLamp, a, 1.65);
+      }
+
+      // Upper haunch joint collar + subtle warm night node where wall-top strut meets rib
+      const pH = ptAt(rHaunch + nHR * 0.3, yHaunch + nHY * 0.3, a, 0);
+      bShell.addBox(pH[0], pH[1], pH[2], 0.85, 0.95, 0.88, a);
+      addJointGlow(rHaunch + nHR * 0.9, yHaunch + nHY * 0.9, a, 1.45);
+    }
+
+    // Build 3 horizontal compression rings + promenade base curb (4-sided hollow-profile rings)
+    for (let ri = 0; ri < ringSpecs.length; ri++) {
+      const rs = ringSpecs[ri];
+      const [rG, yG, nInR, nInY] = evalCanopyFrame(rs.s);
+      const rC = rG + nInR * GLASS_CLEAR;
+      const yC = yG + nInY * GLASS_CLEAR;
+      const tUpR = nInY, tUpY = -nInR; // unit tangent pointing upward along canopy curve
+      const hh = rs.h * 0.5;
+      const rOB = rC - tUpR * hh, yOB = yC - tUpY * hh;
+      const rOT = rC + tUpR * hh, yOT = yC + tUpY * hh;
+      const rIT = rOT + nInR * rs.d, yIT = yOT + nInY * rs.d;
+      const rIB = rOB + nInR * rs.d, yIB = yOB + nInY * rs.d;
+      const segs = 256;
+      bShell.addBand(rOB, yOB, rOT, yOT, segs, 0, PI2, false); // outer face
+      bShell.addBand(rOT, yOT, rIT, yIT, segs, 0, PI2, false); // top face (catches highlight)
+      bShell.addBand(rIT, yIT, rIB, yIB, segs, 0, PI2, false); // inner face
+      bShell.addBand(rIB, yIB, rOB, yOB, segs, 0, PI2, false); // bottom face
+    }
+
+    addRim(new THREE.Mesh(bShell.finish(), ironShellMat), 0, sharedGroup);
+    addRim(new THREE.Mesh(bJointL.finish(), jointLightMat), 1, sharedGroup);
   }
 
   // (Round 32) Lip 1.1 m glass rail (gaps at the airlock and the 3 valley lookouts) + Emergency Seal shutter strip
   {
-    const vSign = (P.x * D.y - P.y * D.x) >= 0 ? 1 : -1;
-    const valLook = [[2, 7, 0.4], [168, 6, 2.1], [266, 5, 4.0]];
     const gaps = [];
     const wfEndPosts = [];
-    for (let vi = 0; vi < valLook.length; vi++) {
-      const [a0, ma, ph] = valLook[vi];
-      // (Round 34) valley 2's gap is centred on the waterfall spillway axis (t = 0.99)
-      const th = vi === 2 && C.land ? C.land.valleyAxisTh(2, 0.99) : a0 + ma * Math.sin(2.6 * PI * 0.986 + ph);
-      let ag = (((88 - th) % 360) + 360) % 360 * (PI / 180);
-      if (vSign < 0) ag = (PI2 - ag) % PI2;
+    for (let vi = 0; vi < valleyAngles.length; vi++) {
+      const ag = valleyAngles[vi];
       const hw = (vi === 2 ? 19.0 : 22.0) / RG;
       gaps.push([ag - hw, ag + hw]);
       if (vi === 2) wfEndPosts.push(ag - hw, ag + hw);
@@ -557,9 +903,11 @@ function buildRim(ctx) {
     if (cur < PI2 - airHalf) spans.push([cur, PI2 - airHalf]);
     const bRail = makeBuilder();
     const bMetal = makeBuilder();
+    const railUMap = (a) => (a * RG) / 24.0; // clean ~2 m glass balustrade panels
     for (const [a0, a1] of spans) {
       const segs = Math.max(8, Math.round(((a1 - a0) / PI2) * 256));
-      bRail.addBand(RG - 0.5, lipY + 0.05, RG - 0.5, lipY + 1.08, segs, a0, a1, false, 0, 0.14);
+      // Negative v (-0.35..-0.15) keeps canopy rain/ring grime off the clean lip balustrade
+      bRail.addBand(RG - 0.5, lipY + 0.05, RG - 0.5, lipY + 1.08, segs, a0, a1, false, -0.35, -0.15, [0, 0, 0, 0], railUMap);
       bMetal.addBand(RG - 0.58, lipY + 1.08, RG - 0.42, lipY + 1.14, segs, a0, a1, false);
       bMetal.addBand(RG - 0.65, lipY, RG - 0.35, lipY + 0.10, segs, a0, a1, false);
     }
@@ -573,6 +921,13 @@ function buildRim(ctx) {
     bMetal.addBand(RG + 0.35, lipY - 2.35, RG + 0.35, lipY - 0.35, 256, 0, PI2, false);
     bMetal.addBand(RG + 0.35, lipY - 2.35, RG - 0.25, lipY - 2.35, 192, 0, PI2, false);
     bMetal.addBand(RG + 0.35, lipY - 0.35, RG - 0.25, lipY - 0.35, 192, 0, PI2, false);
+    // Slimmed upper airlock landing-pad support bracket (strictly above yTop so promenade view is 100% open)
+    const yPadUnder = lipY - 14.2;
+    if (yPadUnder > yTop + 0.5) {
+      const hUpper = yPadUnder - yTop;
+      bMetal.addBox(RG + 28, yTop + hUpper * 0.55, 0, 58, hUpper * 0.9, 22, 0);
+      bMetal.addBox(RG + 58, yPadUnder - 1.1, 0, 26, 2.2, 24, 0);
+    }
     addRim(new THREE.Mesh(bRail.finish(), canopyMat), 1, sharedGroup);
     const sealMat = farLayer(new THREE.MeshStandardMaterial({
       color: 0x22262e, roughness: 0.52, metalness: 0.78, side: THREE.DoubleSide,
@@ -653,7 +1008,7 @@ function buildRim(ctx) {
   addRim(new THREE.Mesh(buildPromGeo(128), promMat), 0, farGroup);
   addRim(new THREE.Mesh(buildPromGeo(320), promMat), 0, midGroup);
 
-  // Low glass rail at canopy foot (mid/near only)
+  // Continuous low glass rail at canopy foot (mid/near only, no fin/airlock cutouts)
   const lowRailMat = farLayer(new THREE.MeshBasicMaterial({
     color: 0xbce0ff, transparent: true, opacity: 0.28,
     depthWrite: false, fog: false, side: THREE.DoubleSide,
@@ -661,11 +1016,11 @@ function buildRim(ctx) {
   lowRailMat.blending = THREE.NormalBlending;
   {
     const b = makeBuilder();
-    b.addBand(RG + PROM_W - 1.1, yProm + 0.05, RG + PROM_W - 1.1, yProm + 1.25, 256, AIR_GAP_A, PI2 - AIR_GAP_A, false);
+    b.addBand(RG + PROM_W - 1.1, yProm + 0.05, RG + PROM_W - 1.1, yProm + 1.25, 256, 0, PI2, false);
     addRim(new THREE.Mesh(b.finish(), lowRailMat), 1, midGroup);
   }
 
-  // Promenade Trees, Benches & Lamp Posts (instanced around whole ring, mid/near)
+  // Promenade Trees, Benches & Lamp Posts (instanced continuously around whole ring, mid/near)
   const trunkMat = farLayer(new THREE.MeshStandardMaterial({ color: 0x5c4330, roughness: 0.9, metalness: 0.0 }), "rimTrunk", kU);
   const leafMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "rimLeaf", kU);
   const darkMetalMat = farLayer(new THREE.MeshStandardMaterial({ color: 0x252930, roughness: 0.42, metalness: 0.78, side: THREE.DoubleSide }), "rimDarkMetal", kU);
@@ -678,20 +1033,14 @@ function buildRim(ctx) {
     const N_SLOTS = 544; // ~29 m spacing around 15.7 km
     for (let i = 0; i < N_SLOTS; i++) {
       const a = (i / N_SLOTS) * PI2;
-      // Skip fin bulkheads (Â±14 m regular, Â±38 m fin 1)
-      let nearFin = false;
-      const d0 = Math.min(a, PI2 - a) * RG;
-      if (d0 < 38) nearFin = true;
-      else {
-        const modFin = ((a + FIN_STEP * 0.5) % FIN_STEP) - FIN_STEP * 0.5;
-        if (Math.abs(modFin) * RG < 14) nearFin = true;
+      // Continuous props except at the slimmed airlock, the 2 valley lookouts, and the waterfall gap
+      let skipProp = false;
+      if (angDist(a, 0) * RG < AIR_HALF_W + 2.0) skipProp = true;
+      for (let vi = 0; vi < valleyAngles.length && !skipProp; vi++) {
+        const halfGap = vi === 2 ? 40.0 : 22.0; // ~80 m waterfall gap, ~44 m valley lookouts
+        if (angDist(a, valleyAngles[vi]) * RG < halfGap) skipProp = true;
       }
-      // (Claude 12-08) keep an ~80 m gap under the infinity lake's overflow (the future waterfall lands here)
-      if (C.land) {
-        const ga = ((88 - C.land.valleyAxisTh(2, 0.99)) * PI) / 180;
-        if (Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga))) * RG < 40) nearFin = true;
-      }
-      if (!nearFin) propSpots.push(a);
+      if (!skipProp) propSpots.push(a);
     }
     const N_P = propSpots.length;
     const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.28, 2.8, 6).translate(0, 1.4, 0), trunkMat, N_P);
@@ -765,7 +1114,7 @@ function buildRim(ctx) {
 
   // Promenade Shuttles (96 rounded pods animated purely in vertex shader)
   {
-    const N_SH = N_FINS * 3;
+    const N_SH = N_SECTORS * 3;
     const shGeo = new THREE.CapsuleGeometry(0.95, 3.2, 4, 8);
     shGeo.rotateX(PI * 0.5); // align length along local Z (tangent)
     shGeo.scale(1.1, 0.92, 1.0);
@@ -816,7 +1165,7 @@ function buildRim(ctx) {
     const col = new THREE.Color();
     for (let i = 0; i < N_SH; i++) {
       shIM.setMatrixAt(i, idM);
-      col.copy(secColors[Math.floor(i / 3) % N_FINS]).lerp(new THREE.Color(0xeef2f6), 0.62);
+      col.copy(secColors[Math.floor(i / 3) % N_SECTORS]).lerp(new THREE.Color(0xeef2f6), 0.62);
       shIM.setColorAt(i, col);
     }
     shIM.instanceMatrix.needsUpdate = true;
@@ -825,8 +1174,6 @@ function buildRim(ctx) {
   }
 
   // ---------- (Claude 12-08, Steven: 'people-size things for scale') placeholder people, 1.75 m ----------
-  // 600 standing near the shops + plazas (never across a fin), 420 walking the strip between the bike lane and
-  // the shuttle lane (through the fin doorways). Plain capsule + head; walkers move in the vertex shader.
   {
     const body = new THREE.CapsuleGeometry(0.21, 0.98, 3, 8).translate(0, 0.70, 0);
     const head = new THREE.SphereGeometry(0.115, 8, 6).translate(0, 1.62, 0);
@@ -835,22 +1182,26 @@ function buildRim(ctx) {
     const rPp = rng(2911);
     const shirt = [0x3b5f8a, 0xa8463c, 0xd9c7a2, 0x4f7a4a, 0x2f2f33, 0xe7e3da, 0x7a5a8c, 0xc98b3a, 0x5b6f7d, 0x8c3f5a];
     const col = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p3 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-    const finClear = (a, pad) => {
-      const da = Math.min(a, PI2 - a) * RG;
-      if (da < AIR_HALF_W + pad) return false;
-      const m = ((a + FIN_STEP * 0.5) % FIN_STEP) - FIN_STEP * 0.5;
-      return Math.abs(m) * RG > 3 + pad;
+    const spotClear = (a, r) => {
+      // Keep people clear of the waterfall splash zone, the slimmed airlock gate recess, and sunk lift shafts
+      if (angDist(a, valleyAngles[2]) * RG < 40) return false;
+      if (r < RG + 1.5 && angDist(a, 0) * RG < AIR_HALF_W + 1.5) return false;
+      if (r < RG && r > RG - 8.5) {
+        const m = ((a + SEC_STEP * 0.5) % SEC_STEP) - SEC_STEP * 0.5;
+        if (Math.abs(m) * RG < 5.0) return false;
+      }
+      return true;
     };
     const standMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "rimPeople", kU);
     const N_ST = 1200;
     const standIM = new THREE.InstancedMesh(personGeo, standMat, N_ST);
     for (let i = 0; i < N_ST; i++) {
-      let a, r;
+      let a = 0, r = RG + 4;
       for (let tries = 0; tries < 20; tries++) {
         a = rPp() * PI2;
-        const fin = Math.round(a / FIN_STEP) * FIN_STEP, inPlaza = Math.abs(a - fin) * RG < 78;
+        const secA = Math.round(a / SEC_STEP) * SEC_STEP, inPlaza = Math.abs(a - secA) * RG < 78;
         r = inPlaza && rPp() < 0.5 ? RG - 18 + rPp() * 17 : RG + 1 + rPp() * 8.5; // plaza floor or the shop strip
-        if (finClear(a, 1.5)) break;
+        if (spotClear(a, r)) break;
       }
       p3.set(r * Math.cos(a), yProm, -r * Math.sin(a));
       q.setFromAxisAngle(up, rPp() * PI2);
@@ -901,12 +1252,8 @@ function buildRim(ctx) {
   }
 
   // ============================================================================
-  // 4 & 5. 32 AIRTIGHT BULKHEAD FINS, LIFT CORES, AIRLOCK FIN, NUMBERS & BEACONS
+  // 4 & 5. WALL-SUNK LIFT CORES (32), SLIMMED WALL-LINE AIRLOCK GATE & BEACONS
   // ============================================================================
-  const finConcMat = farLayer(new THREE.MeshStandardMaterial({
-    color: 0xd4d8de, roughness: 0.72, metalness: 0.12,
-    side: THREE.DoubleSide, // (Claude) fin side quads face inward; two-sided so the bulkheads show
-  }), "rimFinConc", kU);
   const liftGlassMat = farLayer(new THREE.MeshBasicMaterial({
     color: 0xaad4f5, transparent: true, opacity: 0.34,
     depthWrite: false, fog: false, side: THREE.DoubleSide,
@@ -917,145 +1264,48 @@ function buildRim(ctx) {
     emissive: 0xffd79a, emissiveIntensity: 0.45,
   }), "rimLobby", kU);
 
-  // Helper to append a bulkhead fin profile (with optional open promenade portal)
-  const addFinProfile = (bConc, bMetal, a, halfW, prof, withDoor = true) => {
-    const yDoorTop = yProm + 6.8;
-    const rDoorIn = RG + 10.5, rDoorOut = RG + 25.5;
-    for (let k = 0; k < prof.length - 1; k++) {
-      const [r0, y0] = prof[k];     // upper point
-      const [r1, y1] = prof[k + 1]; // lower point
-      const rMid = (r0 + r1) * 0.5;
-      const inDoorBand = withDoor && y0 <= yDoorTop + 1.5;
-
-      // Upper / solid strip from RG to r0/r1
-      const addSlice = (ri0, ro0, ri1, ro1, yt, yb) => {
-        // Two side faces (+halfW and -halfW)
-        bConc.addQuad(ptAt(ro1, yb, a, halfW), ptAt(ri1, yb, a, halfW), ptAt(ri0, yt, a, halfW), ptAt(ro0, yt, a, halfW));
-        bConc.addQuad(ptAt(ri1, yb, a, -halfW), ptAt(ro1, yb, a, -halfW), ptAt(ro0, yt, a, -halfW), ptAt(ri0, yt, a, -halfW));
-        // Outer canopy-hugging edge (dark metal frame)
-        bMetal.addQuad(ptAt(ro1, yb, a, -halfW - 0.15), ptAt(ro1, yb, a, halfW + 0.15), ptAt(ro0, yt, a, halfW + 0.15), ptAt(ro0, yt, a, -halfW - 0.15));
-      };
-
-      if (!inDoorBand && withDoor && y1 < yDoorTop) {
-        // (Claude) the lowest canopy segment is taller than the door: solid above the lintel, open doorway below
-        const rT = r1 + (r0 - r1) * (yDoorTop - y1) / (y0 - y1);
-        addSlice(RG - 0.5, r0, RG - 0.5, rT, y0, yDoorTop);
-        addSlice(RG - 0.5, rDoorIn, RG - 0.5, rDoorIn, yDoorTop, y1);
-        addSlice(rDoorOut, rT, rDoorOut, r1, yDoorTop, y1);
-        bMetal.addQuad(ptAt(rDoorIn, yDoorTop, a, -halfW), ptAt(rDoorOut, yDoorTop, a, -halfW), ptAt(rDoorOut, yDoorTop, a, halfW), ptAt(rDoorIn, yDoorTop, a, halfW));
-      } else if (!inDoorBand) {
-        addSlice(RG - 0.5, r0, RG - 0.5, r1, y0, y1);
-      } else {
-        // Leave real open passage at promenade level (rDoorIn..rDoorOut)
-        addSlice(RG - 0.5, rDoorIn, RG - 0.5, rDoorIn, y0, y1);
-        addSlice(rDoorOut, r0, rDoorOut, r1, y0, y1);
-        // Doorway ceiling lintel
-        if (k === prof.length - 2) {
-          bMetal.addQuad(ptAt(rDoorIn, yDoorTop, a, -halfW), ptAt(rDoorOut, yDoorTop, a, -halfW), ptAt(rDoorOut, yDoorTop, a, halfW), ptAt(rDoorIn, yDoorTop, a, halfW));
-        }
-      }
-    }
-
-    if (withDoor) {
-      // Heavy ship-style airtight bulkhead doorway frame, rounded arch lintel, hinges & open door leaves
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const putBox = (rC, yC, tanC, sx, sy, sz) => {
-        bMetal.addBox(rC * ca - tanC * sa, yC, -rC * sa - tanC * ca, sx, sy, sz, a);
-      };
-      // Heavy vertical jambs
-      putBox(rDoorIn + 0.6, yProm + 3.4, 0, 1.4, 6.8, halfW * 2 + 1.2);
-      putBox(rDoorOut - 0.6, yProm + 3.4, 0, 1.4, 6.8, halfW * 2 + 1.2);
-      // Heavy top header beam + chamfered corners (rounded bulkhead silhouette)
-      putBox((rDoorIn + rDoorOut) * 0.5, yDoorTop + 0.65, 0, rDoorOut - rDoorIn + 1.4, 1.5, halfW * 2 + 1.4);
-      putBox(rDoorIn + 1.6, yDoorTop - 0.4, 0, 1.8, 1.4, halfW * 2 + 1.0);
-      putBox(rDoorOut - 1.6, yDoorTop - 0.4, 0, 1.8, 1.4, halfW * 2 + 1.0);
-      // Heavy hinge knuckles + open airtight door leaf swung flat against CCW fin wall
-      putBox(rDoorOut - 0.2, yProm + 1.6, halfW + 0.6, 0.9, 1.2, 0.9);
-      putBox(rDoorOut - 0.2, yProm + 5.2, halfW + 0.6, 0.9, 1.2, 0.9);
-      putBox(rDoorOut + 3.0, yProm + 3.3, halfW + 0.55, 6.2, 6.2, 0.55);
-
-      // Smaller airtight bulkhead doors at each of the 3 sky streets (r = RG - 2)
-      for (const sf of SKY_FLOORS) {
-        const yS = yProm + sf * FLOOR_H;
-        putBox(RG - 2.0, yS + 1.6, 0, 3.6, 3.2, halfW * 2 + 0.8);
-      }
-    }
-  };
-
-  // Build Far Fins (merged simplified pale fins + airlock fin support, 1 DC)
+  // Build 32 Wall-Sunk Lift Cores + Slimmed Airlock Gate (flush into wall face) + Approach Boom
   {
-    const bFarFins = makeBuilder();
-    for (let i = 0; i < N_FINS; i++) {
-      const a = i * FIN_STEP;
-      const hw = i === 0 ? AIR_HALF_W : 3.2;
-      addFinProfile(bFarFins, bFarFins, a, hw, CANOPY_FAR, false);
-    }
-    // Airlock fin upper support cantilever under pad (lipY - 14.2)
-    bFarFins.addBox(RG + 34, (yTop + (lipY - 14.2)) * 0.5, 0, 74, (lipY - 14.2) - yTop, 36, 0);
-    addRim(new THREE.Mesh(bFarFins.finish(), finConcMat), 0, farGroup);
-  }
-
-  // Build Mid/Near Fins (concrete bulkheads + dark metal frames/doors + glass lift cores + checkpoint lobbies)
-  {
-    const bConc = makeBuilder();
     const bMetal = makeBuilder();
     const bLiftG = makeBuilder();
     const bLobby = makeBuilder();
 
-    for (let i = 0; i < N_FINS; i++) {
-      const a = i * FIN_STEP;
+    for (let i = 0; i < N_SECTORS; i++) {
+      const a = i * SEC_STEP;
       const ca = Math.cos(a), sa = Math.sin(a);
       const putIn = (b, rC, yC, tanC, sx, sy, sz) => {
         b.addBox(rC * ca - tanC * sa, yC, -rC * sa - tanC * ca, sx, sy, sz, a);
       };
 
-      if (i > 0) {
-        // Regular fin 2..32 (~6 m thick)
-        addFinProfile(bConc, bMetal, a, 3.0, CANOPY_MID, true);
+      // Glass lift core SUNK INTO THE WALL FACE (r = RG - 7.2 .. RG - 0.4, flush with wall line)
+      putIn(bLiftG, RG - 3.8, (yProm + yTop) * 0.5, 0, 6.8, wallH, 8.0);
+      // Dark metal vertical guide rails & mullions flush inside the recessed lift alcove
+      putIn(bMetal, RG - 0.35, (yProm + yTop) * 0.5, -4.05, 0.45, wallH, 0.45);
+      putIn(bMetal, RG - 0.35, (yProm + yTop) * 0.5, 4.05, 0.45, wallH, 0.45);
+      putIn(bMetal, RG - 7.15, (yProm + yTop) * 0.5, -4.05, 0.45, wallH, 0.45);
+      putIn(bMetal, RG - 7.15, (yProm + yTop) * 0.5, 4.05, 0.45, wallH, 0.45);
+      // Upper transfer sleeve tucked inside the deck band up to just below lip
+      putIn(bMetal, RG - 3.8, (yTop + lipY - 0.6) * 0.5, 0, 6.4, (lipY - 0.6) - yTop, 8.4);
 
-        // Glass lift core (~8 m wide) at r = RG + 0.5 .. RG + 8.5, yProm .. yTop
-        putIn(bLiftG, RG + 4.5, (yProm + yTop) * 0.5, 0, 7.6, wallH, 8.2);
-        // Dark metal vertical guide rails & mullions on lift shaft
-        putIn(bMetal, RG + 8.4, (yProm + yTop) * 0.5, -4.1, 0.55, wallH, 0.55);
-        putIn(bMetal, RG + 8.4, (yProm + yTop) * 0.5, 4.1, 0.55, wallH, 0.55);
-        putIn(bMetal, RG + 0.6, (yProm + yTop) * 0.5, -4.1, 0.55, wallH, 0.55);
-        putIn(bMetal, RG + 0.6, (yProm + yTop) * 0.5, 4.1, 0.55, wallH, 0.55);
-        // Upper transfer sleeve hugging deck band up to just below lip
-        putIn(bMetal, RG + 2.2, (yTop + lipY - 0.6) * 0.5, 0, 4.4, (lipY - 0.6) - yTop, 8.6);
+      if (i > 0) {
         // Checkpoint gatehouse lobby tucked cleanly inside the dome lip (r = RG - 11 .. RG - 2)
         putIn(bLobby, RG - 6.8, lipY + 2.8, 0, 9.2, 5.6, 11.0);
         putIn(bMetal, RG - 6.8, lipY + 5.8, 0, 9.8, 0.6, 11.6);
       } else {
-        // FIN 1 = THE AIRLOCK FIN (angle 0, ~60 m wide, supports pad above canopy)
-        addFinProfile(bConc, bMetal, 0, AIR_HALF_W, CANOPY_MID, true);
-
-        // Flat glass-and-frame airtight canopy seal strips along v = Â±30 m
-        for (const sgn of [-1, 1]) {
-          const zW = sgn * (AIR_HALF_W + 0.25);
-          for (let k = 0; k < CANOPY_MID.length - 1; k++) {
-            const [r0, y0] = CANOPY_MID[k];
-            const [r1, y1] = CANOPY_MID[k + 1];
-            bMetal.addQuad([r1, y1, zW], [r1 - 1.4, y1, zW], [r0 - 1.4, y0, zW], [r0, y0, zW]);
-          }
-        }
-
-        // Upper structural cantilever rising cleanly from yTop to pad underside (lipY - 14.2)
-        const yPadUnder = lipY - 14.2;
-        const hUpper = yPadUnder - yTop;
-        bConc.addBox(RG + 20, yTop + hUpper * 0.5, 0, 42, hUpper, 52, 0);
-        bConc.addBox(RG + 54, yTop + hUpper * 0.62, 0, 38, hUpper * 0.76, 34, 0);
-        // Tapered diagonal structural ribs under the pad cantilever
-        bMetal.addBox(RG + 44, yTop - 6, -15, 42, 4.5, 3.0, 0);
-        bMetal.addBox(RG + 44, yTop - 6, 15, 42, 4.5, 3.0, 0);
-        bMetal.addBox(RG + 58, yPadUnder - 1.2, 0, 34, 2.4, 34, 0);
-
-        // Airlock Fin Glass Lift Core: runs from promenade (yProm) straight up to pad/airlock underside (yPadUnder)
-        const liftH1 = yPadUnder - yProm;
-        bLiftG.addBox(RG + 29, yProm + liftH1 * 0.5, 0, 9.6, liftH1, 9.6, 0);
-        bMetal.addBox(RG + 33.9, yProm + liftH1 * 0.5, -4.8, 0.7, liftH1, 0.7, 0);
-        bMetal.addBox(RG + 33.9, yProm + liftH1 * 0.5, 4.8, 0.7, liftH1, 0.7, 0);
-        bMetal.addBox(RG + 24.1, yProm + liftH1 * 0.5, -4.8, 0.7, liftH1, 0.7, 0);
-        bMetal.addBox(RG + 24.1, yProm + liftH1 * 0.5, 4.8, 0.7, liftH1, 0.7, 0);
+        // SLIMMED AIRLOCK GATE (angle 0): set flush INTO the wall line, never protruding across the view
+        const yGateMid = yProm + PLAZA_H * 0.5;
+        // Heavy dark-iron airtight bulkhead surround flush at r = RG - 0.6 .. RG + 0.6 (24 m wide)
+        bMetal.addBox(RG - 0.2, yGateMid, -(AIR_HALF_W - 0.8), 2.0, PLAZA_H, 1.6, 0);
+        bMetal.addBox(RG - 0.2, yGateMid, +(AIR_HALF_W - 0.8), 2.0, PLAZA_H, 1.6, 0);
+        bMetal.addBox(RG - 0.2, yProm + PLAZA_H - 0.75, 0, 2.2, 1.5, AIR_HALF_W * 2.0, 0);
+        // Chamfered heavy arch gussets inside portal corners
+        bMetal.addBox(RG - 0.4, yProm + PLAZA_H - 1.9, -(AIR_HALF_W - 2.0), 1.6, 1.4, 1.8, 0);
+        bMetal.addBox(RG - 0.4, yProm + PLAZA_H - 1.9, +(AIR_HALF_W - 2.0), 1.6, 1.4, 1.8, 0);
+        // Recessed airtight pressure gate leaves flanking the sunk lift shaft (r = RG - 8.5 .. RG - 12.5)
+        bMetal.addBox(RG - 9.8, yGateMid, -7.8, 1.2, PLAZA_H - 1.2, 6.2, 0);
+        bMetal.addBox(RG - 9.8, yGateMid, +7.8, 1.2, PLAZA_H - 1.2, 6.2, 0);
+        // Warm lit airlock vestibule recessed inside the wall
+        bLobby.addBox(RG - 13.5, yGateMid, 0, 5.6, PLAZA_H - 1.4, AIR_HALF_W * 1.85, 0);
 
         // Approach lights slender support boom extending outward along +u from pad edge (RG + 78 .. RG + 250)
         bMetal.addBox(RG + 164, lipY - 8.4, 0, 174, 0.75, 1.4, 0);
@@ -1065,15 +1315,14 @@ function buildRim(ctx) {
       }
     }
 
-    addRim(new THREE.Mesh(bConc.finish(), finConcMat), 0, midGroup);
     addRim(new THREE.Mesh(bMetal.finish(), darkMetalMat), 0, midGroup);
     addRim(new THREE.Mesh(bLiftG.finish(), liftGlassMat), 1, midGroup);
     addRim(new THREE.Mesh(bLobby.finish(), lobbyGlowMat), 0, midGroup);
   }
 
-  // 64 Moving Lift Cabins (2 per fin, 1 InstancedMesh, vertex-shader animated)
+  // 64 Moving Lift Cabins (2 per sunk lift core, 1 InstancedMesh, vertex-shader animated)
   {
-    const N_CAB = N_FINS * 2;
+    const N_CAB = N_SECTORS * 2;
     const cabGeo = new THREE.BoxGeometry(3.2, 4.0, 2.6);
     const aLift = new Float32Array(N_CAB * 4);
     const rCab = rng(2905);
@@ -1107,11 +1356,11 @@ function buildRim(ctx) {
     const cabIM = new THREE.InstancedMesh(cabGeo, cabMat, N_CAB);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s3 = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), eu = new THREE.Euler();
     const col = new THREE.Color();
-    for (let i = 0; i < N_FINS; i++) {
-      const a = i * FIN_STEP;
+    for (let i = 0; i < N_SECTORS; i++) {
+      const a = i * SEC_STEP;
       const ca = Math.cos(a), sa = Math.sin(a);
-      const rCore = i === 0 ? RG + 29.0 : RG + 4.5;
-      const travel = i === 0 ? ((lipY - 17.0) - (yProm + 3.0)) : ((yTop - 4.0) - (yProm + 3.0));
+      const rCore = RG - 3.8; // rides smoothly inside the wall-sunk glass lift shaft
+      const travel = (yTop - 4.0) - (yProm + 3.0);
       for (let j = 0; j < 2; j++) {
         const idxC = i * 2 + j;
         const tanOff = j === 0 ? -1.9 : 1.9;
@@ -1134,81 +1383,13 @@ function buildRim(ctx) {
     addRim(cabIM, 0, midGroup);
   }
 
-  // Painted Numbers 1â€“32 on Each Fin (1 canvas atlas, 1 merged mesh)
-  {
-    const numTex = canvasTex(1024, 512, (g, w, h) => {
-      const cw = w / 8, ch = h / 4;
-      g.fillStyle = "#1c2026";
-      g.fillRect(0, 0, w, h);
-      for (let i = 0; i < N_FINS; i++) {
-        const cx = (i % 8) * cw, cy = Math.floor(i / 8) * ch;
-        const sc = secColors[i];
-        // Clean pale backing plate with sector-colour top header bar
-        g.fillStyle = "#e6e3dc";
-        g.fillRect(cx + 4, cy + 4, cw - 8, ch - 8);
-        g.fillStyle = `rgb(${Math.round(sc.r * 255)},${Math.round(sc.g * 255)},${Math.round(sc.b * 255)})`;
-        g.fillRect(cx + 4, cy + 4, cw - 8, 22);
-        g.fillStyle = "#1c2128";
-        g.font = "bold 76px sans-serif";
-        g.textAlign = "center";
-        g.textBaseline = "middle";
-        g.fillText(String(i + 1), cx + cw * 0.5, cy + ch * 0.58);
-      }
-    }, { repeat: false });
-    const finNumMat = farLayer(new THREE.MeshStandardMaterial({
-      map: numTex, roughness: 0.65, metalness: 0.05,
-      emissive: 0xffffff, emissiveMap: numTex, emissiveIntensity: 0.22,
-    }), "rimFinNum", kU);
-
-    const bNum = makeBuilder();
-    const yN = yTop - 22;
-    const hwSide = 7.2, hhSide = 7.2;
-    const [rOuterNose] = evalCanopy(0.22);
-    for (let i = 0; i < N_FINS; i++) {
-      const a = i * FIN_STEP;
-      const col = i % 8, row = Math.floor(i / 8);
-      const u0 = col / 8, u1 = (col + 1) / 8;
-      const v1 = 1 - row / 4, v0 = 1 - (row + 1) / 4;
-      const finHalf = (i === 0 ? AIR_HALF_W : 3.0) + 0.18;
-      const rMid = RG + 22;
-      // CCW face (normal +tan, right = -rad)
-      bNum.addQuad(
-        ptAt(rMid + hwSide, yN - hhSide, a, finHalf),
-        ptAt(rMid - hwSide, yN - hhSide, a, finHalf),
-        ptAt(rMid - hwSide, yN + hhSide, a, finHalf),
-        ptAt(rMid + hwSide, yN + hhSide, a, finHalf),
-        u0, v0, u1, v1
-      );
-      // CW face (normal -tan, right = +rad)
-      bNum.addQuad(
-        ptAt(rMid - hwSide, yN - hhSide, a, -finHalf),
-        ptAt(rMid + hwSide, yN - hhSide, a, -finHalf),
-        ptAt(rMid + hwSide, yN + hhSide, a, -finHalf),
-        ptAt(rMid - hwSide, yN + hhSide, a, -finHalf),
-        u0, v0, u1, v1
-      );
-      // Outer nose plaque readable from outside through the canopy (normal +rad, right = +tan)
-      const hwOut = i === 0 ? 9.0 : 3.1;
-      const hhOut = i === 0 ? 9.0 : 4.2;
-      const rNose = rOuterNose - 0.6;
-      bNum.addQuad(
-        ptAt(rNose, yN - hhOut, a, -hwOut),
-        ptAt(rNose, yN - hhOut, a, hwOut),
-        ptAt(rNose, yN + hhOut, a, hwOut),
-        ptAt(rNose, yN + hhOut, a, -hwOut),
-        u0, v0, u1, v1
-      );
-    }
-    addRim(new THREE.Mesh(bNum.finish(), finNumMat), 0, sharedGroup);
-  }
-
   // 32 Red Blinking Beacons on the Lip (emissive + additive halo, ZERO lights)
   {
     const bCore = makeBuilder(true);
     const bHalo = makeBuilder(true);
-    for (let i = 0; i < N_FINS; i++) {
-      const a = i * FIN_STEP;
-      const ph = (i * 0.19) % 1.0; // slight stagger per fin
+    for (let i = 0; i < N_SECTORS; i++) {
+      const a = i * SEC_STEP;
+      const ph = (i * 0.19) % 1.0; // slight stagger around rim
       const p = ptAt(RG + 0.5, lipY + 1.8, a, 0);
       bCore.addBox(p[0], p[1], p[2], 1.6, 1.6, 1.6, a, [ph, 0, 0, 0]);
       // Crossed additive halo cards visible from every angle
@@ -1398,7 +1579,7 @@ function buildRim(ctx) {
     rimIndMat.customProgramCacheKey = () => "rimIndShader";
   }
 
-  // Far industry cylinder (160 segs, 640 tris)
+  // Far industry cylinder (160 segs, 320 tris)
   {
     const b = makeBuilder();
     b.addBand(RG, yIndBot, RG, yProm, 160, 0, PI2, false);
@@ -1411,9 +1592,9 @@ function buildRim(ctx) {
     addRim(new THREE.Mesh(b.finish(), rimIndMat), 0, midGroup);
 
     const bRibs = makeBuilder();
-    const N_RIBS = 256;
-    for (let i = 0; i < N_RIBS; i++) {
-      const a = (i / N_RIBS) * PI2;
+    const N_GILL_RIBS = 256;
+    for (let i = 0; i < N_GILL_RIBS; i++) {
+      const a = (i / N_GILL_RIBS) * PI2;
       const p = ptAt(RG + 1.1, yIndBot + 7.2, a, 0);
       bRibs.addBox(p[0], p[1], p[2], 2.2, 13.8, 0.9, a);
     }
@@ -1565,7 +1746,7 @@ function buildRim(ctx) {
 
   const COL_W = 11.0; // ~11 m per near detail column
   const TOTAL_COLS = Math.round((PI2 * RG) / COL_W);
-  const HALF_SPAN_COLS = 50; // Â±550 m = 1100 m arc around camera
+  const HALF_SPAN_COLS = 50; // ±550 m = 1100 m arc around camera
   const N_WALL_FLOORS = Math.floor(wallH / FLOOR_H);
 
   const pool = {
@@ -1592,14 +1773,12 @@ function buildRim(ctx) {
       const colRaw = ((pool.startCol + s) % TOTAL_COLS + TOTAL_COLS) % TOTAL_COLS;
       const a = ((colRaw + 0.5) / TOTAL_COLS) * PI2;
 
-      // Skip fin zones so balconies never collide with fins/lift cores
-      const distAir = Math.min(a, PI2 - a) * RG;
-      if (distAir < AIR_HALF_W + 6.0) continue;
-      const modFin = ((a + FIN_STEP * 0.5) % FIN_STEP) - FIN_STEP * 0.5;
-      if (Math.abs(modFin) * RG < 9.5) continue;
+      // Skip only the 8.8 m recessed lift shafts so balconies never float across glass lift bays
+      const modSec = ((a + SEC_STEP * 0.5) % SEC_STEP) - SEC_STEP * 0.5;
+      if (Math.abs(modSec) * RG < 5.2) continue;
 
       const ca = Math.cos(a), sa = Math.sin(a);
-      const sec = Math.floor((a / PI2) * N_FINS) % N_FINS;
+      const sec = Math.floor((a / PI2) * N_SECTORS) % N_SECTORS;
       const secCol = secColors[sec];
       _eu.set(0, a, 0);
       _q.setFromEuler(_eu);
@@ -1717,9 +1896,9 @@ function buildRim(ctx) {
       if (sunDir) uSunDir.value.copy(sunDir);
 
       // Night-driven emissive intensities (no lights added)
-      const gK = 0.22 + nightK * 1.15;
+      const gK = 0.16 + nightK * 0.65;
       uRimGlow.value = gK;
-      canopyGlowMat.color.setRGB(0.60 * gK, 0.85 * gK, 1.0 * gK);
+      canopyGlowMat.color.setRGB(0.55 * gK, 0.82 * gK, 0.92 * gK);
       lampHeadMat.color.setRGB(1.0, 0.86, 0.62).multiplyScalar(0.35 + nightK * 2.4);
       lobbyGlowMat.emissiveIntensity = 0.18 + nightK * 1.15;
 

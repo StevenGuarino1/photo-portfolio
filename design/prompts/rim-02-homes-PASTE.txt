@@ -151,12 +151,20 @@ neighbours. Slow and calming, never jittery. Build this as a shared system that 
 6. BETWEEN THE HOMES
 - Small pipes, vents and AC units between the bays.
 - Shared external stairs or ladders linking a few balconies.
-- Lift cores (moved into the wall last round) get a lit lobby window per sky street.
+- The glass lift cores at the old fin positions get a lit lobby window per sky street.
 
 PERFORMANCE
 - Everything instanced or done in the shader. Far LOD keeps the cheap area-averaged look; balcony kits
   only on the near/mid group.
 - Report draw calls, triangles and GPU ms on High and Ultra, before and after. It must hold frame rate.
+
+SWITCH
+- Put everything new behind one URL switch, ?homes=0 = the old wall exactly as now, so we can compare
+  before/after and roll back a piece without a new round.
+
+OUTPUT
+- crown-lab/crown-kit.js is included for reference: import from it, and return it only if you had to
+  change it. Return the complete 33r-rim.js.
 
 CHECKS
 - Screenshots from the promenade looking up and along the curve: day, dusk and night.

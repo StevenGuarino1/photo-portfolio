@@ -2493,7 +2493,8 @@ function buildRim(ctx) {
   // ============================================================================
   // 2. SECOND GLASS CANOPY + GLOWING SEAM OUTLINE LINES
   // ============================================================================
-  const RGLASS = (() => { try { const v = new URLSearchParams(location.search).get("rglass"); return v === null ? 0 : (parseInt(v, 10) || 0); } catch (e) { return 0; } })();
+  // (Steven 12-10) clear glass (1) is the default; ?rglass=0 = the old glass, 2..6 = the other test looks
+  const RGLASS = (() => { try { const v = new URLSearchParams(location.search).get("rglass"); return v === null ? 1 : (parseInt(v, 10) || 0); } catch (e) { return 1; } })();
   const canopyMat = farLayer(new THREE.MeshBasicMaterial({
     color: 0xaad4ff, transparent: true, opacity: 1.0,
     depthWrite: false, fog: false, side: THREE.DoubleSide,

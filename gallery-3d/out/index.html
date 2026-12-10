@@ -2647,17 +2647,32 @@
       hint.hidden = false;
       hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · F to interact · Esc for settings";
     }
-    // (Claude 12-10, Steven: "start down on the rim") start on the Edgewalk, the walkway at the foot of the Rim Homes,
-    // looking along the curve. ?start=lobby = the old start in the lobby.
+    // (12-10) Start deep inside Hero Mall Canyon #1 (just in front of the Arched Rim Tram Station),
+    // looking straight out down the curving terraced mall street toward Earth. ?start=lobby = old lobby start.
     if (here === regions.lobby && !/[?&]start=lobby/.test(location.search)) {
       const C = here.api?.city;
       if (C?.RG && C.D && C.P) {
-        const ring = (a, r) => { const u = r * Math.cos(a), v = r * Math.sin(a); return [C.x + C.D.x * u + C.P.x * v, C.z + C.D.y * u + C.P.y * v]; };
-        // Start on the Edgewalk at the wide arrival apron of the Hero Mall Canyon, looking straight into the curving street
-        const [x0, z0] = ring(0.452, C.RG + 23), [x1, z1] = ring(0.491, C.RG - 80);
+        const cut = C.rim?.cutouts?.[0];
+        let x0, z0, x1, z1;
+        if (cut) {
+          const aC = cut.aCenter;
+          const ux = Math.cos(aC), uz = -Math.sin(aC), tx = -Math.sin(aC), tz = -Math.cos(aC);
+          const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+          const cPt = (s, tOff) => {
+            const t = 16.0 * sm(32, 192, s) + tOff;
+            const u = (C.RG - s) * ux + t * tx, v = (C.RG - s) * uz + t * tz;
+            return [C.x + C.D.x * u + C.P.x * v, C.z + C.D.y * u + C.P.y * v];
+          };
+          [x0, z0] = cPt(172, -12);
+          [x1, z1] = cPt(-20, 4);
+        } else {
+          const ring = (a, r) => { const u = r * Math.cos(a), v = r * Math.sin(a); return [C.x + C.D.x * u + C.P.x * v, C.z + C.D.y * u + C.P.y * v]; };
+          [x0, z0] = ring(0.452, C.RG + 23);
+          [x1, z1] = ring(0.491, C.RG - 80);
+        }
         me.x = x0; me.z = z0;
         me.yaw = Math.atan2(-(x1 - x0), -(z1 - z0));
-        me.pitch = 0.08;
+        me.pitch = 0.11;
         const l = here.toLocal ? here.toLocal(me.x, me.z) : { x: me.x, z: me.z };
         const yHint = (C.y ?? 0) + C.lipY - 150 + 2;
         me.y = here.api.floor ? here.api.floor(l.x, l.z, yHint) : yHint;

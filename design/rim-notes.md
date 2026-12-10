@@ -1,5 +1,22 @@
 # Rim notes (Steven, 2026-12-09, talk only, not a plan yet)
 
+## Names (12-10: plain, functional names, nothing cheesy; Claude proposes, Steven picks)
+- Rim Homes = the wall of homes. Edgewalk = the walkway at its foot. Veil = the lower glass over the Edgewalk.
+- Dome ribs = the 10 iron meridians (crown to Edgewalk). Dome rings = any horizontal iron hoops.
+- Sky streets = the open garden floors 11/21/31. Rim Shops = the bottom 3 floors. Hobby halls = third spaces
+  (VR dome, workshops). Your apartment = the player home in each district.
+
+## Open, in order (12-10)
+1. SOON: dome strength. Down on the Edgewalk you can stand mid-bay and see no rib, just glass: it doesn't read as
+   strong. Add 2 dome rings (horizontal iron across) and/or more ribs, still keeping the view mostly clear.
+   (33d-dome.js already has 2 flanged bands behind ?hoops=1: try those first.)
+2. Rim Homes cleanup BEFORE balconies: head-on, the facade reads as random blue/green noise; black frames around
+   windows look like they go out to the balcony but cut through the rooms (near balcony geometry vs the round-A
+   window layout). Everything must make sense up close.
+3. Gemini (promenade/Rim Shops round): the bright white strip low on the Veil at night, and the gap at the old
+   ring (dome glass R = RG+43.5 meets the Veil top at RG+45: a 1.5 m step; the rib extensions have the same kink).
+4. Rule: never too bright (Steven 12-10). Calm glows everywhere.
+
 ## Dome over the rim
 - REMOVE the fins. They break the long view down the curving wall of homes; that sweep is the whole point.
 - Redo the iron ribs. Keep them (they break up the dome and add depth), maybe a bit more of them.

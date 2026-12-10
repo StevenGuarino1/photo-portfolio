@@ -190,9 +190,9 @@ function buildRim(ctx) {
   const RIM_FULL_NF = Math.floor(wallH / FLOOR_H);
   const CUT_CEIL_FL = Math.min(30, RIM_FULL_NF - 2); // floor 30 (~99 m, ~80% wallH; floor 31 runs above)
   const yCutCeil = yProm + CUT_CEIL_FL * FLOOR_H;
-  const yTier1 = yProm + 5 * FLOOR_H;                // floor 5 (+16.5 m): Mall roof garden terrace / Lower Homes start
-  const yTier2 = yProm + 15 * FLOOR_H;               // floor 15 (+49.5 m): Mid hanging garden terrace / Upper Homes start
-  const yStationTop = yProm + 8 * FLOOR_H;           // floor 8 (+26.4 m): Tram Station arch roof; Homes rise above
+  const yTier1 = yProm + 10 * FLOOR_H;               // floor 10 (+33.0 m, 1/3 up wall): 10-floor Mall roof garden terrace / Lower Homes start
+  const yTier2 = yProm + 20 * FLOOR_H;               // floor 20 (+66.0 m, 2/3 up wall): Mid hanging garden terrace / Upper Homes start
+  const yStationTop = yProm + 10 * FLOOR_H;          // floor 10 (+33.0 m): Grand cathedral Tram Station arch roof; Homes rise above
   const CANYON_DEPTH = 225.0;
   const CANYON_SEG_N = 36;                           // ~6.25 m along each side wall (~1 bay per facet)
   const CANYON_BACK_N = 14;                          // ~5.0-6.5 m per facet across back wall
@@ -213,8 +213,8 @@ function buildRim(ctx) {
       const taper = -7.0 * smooth01(155.0, depth, s);
       return 42.0 + flare + plaza + taper; // 95 m at s=0 (190 m mouth) -> 47.5 m mid -> 35 m back (70 m wide)
     };
-    const tierExtra = [0.0, 10.0, 19.0]; // Tier 0 ground (0), Tier 1 fl 5-14 (+10 m), Tier 2 fl 15-29 (+19 m)
-    const mouthHalfW = tierExtra.map((ex) => halfW0(0) + ex); // [95, 105, 114] m
+    const tierExtra = [0.0, 13.0, 22.0]; // Tier 0 mall fl 0-9 (0..+13 m stepback), Tier 1 homes fl 10-19 (+13 m), Tier 2 homes fl 20-29 (+22 m)
+    const mouthHalfW = tierExtra.map((ex) => halfW0(0) + ex); // [95, 108, 117] m
     const mouthHalfA = mouthHalfW.map((w) => w / RG);
 
     // Map local (s inward from RG, t lateral tangent) -> rimGroup local (x, z)
@@ -356,7 +356,7 @@ function buildRim(ctx) {
   const rimHash01 = (x, y, salt = 0) => rimIntHash(x, y, salt) / 4294967296;
 
   const rimIsHomeFloor = (fl) => fl >= 3 && fl !== 11 && fl !== 21 && fl !== 31 && fl < RIM_NF;
-  const cutIsHomeFloor = (fl) => fl >= 5 && fl !== 11 && fl !== 21 && fl < CUT_CEIL_FL;
+  const cutIsHomeFloor = (fl) => fl >= 10 && fl !== 11 && fl !== 21 && fl < CUT_CEIL_FL;
   const rimBayInFin = (b) => {
     const a = ((b + 0.5) / RIM_NB) * PI2;
     const distAir = Math.min(a, PI2 - a) * RG;
@@ -373,7 +373,7 @@ function buildRim(ctx) {
     for (let cIdx = 0; cIdx < RIM_CUTOUTS.length; cIdx++) {
       const cut = RIM_CUTOUTS[cIdx];
       for (let fl = 0; fl < CUT_CEIL_FL; fl++) {
-        const tier = fl < 5 ? cut.tiers[0] : (fl < 15 ? cut.tiers[1] : cut.tiers[2]);
+        const tier = fl < 10 ? cut.tiers[0] : (fl < 20 ? cut.tiers[1] : cut.tiers[2]);
         const bMin = Math.floor((tier.a0 / PI2) * RIM_NB);
         const bMax = Math.floor((tier.a1 / PI2) * RIM_NB);
         for (let b = bMin; b <= bMax; b++) {
@@ -519,7 +519,7 @@ function buildRim(ctx) {
   {
     const cIdxOf = (x, fl) => (fl * CUT_TEX_W + x) * 4;
     const cDblFloors = [];
-    for (const [f0, f1] of [[5, 10], [12, 14], [15, 20], [22, CUT_CEIL_FL - 1]]) {
+    for (const [f0, f1] of [[12, 19], [22, CUT_CEIL_FL - 1]]) {
       for (let fl = f0; fl + 1 <= f1; fl += 2) cDblFloors.push(fl);
     }
 
@@ -2440,7 +2440,7 @@ function buildRim(ctx) {
                 float dA = ang - CANYON_AC_C;
                 if (dA > 3.14159265) dA -= 6.28318530718;
                 if (dA < -3.14159265) dA += 6.28318530718;
-                float halfA = fl < 5.0 ? CANYON_HA0_C : (fl < 15.0 ? CANYON_HA1_C : CANYON_HA2_C);
+                float halfA = fl < 10.0 ? CANYON_HA0_C : (fl < 20.0 ? CANYON_HA1_C : CANYON_HA2_C);
                 float uCut = dA / halfA;
                 float vCut = h / CUT_CEIL_H_C;
                 float eU = max(0.010, pxW / (halfA * RG_C) * 0.55);
@@ -2449,14 +2449,14 @@ function buildRim(ctx) {
                             * (1.0 - smoothstep(1.0 - eV, 1.0 + eV, vCut));
                 if (inCut > 0.5) {
                   float wallShade = smoothstep(0.55, 1.0, abs(uCut));
-                  float mallBand = 1.0 - smoothstep(0.14, 0.19, vCut);
-                  float tierLedge1 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (5.0 / float(CUT_CEIL_FL_C))));
-                  float tierLedge2 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (15.0 / float(CUT_CEIL_FL_C))));
+                  float mallBand = 1.0 - smoothstep(0.31, 0.36, vCut);
+                  float tierLedge1 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (10.0 / float(CUT_CEIL_FL_C))));
+                  float tierLedge2 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (20.0 / float(CUT_CEIL_FL_C))));
                   float ceilShade = smoothstep(0.78, 1.0, vCut);
 
                   vec3 recDay = mix(vec3(0.07, 0.09, 0.12), vec3(0.24, 0.22, 0.19), wallShade * 0.60 + mallBand * 0.35);
                   recDay *= mix(1.0, 0.62, ceilShade);
-                  // Green terrace accent lines on stepped ledges at fl 5 and fl 15
+                  // Green terrace accent lines on stepped ledges at fl 10 and fl 20
                   recDay = mix(recDay, vec3(0.22, 0.42, 0.21), clamp(tierLedge1 + tierLedge2, 0.0, 1.0) * wallShade * 0.75);
                   vec3 recNight = vec3(0.020, 0.026, 0.038);
                   vec3 recAlb = mix(recDay, recNight, uNight);
@@ -2469,8 +2469,8 @@ function buildRim(ctx) {
 
                   float avgL = rimAvgLit(uCityHour);
                   float mallGlow = mallBand * (0.65 + 0.35 * (1.0 - abs(uCut) * 0.4));
-                  float homeGlow = smoothstep(0.18, 0.24, vCut) * (1.0 - smoothstep(0.93, 0.99, vCut)) * (0.35 + 0.65 * wallShade) * (0.25 + avgL * 0.55);
-                  float stationGlow = (1.0 - smoothstep(0.0, 0.32, abs(uCut))) * smoothstep(0.04, 0.10, vCut) * (1.0 - smoothstep(0.22, 0.30, vCut)) * 0.55;
+                  float homeGlow = smoothstep(0.34, 0.40, vCut) * (1.0 - smoothstep(0.93, 0.99, vCut)) * (0.35 + 0.65 * wallShade) * (0.25 + avgL * 0.55);
+                  float stationGlow = (1.0 - smoothstep(0.0, 0.36, abs(uCut))) * smoothstep(0.05, 0.12, vCut) * (1.0 - smoothstep(0.30, 0.36, vCut)) * 0.58;
                   vec3 warmInner = vec3(1.00, 0.80, 0.50) * (mallGlow * 0.78 + homeGlow + stationGlow);
                   rimWallEm = warmInner * mix(0.05, 0.72, uNight) * (1.0 - brMask * 0.55);
                   diffuseColor.rgb *= recAlb;
@@ -3335,13 +3335,35 @@ function buildRim(ctx) {
 
     const gWallFloor = makeExtraGeo();
     const gCeil = makeExtraGeo();
-    const bArch = makeVCBuilder();  // galleries, bridges, terraces, ribs, station frames, benches, kiosks
-    const bGlow = makeVCBuilder();  // calm emissive mall shopfronts, station arches, lanterns, bridge coves
-    const bGlass = makeBuilder();   // translucent railings, pavilion roofs, station canopy glass
+    const bArch = makeVCBuilder();  // galleries, bridges, terraces, ribs, station frames, benches, pavilions, furniture
+    const bGlow = makeVCBuilder();  // calm emissive mall shopfronts, station arches, lanterns, bridge coves, table lamps
+    const bGlass = makeBuilder();   // translucent railings, curved shade petals, pavilion roofs, escalator glass
+    const bSigns = makeBuilder();   // futuristic-editorial backlit shop signs & wayfinding totems (UV-mapped 4x4 atlas)
+    const bWater = makeBuilder(true); // animated shimmering water canal + mid-canyon circular reflecting basin
+    const bEsc = makeBuilder();     // animated gliding escalator tread ribbons linking mall floors 0->3
     const treeTransforms = [];
     const lampPositions = [];
     const tramSpecs = [];
     const canyonWalkSpecs = [];
+    const vineSpecs = [];           // cascading Singapore-garden vine curtains along gallery rails & bridges
+    const seatedSpecs = [];         // seated diners at outdoor cafe terraces
+    const droneSpecs = [];          // slow-drifting Year-2200 autonomous micro-drones along upper gallery eaves
+
+    // Helper: add a UV-mapped sign quad (cell 0..15 in 4x4 atlas) oriented toward wantN
+    const addSignQuad = (p0, p1, p2, p3, cellIdx, wantN) => {
+      const col = cellIdx % 4, row = Math.floor(cellIdx / 4);
+      const u0 = col * 0.25 + 0.004, u1 = (col + 1) * 0.25 - 0.004;
+      const v1 = 1.0 - row * 0.25 - 0.008, v0 = 1.0 - (row + 1) * 0.25 + 0.008;
+      // Ensure p0->p1 runs left-to-right when viewed from wantN
+      const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+      const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+      const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      if (wantN && (nx * wantN[0] + ny * wantN[1] + nz * wantN[2]) < 0) {
+        bSigns.addQuad(p1, p0, p3, p2, u0, v0, u1, v1, wantN);
+      } else {
+        bSigns.addQuad(p0, p1, p2, p3, u0, v0, u1, v1, wantN);
+      }
+    };
 
     for (let cIdx = 0; cIdx < RIM_CUTOUTS.length; cIdx++) {
       const cut = RIM_CUTOUTS[cIdx];
@@ -3422,14 +3444,19 @@ function buildRim(ctx) {
         }
       }
 
-      // 3) TERRACED MALL GALLERIES (4 stepped open levels, fl 0..4, y = yProm .. yTier1) + PLANTED LEDGES (fl 5 & fl 15)
+      // 3) TERRACED 10-FLOOR MALL GALLERIES (fl 0..9, y = yProm .. yTier1 = 33 m, 1/3 up wall!) + GARDEN LEDGES (fl 10 & fl 20)
       {
         const mallFloors = [
-          { y0: yProm, y1: yProm + 4.2, inset: 0.0, galW: 0.0 },
-          { y0: yProm + 4.2, y1: yProm + 7.5, inset: 2.5, galW: 3.1 },
-          { y0: yProm + 7.5, y1: yProm + 10.8, inset: 5.0, galW: 3.1 },
-          { y0: yProm + 10.8, y1: yProm + 14.1, inset: 7.5, galW: 3.1 },
-          { y0: yProm + 14.1, y1: yTier1, inset: 9.6, galW: 2.6 },
+          { y0: yProm,        y1: yProm + 4.2,  inset: 0.0,  galW: 0.0 },
+          { y0: yProm + 4.2,  y1: yProm + 7.4,  inset: 1.4,  galW: 2.8 },
+          { y0: yProm + 7.4,  y1: yProm + 10.6, inset: 2.8,  galW: 2.8 },
+          { y0: yProm + 10.6, y1: yProm + 13.8, inset: 4.2,  galW: 2.8 },
+          { y0: yProm + 13.8, y1: yProm + 17.0, inset: 5.6,  galW: 2.8 },
+          { y0: yProm + 17.0, y1: yProm + 20.2, inset: 7.0,  galW: 2.8 },
+          { y0: yProm + 20.2, y1: yProm + 23.4, inset: 8.4,  galW: 2.8 },
+          { y0: yProm + 23.4, y1: yProm + 26.6, inset: 9.8,  galW: 2.8 },
+          { y0: yProm + 26.6, y1: yProm + 29.8, inset: 11.2, galW: 2.8 },
+          { y0: yProm + 29.8, y1: yTier1,       inset: 12.6, galW: 2.6 },
         ];
         const awningPal = [
           [0.72, 0.42, 0.32], [0.36, 0.52, 0.40], [0.76, 0.62, 0.36],
@@ -3459,7 +3486,7 @@ function buildRim(ctx) {
 
             for (let fl = 0; fl < mallFloors.length; fl++) {
               const mf = mallFloors[fl];
-              const kBack = mf.inset / 10.0;
+              const kBack = mf.inset / 13.0;
               const [wA, wB] = lerpWall(kBack);
               const mx = (wA[0] + wB[0]) * 0.5, mz = (wA[1] + wB[1]) * 0.5;
               const fh = mf.y1 - mf.y0;
@@ -3479,27 +3506,41 @@ function buildRim(ctx) {
               const sB = [wA[0] + (wB[0] - wA[0]) * (1 - insetX) + wN[0] * 0.14, wA[1] + (wB[1] - wA[1]) * (1 - insetX) + wN[2] * 0.14];
               bGlow.addQuad([sA[0], mf.y0 + 0.35, sA[1]], [sB[0], mf.y0 + 0.35, sB[1]], [sB[0], mf.y1 - 0.55, sB[1]], [sA[0], mf.y1 - 0.55, sA[1]], gR, gG, gB, wN);
 
-              // Muted fabric shop awning on ground & 2nd floor (~55% of bays)
-              if (fl <= 1 && hSeed > 0.42) {
+              // Sleek Year-2200 architectural fascia shop sign blades across the 10-floor mall (clean rhythm, not busy)
+              const wantSign = (fl <= 2 && ((i + fl) % 2 === 0 || (fl === 0 && hSeed > 0.35)))
+                            || (fl >= 3 && fl <= 8 && (fl % 2 === 0) && ((i + fl) % 3 === 0));
+              if (wantSign && i >= 1 && i <= CANYON_SEG_N - 2) {
+                const signCell = fl <= 1
+                  ? (Math.floor(hSeed * 37 + i) % 8)          // Lower floors: eateries & markets (cells 0..7)
+                  : (8 + (Math.floor(hSeed * 29 + i + fl) % 7)); // Upper mall floors: botanica, books, studio, sound hall (8..14)
+                const yS0 = mf.y1 - 0.56, yS1 = mf.y1 - 0.04;
+                const sOff = 0.22;
+                const sgA = [wA[0] + (wB[0] - wA[0]) * 0.14 + wN[0] * sOff, wA[1] + (wB[1] - wA[1]) * 0.14 + wN[2] * sOff];
+                const sgB = [wA[0] + (wB[0] - wA[0]) * 0.86 + wN[0] * sOff, wA[1] + (wB[1] - wA[1]) * 0.86 + wN[2] * sOff];
+                addSignQuad([sgA[0], yS0, sgA[1]], [sgB[0], yS0, sgB[1]], [sgB[0], yS1, sgB[1]], [sgA[0], yS1, sgA[1]], signCell, wN);
+              }
+
+              // Sculptural thin architectural canopy blade on Ground Floor & Floor 1 (replaces rustic awnings)
+              if (fl <= 1 && hSeed > 0.45) {
                 const aw = awningPal[Math.floor(hSeed * 19) % awningPal.length];
-                const yAw = mf.y1 - 0.38;
-                const dAw = fl === 0 ? 1.7 : 1.1;
+                const yAw = mf.y1 - 0.52;
+                const dAw = fl === 0 ? 1.55 : 0.95;
                 bArch.addQuad(
                   [sA[0], yAw, sA[1]], [sB[0], yAw, sB[1]],
-                  [sB[0] + wN[0] * dAw, yAw - 0.42, sB[1] + wN[2] * dAw],
-                  [sA[0] + wN[0] * dAw, yAw - 0.42, sA[1] + wN[2] * dAw],
-                  aw[0], aw[1], aw[2], [0, 1, 0]
+                  [sB[0] + wN[0] * dAw, yAw - 0.14, sB[1] + wN[2] * dAw],
+                  [sA[0] + wN[0] * dAw, yAw - 0.14, sA[1] + wN[2] * dAw],
+                  aw[0] * 0.9 + 0.08, aw[1] * 0.9 + 0.08, aw[2] * 0.9 + 0.08, [0, 1, 0]
                 );
               }
 
-              // Open cantilevered walkway gallery slab, warm timber soffit, glass rail & recessed warm cove light
+              // Open cantilevered walkway gallery slab, warm timber soffit, glass rail, terracotta planters & cascading vines
               if (fl > 0) {
-                const kFront = Math.max(0, (mf.inset - mf.galW) / 10.0);
+                const kFront = Math.max(0, (mf.inset - mf.galW) / 13.0);
                 const [gA, gB] = lerpWall(kFront);
-                // Top walking deck + warm timber soffit + front fascia
-                bArch.addQuad([wA[0], mf.y0, wA[1]], [wB[0], mf.y0, wB[1]], [gB[0], mf.y0, gB[1]], [gA[0], mf.y0, gA[1]], 0.76, 0.72, 0.66, [0, 1, 0]);
-                bArch.addQuad([wA[0], mf.y0 - 0.32, wA[1]], [gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [wB[0], mf.y0 - 0.32, wB[1]], 0.52, 0.37, 0.24, [0, -1, 0]);
-                bArch.addQuad([gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [gB[0], mf.y0 + 0.08, gB[1]], [gA[0], mf.y0 + 0.08, gA[1]], 0.64, 0.60, 0.55, wN);
+                // Top walking deck + warm timber soffit + warm limestone front fascia
+                bArch.addQuad([wA[0], mf.y0, wA[1]], [wB[0], mf.y0, wB[1]], [gB[0], mf.y0, gB[1]], [gA[0], mf.y0, gA[1]], 0.78, 0.74, 0.67, [0, 1, 0]);
+                bArch.addQuad([wA[0], mf.y0 - 0.32, wA[1]], [gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [wB[0], mf.y0 - 0.32, wB[1]], 0.55, 0.40, 0.26, [0, -1, 0]);
+                bArch.addQuad([gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [gB[0], mf.y0 + 0.08, gB[1]], [gA[0], mf.y0 + 0.08, gA[1]], 0.72, 0.68, 0.61, wN);
                 // Calm warm recessed linear glow strip tucked along gallery edge
                 bGlow.addQuad(
                   [gA[0] + wN[0] * 0.05, mf.y0 - 0.24, gA[1] + wN[2] * 0.05],
@@ -3511,6 +3552,18 @@ function buildRim(ctx) {
                 // Slim dark bronze handrail + glass balustrade
                 bArch.addBeam(gA[0], mf.y0 + 1.08, gA[1], gB[0], mf.y0 + 1.08, gB[1], 0.09, 0.08, 0.25, 0.27, 0.30);
                 bGlass.addQuad([gA[0], mf.y0 + 0.08, gA[1]], [gB[0], mf.y0 + 0.08, gB[1]], [gB[0], mf.y0 + 1.04, gB[1]], [gA[0], mf.y0 + 1.04, gA[1]], 0, 0, 1, 1, wN);
+
+                // Singapore-garden overflowing terracotta planter box + gently swaying cascading vines along gallery edges
+                if (i >= 1 && i <= CANYON_SEG_N - 2 && ((i + fl * 2) % 3 === 0)) {
+                  const gxM = (gA[0] + gB[0]) * 0.5 + wN[0] * 0.28;
+                  const gzM = (gA[1] + gB[1]) * 0.5 + wN[2] * 0.28;
+                  bArch.addBox(gxM, mf.y0 + 0.24, gzM, segLen * 0.55, 0.34, 0.42, segAng, 0.68, 0.41, 0.29); // terracotta trough
+                  vineSpecs.push({
+                    x: gxM + wN[0] * 0.14, y: mf.y0 + 0.34, z: gzM + wN[2] * 0.14,
+                    rotY: segAng, len: 1.2 + rimHash01(i, fl + side * 13, 941) * 1.55,
+                    wid: segLen * 0.48, seed: rimHash01(i, fl, 947),
+                  });
+                }
               }
             }
 
@@ -3608,15 +3661,15 @@ function buildRim(ctx) {
         buildMouthBridge(21, t2, 10.5);
       }
 
-      // 5) THREE GRACEFUL ARCHED INTERIOR MALL FOOTBRIDGES (open entrance vista s = 0..78 m, slim arched crossings deeper in)
+      // 5) THREE GRACEFUL ARCHED INTERIOR MALL FOOTBRIDGES (soaring across the 10-floor vertical mall at fl 4, 6, 8!)
       {
         const mallBridges = [
-          { sL: 84, sR: 76, fl: 3 },
-          { sL: 124, sR: 134, fl: 4 },
-          { sL: 168, sR: 160, fl: 3 },
+          { sL: 84, sR: 76, fl: 4 },
+          { sL: 124, sR: 134, fl: 6 },
+          { sL: 168, sR: 160, fl: 8 },
         ];
-        const yOfFl = (fl) => yProm + (fl === 1 ? 4.2 : 4.2 + (fl - 1) * 3.3);
-        const insetOfFl = (fl) => fl * 2.5 - 2.6;
+        const yOfFl = (fl) => yProm + (fl === 0 ? 0 : 4.2 + (fl - 1) * 3.2);
+        const insetOfFl = (fl) => Math.max(0, fl * 1.4 - 2.2);
         for (const br of mallBridges) {
           const yBase = yOfFl(br.fl);
           const off = insetOfFl(br.fl);
@@ -3638,6 +3691,15 @@ function buildRim(ctx) {
               bArch.addBeam(a0[0] + ox, y0 + 1.05, a0[1] + oz, a1[0] + ox, y1 + 1.05, a1[1] + oz, 0.08, 0.07, 0.24, 0.26, 0.29);
               bGlass.addQuad([a0[0] + ox, y0 + 0.05, a0[1] + oz], [a1[0] + ox, y1 + 0.05, a1[1] + oz], [a1[0] + ox, y1 + 1.02, a1[1] + oz], [a0[0] + ox, y0 + 1.02, a0[1] + oz]);
               bGlow.addQuad([a0[0] + ox, y0 - 0.30, a0[1] + oz], [a1[0] + ox, y1 - 0.30, a1[1] + oz], [a1[0] + ox, y1 - 0.18, a1[1] + oz], [a0[0] + ox, y0 - 0.18, a0[1] + oz], 0.90, 0.72, 0.42);
+              // Cascading Singapore-garden greenery trailing gracefully off the arched footbridges
+              if (k >= 2 && k <= BSEGS - 3 && k % 3 === 0) {
+                const vx = (a0[0] + a1[0]) * 0.5 + ox * 1.06, vz = (a0[1] + a1[1]) * 0.5 + oz * 1.06;
+                const vy = (y0 + y1) * 0.5 + 0.1;
+                vineSpecs.push({
+                  x: vx, y: vy, z: vz, rotY: Math.atan2(-dz, dx),
+                  len: 1.4 + rimHash01(k, br.fl + sg * 7, 967) * 1.3, wid: 2.8, seed: rimHash01(k, br.sL, 971),
+                });
+              }
             }
           }
         }
@@ -3745,6 +3807,10 @@ function buildRim(ctx) {
             bArch.addBox(pF[0], (yPlat + ySpring) * 0.5, pF[1], 1.4, ySpring - yPlat, 1.4, cut.aCenter, 0.24, 0.27, 0.32);
           }
         }
+        // Warm travertine limestone spandrel wall behind the 3 cathedral arches (eliminates any dark corner voids!)
+        const spL = cut.toXZ(sBack + 0.1, tcSt - hwSt - 13.5), spR = cut.toXZ(sBack + 0.1, tcSt + hwSt + 13.5);
+        bArch.addQuad([spL[0], yProm, spL[1]], [spR[0], yProm, spR[1]], [spR[0], yStationTop, spR[1]], [spL[0], yStationTop, spL[1]], 0.74, 0.70, 0.63, [cut.ux, 0, cut.uz]);
+
         // Horizontal entablature beam capping the 3 grand arches cleanly at yStationTop
         const entL = cut.toXZ(sFront + 0.4, tcSt - hwSt), entR = cut.toXZ(sFront + 0.4, tcSt + hwSt);
         bArch.addBeam(entL[0], yStationTop - 0.5, entL[1], entR[0], yStationTop - 0.5, entR[1], 2.2, 1.4, 0.34, 0.36, 0.40);
@@ -3773,90 +3839,301 @@ function buildRim(ctx) {
         }
       }
 
-      // 8) ENTRANCE PLAZA PAVILIONS, CENTRAL LINEAR GARDEN / WATER RIBBON, LAMPS, TREES & LANTERN GARLANDS
+      // 8) SOUTH MARKET — FUTURISTIC MEDITERRANEAN × SINGAPORE GARDEN (3 Rhythmic Zones + Water Pavilion + Motion)
       {
-        // Two sculpted timber-and-glass entrance cafe pavilions flanking the wide mouth (s = 24 m, t = ±34 m)
+        const rotC = cut.aCenter;
+
+        // Helper: sleek Year-2200 cantilevered curved white-and-bronze shade petal over dining terraces
+        const addShadePetal = (cx, yBase, cz, dirOut, scale = 1.0) => {
+          const ca = Math.cos(dirOut), sa = Math.sin(dirOut);
+          const ptL = (lx, ly, lz) => [cx + lx * ca + lz * sa, yBase + ly, cz - lx * sa + lz * ca];
+          // Slim angled bronze mast rising to curved translucent floating canopy petal
+          bArch.addBeam(...ptL(0, 0, 0), ...ptL(0.45 * scale, 3.15 * scale, 0), 0.14 * scale, 0.14 * scale, 0.28, 0.26, 0.24);
+          const ribs = [[-1.6, 2.95], [-0.8, 3.28], [0.2, 3.42], [1.3, 3.30], [2.2, 2.98]];
+          for (let k = 0; k < ribs.length - 1; k++) {
+            const [x0, y0] = ribs[k], [x1, y1] = ribs[k + 1];
+            const w0 = (1.55 - Math.abs(k - 2) * 0.22) * scale;
+            const w1 = (1.55 - Math.abs(k - 1) * 0.22) * scale;
+            bArch.addQuad(ptL(x0 * scale, y0 * scale, -w0), ptL(x1 * scale, y1 * scale, -w1), ptL(x1 * scale, y1 * scale, w1), ptL(x0 * scale, y0 * scale, w0), 0.92, 0.89, 0.82, [0, 1, 0]);
+            bArch.addQuad(ptL(x0 * scale, (y0 - 0.06) * scale, -w0), ptL(x0 * scale, (y0 - 0.06) * scale, w0), ptL(x1 * scale, (y1 - 0.06) * scale, w1), ptL(x1 * scale, (y1 - 0.06) * scale, -w1), 0.82, 0.77, 0.68, [0, -1, 0]);
+            // Thin bronze spine rib + warm subtle underside glow line
+            bArch.addBeam(...ptL(x0 * scale, (y0 - 0.05) * scale, 0), ...ptL(x1 * scale, (y1 - 0.05) * scale, 0), 0.10 * scale, 0.08 * scale, 0.30, 0.27, 0.23);
+          }
+          bGlow.addPrism(...ptL(0.25 * scale, 3.22 * scale, 0).slice(0, 1), yBase + 3.20 * scale, yBase + 3.28 * scale, ptL(0.25 * scale, 3.22 * scale, 0)[2], 0.38 * scale, 0.38 * scale, 8, 1.0, 0.82, 0.50, true, true);
+        };
+
+        // Helper: minimalist futuristic cafe table + 2 curved seats + tiny warm glowing table lamp + seated diners
+        const addCafeSet = (tx, yBase, tz, rotT, seed) => {
+          // Travertine pedestal + pale oak round tabletop + tiny glowing brass table lamp
+          bArch.addPrism(tx, yBase, yBase + 0.72, tz, 0.14, 0.09, 6, 0.30, 0.29, 0.28, false, false);
+          bArch.addPrism(tx, yBase + 0.72, yBase + 0.78, tz, 0.56, 0.56, 10, 0.82, 0.76, 0.65, true, true);
+          bGlow.addPrism(tx, yBase + 0.79, yBase + 0.96, tz, 0.075, 0.055, 6, 1.0, 0.80, 0.46, true, true);
+          for (const sg of [-1, 1]) {
+            const ang = rotT + (sg > 0 ? 0 : PI);
+            const cx = tx + Math.cos(ang) * 0.88, cz = tz - Math.sin(ang) * 0.88;
+            bArch.addPrism(cx, yBase, yBase + 0.44, cz, 0.22, 0.24, 7, 0.62, 0.44, 0.32, true, false);
+            bArch.addBox(cx + Math.cos(ang) * 0.20, yBase + 0.66, cz - Math.sin(ang) * 0.20, 0.08, 0.42, 0.46, ang, 0.56, 0.39, 0.28);
+            if (rimHash01(Math.round(tx), Math.round(tz) + sg * 17, 983) < 0.72) {
+              seatedSpecs.push({ x: cx, y: yBase + 0.44, z: cz, rotY: ang + PI, seed: seed + sg * 0.37 });
+            }
+          }
+        };
+
+        // Helper: sleek limestone-and-bronze Wayfinding Totem ("SOUTH MARKET · TRAMS")
+        const addTotem = (tx, tz, rotT) => {
+          bArch.addBox(tx, yProm + 1.85, tz, 0.42, 3.7, 1.35, rotT, 0.78, 0.74, 0.66);
+          bArch.addBox(tx, yProm + 3.75, tz, 0.48, 0.14, 1.42, rotT, 0.26, 0.28, 0.32);
+          bGlow.addBox(tx, yProm + 3.55, tz, 0.46, 0.14, 1.38, rotT, 0.96, 0.78, 0.44);
+          const ca = Math.cos(rotT), sa = Math.sin(rotT);
+          const pOff = (lx, ly, lz) => [tx + lx * ca + lz * sa, yProm + ly, tz - lx * sa + lz * ca];
+          addSignQuad(pOff(0.24, 2.25, -0.60), pOff(0.24, 2.25, 0.60), pOff(0.24, 3.25, 0.60), pOff(0.24, 3.25, -0.60), 15, [ca, 0, -sa]);
+          addSignQuad(pOff(-0.24, 2.25, 0.60), pOff(-0.24, 2.25, -0.60), pOff(-0.24, 3.25, -0.60), pOff(-0.24, 3.25, 0.60), 15, [-ca, 0, sa]);
+        };
+
+        // --- ZONE 3: OUTER SUNLIT ARRIVAL PLAZA (s = 8..58 m, flaring wide to 190 m facing Earth) ---
+        // Two futuristic curved Mediterranean garden food pavilions (s = 25 m, t = ±35 m)
         for (const sg of [-1, 1]) {
-          const [px, pz] = cut.toXZ(24.0, sg * 34.0);
-          // Timber pergola canopy + 6 slim columns + warm glowing cafe core + glass roof
-          bArch.addBox(px, yProm + 4.3, pz, 11.0, 0.35, 16.0, cut.aCenter, 0.52, 0.37, 0.24);
-          bGlass.addBox(px, yProm + 4.55, pz, 10.6, 0.10, 15.6, cut.aCenter);
-          for (const dx of [-4.6, 4.6]) {
-            for (const dz of [-6.8, 0, 6.8]) {
-              const [cxP, czP] = cut.toXZ(24.0 + dx, sg * 34.0 + dz);
-              bArch.addBox(cxP, yProm + 2.15, czP, 0.28, 4.3, 0.28, cut.aCenter, 0.26, 0.28, 0.32);
-            }
+          const [px, pz] = cut.toXZ(25.0, sg * 35.0);
+          // Raised pale-limestone circular terrace plinth
+          bArch.addPrism(px, yProm, yProm + 0.24, pz, 9.2, 9.0, 16, 0.80, 0.76, 0.69, true, false);
+          // Sculptural curved floating roof wing (2-tier Mediterranean timber soffit + glass skylight crown)
+          bArch.addPrism(px, yProm + 4.35, yProm + 4.65, pz, 8.8, 7.6, 16, 0.86, 0.82, 0.74, true, true);
+          bArch.addPrism(px, yProm + 4.22, yProm + 4.38, pz, 8.4, 8.4, 16, 0.56, 0.41, 0.27, false, true);
+          bGlow.addPrism(px, yProm + 4.18, yProm + 4.28, pz, 5.2, 5.2, 14, 1.0, 0.82, 0.48, false, true);
+          // 6 slim flaring bronze structural columns around perimeter
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * PI2 + 0.25;
+            const cxP = px + Math.cos(ang) * 6.8, czP = pz - Math.sin(ang) * 6.8;
+            bArch.addPrism(cxP, yProm + 0.24, yProm + 4.35, czP, 0.22, 0.16, 6, 0.28, 0.27, 0.26, false, false);
           }
-          // Warm central counter kiosk inside pavilion
-          bArch.addBox(px, yProm + 1.5, pz, 4.2, 3.0, 7.5, cut.aCenter, 0.68, 0.62, 0.54);
-          bGlow.addBox(px, yProm + 2.2, pz, 4.35, 1.3, 7.65, cut.aCenter, 0.94, 0.76, 0.46);
+          // Warm travertine curved central eatery bar counter + warm glowing menu canopy
+          bArch.addPrism(px, yProm + 0.24, yProm + 1.35, pz, 3.6, 3.7, 12, 0.78, 0.72, 0.64, true, false);
+          bArch.addPrism(px, yProm + 1.35, yProm + 1.48, pz, 3.85, 3.85, 12, 0.68, 0.44, 0.30, true, false); // terracotta bar top
+          bGlow.addPrism(px, yProm + 1.55, yProm + 2.85, pz, 2.35, 2.35, 10, 0.96, 0.78, 0.48, true, false);
+          // Floating backlit sign fascia facing central plaza
+          const [sfA, sfB] = [cut.toXZ(21.5, sg * 27.0), cut.toXZ(28.5, sg * 27.0)];
+          const fN = [-sg * cut.tx, 0, -sg * cut.tz];
+          addSignQuad([sfA[0], yProm + 3.65, sfA[1]], [sfB[0], yProm + 3.65, sfB[1]], [sfB[0], yProm + 4.35, sfB[1]], [sfA[0], yProm + 4.35, sfA[1]], sg < 0 ? 4 : 6, fN);
+          // 3 cafe dining sets tucked under the glowing pavilion wing
+          for (let k = 0; k < 3; k++) {
+            const ang = (k / 3) * PI2 + 0.6;
+            addCafeSet(px + Math.cos(ang) * 5.8, yProm + 0.24, pz - Math.sin(ang) * 5.8, ang, k + sg * 3);
+          }
         }
-
-        // Raised curbed planter islands + trees & benches at entrance plaza (s = 14 & 42 m, t = ±18 m)
-        for (const [sPl, tPl, rad] of [[15, -20, 5.4], [15, 20, 5.4], [44, -18, 4.6], [44, 18, 4.6]]) {
+        // Entrance plaza sculpted limestone planter islands with olive/Mediterranean trees + curved stone seating
+        for (const [sPl, tPl, rad] of [[15, -20, 5.2], [15, 20, 5.2], [44, -19, 4.5], [44, 19, 4.5]]) {
           const [gx, gz] = cut.toXZ(sPl, cut.tCenterAt(sPl) + tPl);
-          bArch.addPrism(gx, yProm, yProm + 0.38, gz, rad + 0.45, rad + 0.38, 10, 0.70, 0.67, 0.61, true, false);
-          bArch.addPrism(gx, yProm + 0.34, yProm + 0.46, gz, rad, rad - 0.1, 10, 0.24, 0.47, 0.20, true, false);
-          treeTransforms.push([gx, yProm + 0.42, gz, 1.05 + rimHash01(sPl, tPl, 601) * 0.25, rimHash01(sPl, tPl, 607) * PI2, 0.55]);
-          // Flanking benches facing the central arrival vista
-          const [bx, bz] = cut.toXZ(sPl, cut.tCenterAt(sPl) + tPl - Math.sign(tPl) * (rad + 1.4));
-          bArch.addBox(bx, yProm + 0.46, bz, 2.4, 0.10, 0.58, cut.aCenter, 0.54, 0.38, 0.24);
-          bArch.addBox(bx, yProm + 0.22, bz, 2.0, 0.44, 0.44, cut.aCenter, 0.24, 0.26, 0.29);
+          bArch.addPrism(gx, yProm, yProm + 0.48, gz, rad + 0.55, rad + 0.45, 12, 0.80, 0.76, 0.69, true, false);
+          bArch.addPrism(gx, yProm + 0.44, yProm + 0.56, gz, rad, rad - 0.1, 12, 0.25, 0.48, 0.21, true, false);
+          // Terracotta accent pots around tree base
+          bArch.addPrism(gx + 2.1, yProm + 0.48, yProm + 1.05, gz - 1.4, 0.55, 0.68, 8, 0.72, 0.42, 0.30, true, false);
+          treeTransforms.push([gx, yProm + 0.50, gz, 1.08 + rimHash01(sPl, tPl, 601) * 0.24, rimHash01(sPl, tPl, 607) * PI2, 0.55, 0.92]);
+        }
+        // Sleek entrance Wayfinding Totem on right plaza edge (s = 12 m, t = +28 m)
+        {
+          const [txP, tzP] = cut.toXZ(12.0, 28.0);
+          addTotem(txP, tzP, rotC + 0.35);
         }
 
-        // Central linear reflecting water channel & garden ribbon curving down mid-canyon (s = 58..184 m)
-        const W_SEGS = 22;
-        for (let k = 0; k < W_SEGS; k++) {
-          const s0 = 58.0 + (k / W_SEGS) * 126.0;
-          const s1 = 58.0 + ((k + 1) / W_SEGS) * 126.0;
-          const tc0 = cut.tCenterAt(s0), tc1 = cut.tCenterAt(s1);
-          const pL0 = cut.toXZ(s0, tc0 - 2.8), pR0 = cut.toXZ(s0, tc0 + 2.8);
-          const pL1 = cut.toXZ(s1, tc1 - 2.8), pR1 = cut.toXZ(s1, tc1 + 2.8);
-          const cL0 = cut.toXZ(s0, tc0 - 3.35), cR0 = cut.toXZ(s0, tc0 + 3.35);
-          const cL1 = cut.toXZ(s1, tc1 - 3.35), cR1 = cut.toXZ(s1, tc1 + 3.35);
-          // Calm dark teal-blue reflecting water surface + low pale stone curbs
-          bArch.addQuad([pL0[0], yProm + 0.22, pL0[1]], [pR0[0], yProm + 0.22, pR0[1]], [pR1[0], yProm + 0.22, pR1[1]], [pL1[0], yProm + 0.22, pL1[1]], 0.14, 0.28, 0.34, [0, 1, 0]);
-          bArch.addBeam(cL0[0], yProm + 0.22, cL0[1], cL1[0], yProm + 0.22, cL1[1], 0.58, 0.44, 0.72, 0.69, 0.63);
-          bArch.addBeam(cR0[0], yProm + 0.22, cR0[1], cR1[0], yProm + 0.22, cR1[1], 0.58, 0.44, 0.72, 0.69, 0.63);
-
-          // Low timber foot-crossings over the water channel at k = 4, 11, 17
-          if (k === 4 || k === 11 || k === 17) {
-            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
-            const [bx, bz] = cut.toXZ(sM, tcM);
-            bArch.addBox(bx, yProm + 0.46, bz, 3.6, 0.22, 7.6, cut.aCenter, 0.56, 0.40, 0.26);
+        // --- ZONE 2: MID DINING & GARDEN HEART (s = 58..168 m) ---
+        // A) THE CENTERPIECE: Mid-Canyon Reflecting Water Pavilion & Hero Tree Oculus (s = 115 m)
+        const sHub = 115.0, tcHub = cut.tCenterAt(sHub);
+        const [hx, hz] = cut.toXZ(sHub, tcHub);
+        const R_POOL = 8.6; // 17.2 m circular reflecting water basin!
+        {
+          // Outer pale-limestone pool coping ring (yProm .. yProm + 0.46)
+          const N_P = 28;
+          for (let k = 0; k < N_P; k++) {
+            const a0 = (k / N_P) * PI2, a1 = ((k + 1) / N_P) * PI2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+            // Circular animated water surface (aExtra.x = 1 marks radial basin ripples from center!)
+            bWater.addQuad(
+              [hx, yProm + 0.26, hz],
+              [hx + c0 * R_POOL, yProm + 0.26, hz - s0 * R_POOL],
+              [hx + c1 * R_POOL, yProm + 0.26, hz - s1 * R_POOL],
+              [hx, yProm + 0.26, hz],
+              0.5, 0.5, 1.0, 1.0, [0, 1, 0], [1, hx, hz, R_POOL]
+            );
+            // Pale limestone curb around basin (skip tiny gaps where the north/south canal enters)
+            const ox0 = hx + c0 * (R_POOL + 0.35), oz0 = hz - s0 * (R_POOL + 0.35);
+            const ox1 = hx + c1 * (R_POOL + 0.35), oz1 = hz - s1 * (R_POOL + 0.35);
+            bArch.addBeam(ox0, yProm + 0.24, oz0, ox1, yProm + 0.24, oz1, 0.72, 0.48, 0.80, 0.76, 0.69);
           }
+          // Floating circular travertine island terrace in pool center (radius 4.6 m) + curved stone benches
+          bArch.addPrism(hx, yProm, yProm + 0.44, hz, 4.8, 4.65, 18, 0.82, 0.78, 0.71, true, false);
+          bArch.addPrism(hx, yProm + 0.44, yProm + 0.78, hz, 2.35, 2.25, 14, 0.76, 0.72, 0.65, true, false);
+          bArch.addPrism(hx, yProm + 0.74, yProm + 0.86, hz, 2.05, 2.0, 14, 0.25, 0.48, 0.21, true, false);
+          // Warm low underwater amber rim glow around island base
+          bGlow.addPrism(hx, yProm + 0.28, yProm + 0.38, hz, 4.84, 4.84, 18, 0.96, 0.78, 0.45, false, false);
+          // Two wide warm-oak & bronze footbridges connecting the island to both boulevards (±t)
+          for (const sg of [-1, 1]) {
+            const [b0x, b0z] = cut.toXZ(sHub, tcHub + sg * 4.5);
+            const [b1x, b1z] = cut.toXZ(sHub, tcHub + sg * (R_POOL + 0.7));
+            bArch.addBeam(b0x, yProm + 0.46, b0z, b1x, yProm + 0.46, b1z, 3.2, 0.22, 0.62, 0.46, 0.30);
+          }
+          // Sculptural Year-2200 Curved Bronze-and-Glass Oculus Canopy arching 6 m overhead (14 m outer, 5.4 m open oculus!)
+          const R_OUT = 7.2, R_OC = 2.75, Y_CAN = yProm + 5.8;
+          const N_CAN = 20;
+          for (let k = 0; k < N_CAN; k++) {
+            const a0 = (k / N_CAN) * PI2, a1 = ((k + 1) / N_CAN) * PI2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const pO0 = [hx + c0 * R_OUT, Y_CAN - 0.65, hz - s0 * R_OUT];
+            const pO1 = [hx + c1 * R_OUT, Y_CAN - 0.65, hz - s1 * R_OUT];
+            const pI0 = [hx + c0 * R_OC, Y_CAN + 0.35, hz - s0 * R_OC];
+            const pI1 = [hx + c1 * R_OC, Y_CAN + 0.35, hz - s1 * R_OC];
+            // Translucent frosted glass canopy ring + outer/inner bronze structural torus rings + warm glowing inner halo!
+            bGlass.addQuad(pO0, pO1, pI1, pI0);
+            bArch.addBeam(...pO0, ...pO1, 0.28, 0.24, 0.32, 0.29, 0.25);
+            bArch.addBeam(...pI0, ...pI1, 0.24, 0.22, 0.34, 0.31, 0.26);
+            bGlow.addQuad([pI0[0], pI0[1] - 0.16, pI0[2]], [pI1[0], pI1[1] - 0.16, pI1[2]], [pI1[0], pI1[1] - 0.02, pI1[2]], [pI0[0], pI0[1] - 0.02, pI0[2]], 1.0, 0.82, 0.48);
+          }
+          // 6 slim curving sculptural bronze ribs supporting the oculus canopy from the island edge
+          for (let k = 0; k < 6; k++) {
+            const ang = (k / 6) * PI2 + 0.52;
+            const cs = Math.cos(ang), sn = Math.sin(ang);
+            const pBase = [hx + cs * 4.3, yProm + 0.44, hz - sn * 4.3];
+            const pMid = [hx + cs * 5.6, yProm + 3.4, hz - sn * 5.6];
+            const pTop = [hx + cs * R_OUT, Y_CAN - 0.65, hz - sn * R_OUT];
+            const pIn = [hx + cs * R_OC, Y_CAN + 0.35, hz - sn * R_OC];
+            bArch.addBeam(...pBase, ...pMid, 0.24, 0.24, 0.28, 0.26, 0.24);
+            bArch.addBeam(...pMid, ...pTop, 0.20, 0.20, 0.28, 0.26, 0.24);
+            bArch.addBeam(...pTop, ...pIn, 0.18, 0.18, 0.30, 0.28, 0.25);
+          }
+          // ONE GRAND HERO MEDITERRANEAN OLIVE/GARDEN TREE rising straight up through the sunlit oculus!
+          treeTransforms.push([hx, yProm + 0.80, hz, 1.92, 0.8, 0.62, 0.96]);
+        }
 
-          // Alternating boulevard trees & warm garden lamp posts flanking the water ribbon
-          if (k % 3 === 1) {
-            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
-            for (const sg of [-1, 1]) {
-              const [txP, tzP] = cut.toXZ(sM, tcM + sg * 6.2);
-              bArch.addPrism(txP, yProm, yProm + 0.34, tzP, 1.35, 1.25, 8, 0.68, 0.65, 0.60, true, false);
-              treeTransforms.push([txP, yProm + 0.30, tzP, 0.78 + rimHash01(k, sg, 631) * 0.28, rimHash01(k, sg, 637) * PI2, 0.45]);
+        // B) Curving Reflecting Water Canal (s = 58..106.5 m and s = 123.5..184 m — seamlessly feeds the circular basin!)
+        const canalRuns = [[58.0, 106.8, 9], [123.2, 184.0, 11]];
+        for (const [sStartC, sEndC, segsC] of canalRuns) {
+          for (let k = 0; k < segsC; k++) {
+            const s0 = sStartC + (k / segsC) * (sEndC - sStartC);
+            const s1 = sStartC + ((k + 1) / segsC) * (sEndC - sStartC);
+            const tc0 = cut.tCenterAt(s0), tc1 = cut.tCenterAt(s1);
+            const pL0 = cut.toXZ(s0, tc0 - 2.8), pR0 = cut.toXZ(s0, tc0 + 2.8);
+            const pL1 = cut.toXZ(s1, tc1 - 2.8), pR1 = cut.toXZ(s1, tc1 + 2.8);
+            const cL0 = cut.toXZ(s0, tc0 - 3.35), cR0 = cut.toXZ(s0, tc0 + 3.35);
+            const cL1 = cut.toXZ(s1, tc1 - 3.35), cR1 = cut.toXZ(s1, tc1 + 3.35);
+            // Animated flowing shimmering water ribbon (aExtra.x = 0 marks linear canal flow!)
+            bWater.addQuad(
+              [pL0[0], yProm + 0.24, pL0[1]], [pR0[0], yProm + 0.24, pR0[1]],
+              [pR1[0], yProm + 0.24, pR1[1]], [pL1[0], yProm + 0.24, pL1[1]],
+              0, s0 * 0.1, 1, s1 * 0.1, [0, 1, 0], [0, s0, s1, 0]
+            );
+            bArch.addBeam(cL0[0], yProm + 0.24, cL0[1], cL1[0], yProm + 0.24, cL1[1], 0.58, 0.46, 0.80, 0.76, 0.69);
+            bArch.addBeam(cR0[0], yProm + 0.24, cR0[1], cR1[0], yProm + 0.24, cR1[1], 0.58, 0.46, 0.80, 0.76, 0.69);
+
+            // Low timber foot-crossings over the north & south canal stretches
+            if (k === Math.floor(segsC * 0.5)) {
+              const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+              const [bx, bz] = cut.toXZ(sM, tcM);
+              bArch.addBox(bx, yProm + 0.46, bz, 3.6, 0.22, 7.6, rotC, 0.60, 0.44, 0.29);
             }
-          }
-          if (k % 2 === 0) {
-            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
-            for (const sg of [-1, 1]) {
-              const [lx, lz] = cut.toXZ(sM, tcM + sg * (cut.halfW0(sM) - 8.5));
-              bArch.addPrism(lx, yProm, yProm + 3.65, lz, 0.08, 0.055, 6, 0.24, 0.26, 0.28, true, false);
-              lampPositions.push([lx, yProm + 3.82, lz]);
+            // Rhythmic Mediterranean trees flanking the water ribbon (clean breathing room around the Water Pavilion)
+            if (k % 3 === 1) {
+              const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+              for (const sg of [-1, 1]) {
+                const [txP, tzP] = cut.toXZ(sM, tcM + sg * 6.2);
+                bArch.addPrism(txP, yProm, yProm + 0.36, tzP, 1.35, 1.25, 8, 0.76, 0.72, 0.65, true, false);
+                treeTransforms.push([txP, yProm + 0.32, tzP, 0.80 + rimHash01(k + Math.round(sStartC), sg, 631) * 0.26, rimHash01(k, sg, 637) * PI2, 0.45, 0.94]);
+              }
+            }
+            if (k % 2 === 0) {
+              const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+              for (const sg of [-1, 1]) {
+                const [lx, lz] = cut.toXZ(sM, tcM + sg * (cut.halfW0(sM) - 8.5));
+                bArch.addPrism(lx, yProm, yProm + 3.65, lz, 0.08, 0.055, 6, 0.24, 0.26, 0.28, true, false);
+                lampPositions.push([lx, yProm + 3.82, lz]);
+              }
             }
           }
         }
 
-        // Entrance plaza lamp posts
-        for (const [sL, tL] of [[8, -42], [8, 42], [28, -22], [28, 22], [44, -36], [44, 36], [194, -24], [194, 24]]) {
+        // C) 6 CURATED OUTDOOR DINING TERRACES (3 per side along shopfront aprons, keeping wide 16 m boulevards clear!)
+        for (const sD of [76.0, 114.0, 148.0]) {
+          const tcD = cut.tCenterAt(sD);
+          const hwD = cut.halfW0(sD);
+          for (const sg of [-1, 1]) {
+            const tDeck = tcD + sg * (hwD - 8.2);
+            const [dx, dz] = cut.toXZ(sD, tDeck);
+            // Raised warm pale-oak terrace deck + terracotta planter border curb
+            bArch.addBox(dx, yProm + 0.11, dz, 17.5, 0.22, 8.6, rotC, 0.64, 0.49, 0.34);
+            // Low terracotta planter railing framing the boulevard-facing side
+            const [pEx, pEz] = cut.toXZ(sD, tDeck - sg * 4.15);
+            bArch.addBox(pEx, yProm + 0.38, pEz, 16.8, 0.46, 0.52, rotC, 0.70, 0.43, 0.30);
+            bArch.addBox(pEx, yProm + 0.64, pEz, 16.4, 0.22, 0.44, rotC, 0.24, 0.47, 0.21);
+            // 2 sculptural Year-2200 cantilevered curved shade petals arching over the dining deck
+            for (const ds of [-4.6, 4.6]) {
+              const [pxP, pzP] = cut.toXZ(sD + ds, tDeck + sg * 2.2);
+              const dirIn = rotC + (sg > 0 ? -PI * 0.5 : PI * 0.5);
+              addShadePetal(pxP, yProm + 0.22, pzP, dirIn, 1.05);
+            }
+            // 4 minimalist bistro cafe sets with warm table lamps & seated diners
+            for (const ds of [-5.2, -1.7, 1.8, 5.2]) {
+              const [cxT, czT] = cut.toXZ(sD + ds, tDeck - sg * 0.4);
+              addCafeSet(cxT, yProm + 0.22, czT, rotC + 0.35 * sg, sD + ds * 3 + sg);
+            }
+          }
+        }
+
+        // D) 4 SCULPTURAL GLASS-RAILED ESCALATOR BAYS visibly zig-zagging all the way up Floors 0 -> 9 (1/3 of wall!)
+        for (const sEsc of [70.0, 146.0]) {
+          for (const sg of [-1, 1]) {
+            const mallYs = [yProm, yProm + 4.2, yProm + 7.4, yProm + 10.6, yProm + 13.8, yProm + 17.0, yProm + 20.2, yProm + 23.4, yProm + 26.6, yProm + 29.8];
+            const mallIns = [0.0, 1.4, 2.8, 4.2, 5.6, 7.0, 8.4, 9.8, 11.2, 12.6];
+            for (let fl = 0; fl < 9; fl++) {
+              const sA = sEsc + (fl % 2 === 0 ? -5.5 : 5.5);
+              const sB = sEsc + (fl % 2 === 0 ? 5.5 : -5.5);
+              const tA = cut.tCenterAt(sA) + sg * (cut.halfW0(sA) + mallIns[fl] - 1.2);
+              const tB = cut.tCenterAt(sB) + sg * (cut.halfW0(sB) + mallIns[fl + 1] - 1.2);
+              const pA = cut.toXZ(sA, tA), pB = cut.toXZ(sB, tB);
+              const yA = mallYs[fl] + 0.15, yB = mallYs[fl + 1] + 0.15;
+              // Dark bronze structural truss stringer + flanking translucent glass balustrades
+              bArch.addBeam(pA[0], yA - 0.35, pA[1], pB[0], yB - 0.35, pB[1], 1.75, 0.55, 0.26, 0.28, 0.32);
+              const dx = pB[0] - pA[0], dz = pB[1] - pA[1], l = Math.hypot(dx, dz) || 1;
+              const nx = (-dz / l) * 0.84, nz = (dx / l) * 0.84;
+              for (const eg of [-1, 1]) {
+                bGlass.addQuad(
+                  [pA[0] + nx * eg, yA, pA[1] + nz * eg], [pB[0] + nx * eg, yB, pB[1] + nz * eg],
+                  [pB[0] + nx * eg, yB + 1.05, pB[1] + nz * eg], [pA[0] + nx * eg, yA + 1.05, pA[1] + nz * eg]
+                );
+                bArch.addBeam(pA[0] + nx * eg, yA + 1.08, pA[1] + nz * eg, pB[0] + nx * eg, yB + 1.08, pB[1] + nz * eg, 0.08, 0.08, 0.22, 0.24, 0.27);
+              }
+              // Animated gliding escalator tread ribbon (v goes 0..1 along climb!)
+              bEsc.addQuad(
+                [pA[0] - nx * 0.78, yA + 0.05, pA[1] - nz * 0.78], [pA[0] + nx * 0.78, yA + 0.05, pA[1] + nz * 0.78],
+                [pB[0] + nx * 0.78, yB + 0.05, pB[1] + nz * 0.78], [pB[0] - nx * 0.78, yB + 0.05, pB[1] - nz * 0.78],
+                0, 0, 1, 1, [0, 1, 0]
+              );
+            }
+          }
+        }
+
+        // --- ZONE 1: BACK TRANSIT FORECOURT (s = 168..204 m — clean arrival breathing room in front of Tram Station) ---
+        {
+          // Sleek wayfinding totem off to right side (s = 186 m, t = +18 m — keeps spawn sightline 100% open!)
+          const [txB, tzB] = cut.toXZ(186.0, cut.tCenterAt(186.0) + 18.0);
+          addTotem(txB, tzB, rotC - 0.35);
+          // Two calm sculptural limestone & wood forecourt benches flanking the tram concourse
+          for (const sg of [-1, 1]) {
+            const [bx, bz] = cut.toXZ(184.0, cut.tCenterAt(184.0) + sg * 16.0);
+            bArch.addBox(bx, yProm + 0.44, bz, 4.6, 0.14, 0.75, rotC + sg * 0.25, 0.62, 0.46, 0.30);
+            bArch.addBox(bx, yProm + 0.20, bz, 4.2, 0.40, 0.62, rotC + sg * 0.25, 0.78, 0.74, 0.67);
+          }
+        }
+
+        // Entrance & forecourt warm lamp posts
+        for (const [sL, tL] of [[8, -42], [8, 42], [28, -22], [28, 22], [44, -36], [44, 36], [190, -24], [190, 24]]) {
           const [lx, lz] = cut.toXZ(sL, cut.tCenterAt(sL) + tL);
           bArch.addPrism(lx, yProm, yProm + 3.8, lz, 0.09, 0.06, 6, 0.24, 0.26, 0.28, true, false);
           lampPositions.push([lx, yProm + 3.98, lz]);
         }
 
-        // Draped warm catenary lantern garlands across the lower mall street (6 calm cosy strings!)
-        for (const sG of [42, 74, 108, 142, 174, 198]) {
+        // Draped warm catenary lantern garlands across the lower mall street (keeps Water Pavilion at s=115 wide open!)
+        for (const sG of [42, 76, 144, 174, 196]) {
           const tcG = cut.tCenterAt(sG);
-          const hwG = cut.halfW0(sG) + 4.0;
-          const yEnd = yProm + 11.4;
+          const hwG = cut.halfW0(sG) + 5.2;
+          const yEnd = yProm + 14.2;
           const L_N = 12;
           for (let m = 0; m < L_N; m++) {
             const f0 = m / L_N, f1 = (m + 1) / L_N;
@@ -3870,11 +4147,19 @@ function buildRim(ctx) {
           }
         }
 
-        // Seed 100 strolling walkers along the curving Mall Canyon boulevard!
+        // 4 slow-drifting futuristic autonomous garden/delivery micro-drones cruising high along the 10-floor mall atrium!
+        for (let d = 0; d < 4; d++) {
+          droneSpecs.push({
+            cut, phase: d * 0.25, speed: (d & 1 ? 1 : -1) * (0.011 + d * 0.002),
+            laneSide: d < 2 ? -1 : 1, alt: yProm + 22.0 + (d % 2) * 7.0,
+          });
+        }
+
+        // Seed 100 strolling walkers along the wide unobstructed boulevard lanes (staying cleanly clear of the 17 m Water Pavilion & dining decks!)
         const rCW = rng(3105 + cIdx);
         for (let w = 0; w < 100; w++) {
           const side = rCW() < 0.5 ? -1 : 1;
-          const laneFrac = 0.24 + rCW() * 0.56; // walks cleanly between water ribbon and shopfronts
+          const laneFrac = 0.34 + rCW() * 0.28; // |t| ~ 14..26 m: right down the wide open promenades!
           canyonWalkSpecs.push({
             cut, phase: rCW(), speed: (rCW() < 0.5 ? 1 : -1) * (0.0045 + rCW() * 0.003),
             laneT: side * laneFrac, scale: 0.9 + rCW() * 0.18,
@@ -3929,9 +4214,9 @@ function buildRim(ctx) {
               float coordX = vCGP.x * 0.72 + vCGP.z * 0.69;
               float px = fwidth(coordX) + fwidth(h);
               float aa = clamp(px * 0.45, 0.0, 1.0);
-              // Vertical dark bronze mullions (~2.1 m pitch) + horizontal transom bar on each shop/station level
+              // Vertical dark bronze mullions (~2.1 m pitch) + horizontal transom bar on each of the 10 mall/station levels
               float uP = fract(coordX / 2.1);
-              float vP = h < 16.6 ? fract((h < 4.2 ? h / 4.2 : (h - 4.2) / 3.3)) : fract((h - 6.6) / 3.8);
+              float vP = h < 33.2 ? fract((h < 4.2 ? h / 4.2 : (h - 4.2) / 3.2)) : fract((h - 6.6) / 3.8);
               float mX = (1.0 - smoothstep(0.025, 0.055 + aa * 0.05, min(uP, 1.0 - uP))) * (1.0 - aa * 0.65);
               float mY = (1.0 - smoothstep(0.025, 0.055 + aa * 0.05, abs(vP - 0.76))) * (1.0 - aa * 0.65);
               float mull = clamp(max(mX, mY), 0.0, 1.0);
@@ -3965,6 +4250,284 @@ function buildRim(ctx) {
     }), "canyonGlass", kU);
     addRim(new THREE.Mesh(bGlass.finish(), canyonGlassMat), 1, midGroup);
 
+    // 1) FUTURISTIC-EDITORIAL BACKLIT SHOP SIGN ATLAS (4x4 = 16 clean Year-2200 Mediterranean/Rim signs, 1 draw call!)
+    {
+      const signTex = canvasTex(2048, 512, (g, w, h) => {
+        const cw = w / 4, ch = h / 4;
+        const labels = [
+          ["SOLAR BAKERY", "WARM HEARTH · GRAIN", "#232528", "#e8c48a"],
+          ["CITRUS & SEA", "MEDITERRANEAN KITCHEN", "#273138", "#f0cca0"],
+          ["OLIVE ROOM", "TERRACE DINING", "#2a2d26", "#dcd2b2"],
+          ["HYDRO MARKET", "FRESH PRODUCE · HERBS", "#233029", "#c8e0b8"],
+          ["ROASTERY", "ESPRESSO · PASTRY", "#2b2420", "#eec68a"],
+          ["NOODLE LAB", "BROTH · HAND-PULLED", "#262830", "#f0c88c"],
+          ["TEA PAVILION", "BOTANICAL INFUSIONS", "#25302d", "#cfe2c8"],
+          ["NIGHT BISTRO", "SMALL PLATES · WINE", "#2c2224", "#efc094"],
+          ["BOTANICA", "INDOOR TREES · TERRARIUMS", "#212e26", "#c2e0b4"],
+          ["ARCHIVE BOOKS", "PRINTS · READING ROOM", "#26262a", "#e4d8c0"],
+          ["GLASS STUDIO", "LIGHTING · CERAMICS", "#242c34", "#d6e2ec"],
+          ["SOUND HALL", "ACOUSTIC LOUNGE", "#2a2630", "#e6d2b8"],
+          ["ATELIER", "TEXTILES · TAILORING", "#2b2824", "#e6d8be"],
+          ["OPTIC", "LENSES · INSTRUMENTS", "#222830", "#d4e0ea"],
+          ["TRANSIT CAFE", "PLATFORM ESPRESSO", "#282522", "#eec88e"],
+          ["SOUTH MARKET", "RIM TRAMS ↑  ·  EDGEWALK ↓", "#1f242a", "#f2cf94"],
+        ];
+        g.fillStyle = "#1c1f24";
+        g.fillRect(0, 0, w, h);
+        for (let idx = 0; idx < labels.length; idx++) {
+          const [title, sub, bg, fg] = labels[idx];
+          const ox = (idx % 4) * cw, oy = Math.floor(idx / 4) * ch;
+          g.fillStyle = bg;
+          g.fillRect(ox + 3, oy + 3, cw - 6, ch - 6);
+          // Subtle brushed bronze border & warm bottom light accent bar
+          g.strokeStyle = "rgba(235, 200, 145, 0.35)";
+          g.lineWidth = 3;
+          g.strokeRect(ox + 6, oy + 6, cw - 12, ch - 12);
+          g.fillStyle = fg;
+          g.fillRect(ox + 26, oy + ch - 16, cw - 52, 4);
+          // Minimalist geometric brand mark (circle + arc)
+          g.beginPath();
+          g.arc(ox + 44, oy + ch * 0.45, 13, 0, PI2);
+          g.strokeStyle = fg;
+          g.lineWidth = 3;
+          g.stroke();
+          // Crisp wide-tracked editorial title + subtle subtitle
+          g.fillStyle = fg;
+          g.font = "600 34px sans-serif";
+          g.textAlign = "left";
+          g.textBaseline = "middle";
+          g.fillText(title, ox + 74, oy + ch * 0.40);
+          g.fillStyle = "rgba(238, 228, 210, 0.72)";
+          g.font = "500 17px sans-serif";
+          g.fillText(sub, ox + 74, oy + ch * 0.68);
+        }
+      }, { repeat: false });
+      const marketSignMat = farLayer(new THREE.MeshStandardMaterial({
+        map: signTex, roughness: 0.42, metalness: 0.35,
+      }), "canyonMarketSigns", kU);
+      const prevS = marketSignMat.onBeforeCompile;
+      marketSignMat.onBeforeCompile = (sh, rr) => {
+        prevS(sh, rr);
+        sh.uniforms.uNight = cityU.uNight;
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            // Crisp calm backlit signage day & night (never blinding!)
+            totalEmissiveRadiance += diffuseColor.rgb * mix(0.18, 0.85, uNight);`);
+      };
+      marketSignMat.customProgramCacheKey = () => "canyonMarketSignV1";
+      addRim(new THREE.Mesh(bSigns.finish(), marketSignMat), 0, midGroup);
+    }
+
+    // 2) ANIMATED SHIMMERING WATER (organic multi-octave flowing ripples + radial basin rings + soft warm night reflection!)
+    {
+      const canyonWaterMat = farLayer(new THREE.MeshStandardMaterial({
+        color: 0x1e4c5a, roughness: 0.14, metalness: 0.42,
+      }), "canyonWater", kU);
+      const prevW = canyonWaterMat.onBeforeCompile;
+      canyonWaterMat.onBeforeCompile = (sh, rr) => {
+        prevW(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 aWater;\nvarying vec3 vWP;\nvarying vec4 vWInf;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWP = transformed;\nvWInf = aWater;");
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vWP;\nvarying vec4 vWInf;\nuniform float uTime;\nuniform float uNight;")
+          .replace("#include <map_fragment>", `#include <map_fragment>
+            {
+              vec2 p = vWP.xz;
+              float w1 = sin(p.x * 1.4 + p.y * 0.6 - uTime * 1.15);
+              float w2 = sin(p.x * 0.7 - p.y * 2.3 + uTime * 0.85 + w1 * 0.8);
+              float w3 = sin(p.x * 3.1 + p.y * 2.7 - uTime * 1.6 + w2 * 0.6);
+              float rip = (w1 * 0.40 + w2 * 0.35 + w3 * 0.25) * 0.5 + 0.5;
+              if (vWInf.x > 0.5) {
+                float dC = length(p - vWInf.yz);
+                float ring = sin(dC * 3.4 - uTime * 1.5 + w2 * 0.5) * 0.5 + 0.5;
+                rip = mix(rip, ring, 0.55);
+              }
+              vec3 dayW = mix(vec3(0.11, 0.29, 0.37), vec3(0.20, 0.44, 0.52), rip);
+              vec3 nightW = mix(vec3(0.035, 0.075, 0.11), vec3(0.09, 0.15, 0.19), rip);
+              diffuseColor.rgb = mix(dayW, nightW, uNight);
+            }`)
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            {
+              vec2 p = vWP.xz;
+              float s1 = sin(p.x * 2.7 + p.y * 1.3 - uTime * 1.4);
+              float s2 = sin(p.x * 1.1 - p.y * 3.8 + uTime * 1.05 + s1 * 1.1);
+              float s3 = sin(p.x * 5.2 + p.y * 4.4 - uTime * 2.1 + s2 * 0.7);
+              float glint = pow(clamp((s1 * 0.35 + s2 * 0.35 + s3 * 0.30) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+              vec3 dayRefl = vec3(0.55, 0.72, 0.82) * glint * 0.14;
+              vec3 nightRefl = vec3(1.00, 0.78, 0.44) * (0.045 + glint * 0.16);
+              totalEmissiveRadiance += mix(dayRefl, nightRefl, uNight);
+            }`);
+      };
+      canyonWaterMat.customProgramCacheKey = () => "canyonWaterV2";
+      addRim(new THREE.Mesh(bWater.finish("aWater"), canyonWaterMat), 0, midGroup);
+    }
+
+    // 3) ANIMATED GLIDING ESCALATOR TREAD RIBBONS (moving luminous step bands climbing mall levels 0->3!)
+    {
+      const canyonEscMat = farLayer(new THREE.MeshStandardMaterial({
+        color: 0x3b4048, roughness: 0.45, metalness: 0.60,
+      }), "canyonEscalator", kU);
+      const prevE = canyonEscMat.onBeforeCompile;
+      canyonEscMat.onBeforeCompile = (sh, rr) => {
+        prevE(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec2 vEscUV;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvEscUV = uv;");
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec2 vEscUV;\nuniform float uTime;\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            {
+              float tread = fract(vEscUV.y * 22.0 - uTime * 1.35);
+              float stepLine = 1.0 - smoothstep(0.06, 0.16, tread);
+              float edgeRail = 1.0 - smoothstep(0.04, 0.11, min(vEscUV.x, 1.0 - vEscUV.x));
+              totalEmissiveRadiance += vec3(1.00, 0.82, 0.48) * (stepLine * 0.45 + edgeRail * 0.55) * mix(0.25, 0.85, uNight);
+            }`);
+      };
+      canyonEscMat.customProgramCacheKey = () => "canyonEscalatorV1";
+      addRim(new THREE.Mesh(bEsc.finish(), canyonEscMat), 0, midGroup);
+    }
+
+    // 4) CASCADING SINGAPORE-GARDEN HANGING VINES (organic clustered foliage puffs + tapered trailing fronds, gentle sway!)
+    if (vineSpecs.length > 0) {
+      const vineGeo = (() => {
+        const parts = [];
+        const addPuff = (x, y, z, rx, ry, rz, r, g, b) => {
+          const gNon = new THREE.IcosahedronGeometry(1.0, 0).scale(rx, ry, rz).translate(x, y, z).toNonIndexed();
+          gNon.deleteAttribute("uv");
+          const n = gNon.attributes.position.count;
+          const cArr = new Float32Array(n * 3);
+          for (let i = 0; i < n; i++) { cArr[i * 3] = r; cArr[i * 3 + 1] = g; cArr[i * 3 + 2] = b; }
+          gNon.setAttribute("color", new THREE.BufferAttribute(cArr, 3));
+          parts.push(gNon);
+        };
+        // Full organic bush mound spilling over the planter lip (y = +0.15 .. -0.15)
+        addPuff(-0.32, 0.08, 0.02, 0.24, 0.16, 0.22, 0.20, 0.42, 0.19);
+        addPuff( 0.00, 0.12, 0.04, 0.28, 0.19, 0.24, 0.25, 0.48, 0.21);
+        addPuff( 0.32, 0.06, 0.01, 0.23, 0.16, 0.21, 0.22, 0.45, 0.20);
+        // Tapered organic cascading vine tendrils draping gracefully below
+        addPuff(-0.28, -0.22, 0.08, 0.12, 0.22, 0.12, 0.24, 0.47, 0.21);
+        addPuff(-0.24, -0.50, 0.10, 0.08, 0.18, 0.08, 0.29, 0.52, 0.24);
+        addPuff( 0.02, -0.28, 0.10, 0.14, 0.26, 0.13, 0.19, 0.41, 0.18);
+        addPuff( 0.06, -0.62, 0.11, 0.09, 0.22, 0.09, 0.26, 0.50, 0.22);
+        addPuff( 0.04, -0.88, 0.12, 0.055, 0.14, 0.055, 0.31, 0.54, 0.25);
+        addPuff( 0.30, -0.20, 0.07, 0.11, 0.20, 0.11, 0.23, 0.46, 0.20);
+        addPuff( 0.27, -0.44, 0.09, 0.07, 0.16, 0.07, 0.28, 0.51, 0.23);
+        return mergeGeometries(parts);
+      })();
+      const canyonVineMat = farLayer(new THREE.MeshStandardMaterial({
+        color: 0xffffff, vertexColors: true, roughness: 0.85, metalness: 0.02,
+      }), "canyonVines", kU);
+      const prevV = canyonVineMat.onBeforeCompile;
+      canyonVineMat.onBeforeCompile = (sh, rr) => {
+        prevV(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nuniform float uTime;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            float hang = clamp(-position.y, 0.0, 1.0);
+            float ph = instanceMatrix[3].x * 0.17 + instanceMatrix[3].z * 0.17;
+            transformed.z += sin(uTime * 0.85 + ph) * 0.14 * hang;
+            transformed.x += cos(uTime * 0.65 + ph * 1.2) * 0.08 * hang;`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 0.78, 0.50) * 0.14 * uNight;`);
+      };
+      canyonVineMat.customProgramCacheKey = () => "canyonVinesV1";
+      const vineIM = new THREE.InstancedMesh(vineGeo, canyonVineMat, vineSpecs.length);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+      for (let i = 0; i < vineSpecs.length; i++) {
+        const v = vineSpecs[i];
+        p.set(v.x, v.y, v.z); eu.set(0, v.rotY, 0); q.setFromEuler(eu);
+        s.set(v.wid, v.len, 1.0);
+        m.compose(p, q, s);
+        vineIM.setMatrixAt(i, m);
+        c.setRGB(0.88 + v.seed * 0.22, 0.92 + (1 - v.seed) * 0.16, 0.86 + v.seed * 0.14);
+        vineIM.setColorAt(i, c);
+      }
+      vineIM.instanceMatrix.needsUpdate = true;
+      vineIM.instanceColor.needsUpdate = true;
+      addRim(vineIM, 0, midGroup);
+    }
+
+    // 5) SEATED DINERS AT CAFE TERRACES (compact seated capsule + head, 1 draw call!)
+    if (seatedSpecs.length > 0) {
+      const torso = new THREE.CapsuleGeometry(0.19, 0.52, 3, 7).translate(0, 0.36, 0);
+      const head = new THREE.SphereGeometry(0.11, 7, 6).translate(0, 0.82, 0);
+      torso.deleteAttribute("uv"); head.deleteAttribute("uv");
+      const seatGeo = mergeGeometries([torso, head]);
+      const seatMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.0 }), "canyonDiners", kU);
+      const seatIM = new THREE.InstancedMesh(seatGeo, seatMat, seatedSpecs.length);
+      const shirt = [0x3b5f8a, 0xa8463c, 0xd9c7a2, 0x4f7a4a, 0x2f2f33, 0xe7e3da, 0x7a5a8c, 0xc98b3a, 0x5b6f7d, 0x8c3f5a];
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1), c = new THREE.Color();
+      for (let i = 0; i < seatedSpecs.length; i++) {
+        const sp = seatedSpecs[i];
+        p.set(sp.x, sp.y, sp.z); eu.set(0, sp.rotY, 0); q.setFromEuler(eu);
+        m.compose(p, q, s);
+        seatIM.setMatrixAt(i, m);
+        c.setHex(shirt[Math.abs(Math.floor(sp.seed * 17 + i)) % shirt.length]);
+        seatIM.setColorAt(i, c);
+      }
+      seatIM.instanceMatrix.needsUpdate = true;
+      seatIM.instanceColor.needsUpdate = true;
+      addRim(seatIM, 0, midGroup);
+    }
+
+    // 6) SLOW-DRIFTING AUTONOMOUS MICRO-DRONES (4 sleek Year-2200 white-and-amber pods cruising high along eaves!)
+    if (droneSpecs.length > 0) {
+      const drGeo = new THREE.SphereGeometry(0.36, 10, 8);
+      drGeo.scale(1.35, 0.72, 1.35);
+      const aDr = new Float32Array(droneSpecs.length * 4);
+      const cut0 = RIM_CUTOUTS[0];
+      const drMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xeae7e0, roughness: 0.25, metalness: 0.55 }), "canyonDrones", kU);
+      const prevD = drMat.onBeforeCompile;
+      drMat.onBeforeCompile = (sh, rr) => {
+        prevD(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 aDr;\nuniform float uTime;\nvarying vec3 vDrL;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            vDrL = position;
+            float ph = uTime * aDr.y + aDr.x * 6.2831853;
+            float sD = 108.0 + sin(ph) * 78.0;
+            float bT = clamp((sD - 32.0) / 160.0, 0.0, 1.0);
+            float tcD = ${(cut0.bendSign * 16.0).toFixed(2)} * bT * bT * (3.0 - 2.0 * bT);
+            float tD = tcD + aDr.z * (22.0 + cos(ph * 2.0) * 8.0);
+            float rC = ${RG.toFixed(1)} - sD;
+            float wx = rC * ${cut0.ux.toFixed(6)} + tD * ${cut0.tx.toFixed(6)};
+            float wz = rC * ${cut0.uz.toFixed(6)} + tD * ${cut0.tz.toFixed(6)};
+            float bob = sin(uTime * 1.4 + aDr.x * 19.0) * 0.45;
+            transformed += vec3(wx, aDr.w + bob, wz);`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vDrL;\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            float ring = 1.0 - smoothstep(0.03, 0.09, abs(vDrL.y));
+            totalEmissiveRadiance += vec3(1.00, 0.80, 0.44) * ring * mix(0.6, 1.6, uNight);`);
+      };
+      drMat.customProgramCacheKey = () => "canyonDronesV1";
+      const drIM = new THREE.InstancedMesh(drGeo, drMat, droneSpecs.length);
+      const idM = new THREE.Matrix4();
+      for (let i = 0; i < droneSpecs.length; i++) {
+        drIM.setMatrixAt(i, idM);
+        aDr[i * 4 + 0] = droneSpecs[i].phase;
+        aDr[i * 4 + 1] = droneSpecs[i].speed;
+        aDr[i * 4 + 2] = droneSpecs[i].laneSide;
+        aDr[i * 4 + 3] = droneSpecs[i].alt;
+      }
+      drGeo.setAttribute("aDr", new THREE.InstancedBufferAttribute(aDr, 4));
+      drIM.instanceMatrix.needsUpdate = true;
+      drIM.frustumCulled = false;
+      addRim(drIM, 0, midGroup);
+    }
+
     // Instanced Organic Multi-Lobe Canyon Trees (softer, fuller crowns than stacked cones; 1 draw call!)
     const treeGeo = (() => {
       const parts = [];
@@ -3992,13 +4555,22 @@ function buildRim(ctx) {
       cutTreeMat.onBeforeCompile = (sh, rr) => {
         prev(sh, rr);
         sh.uniforms.uNight = cityU.uNight;
+        sh.uniforms.uTime = cityU.uTime;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nuniform float uTime;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            // Gentle shared-breeze crown sway (calm slow motion, never frantic)
+            float crownK = smoothstep(2.4, 5.8, position.y);
+            float ph = instanceMatrix[3].x * 0.11 + instanceMatrix[3].z * 0.11;
+            transformed.x += sin(uTime * 0.75 + ph) * 0.11 * crownK;
+            transformed.z += cos(uTime * 0.60 + ph * 1.3) * 0.09 * crownK;`);
         sh.fragmentShader = sh.fragmentShader
           .replace("#include <common>", "#include <common>\nuniform float uNight;")
           .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
             // Faint warm lamp-lit foliage tint at night so canyon trees aren't dead black silhouettes
             totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 0.78, 0.50) * 0.11 * uNight;`);
       };
-      cutTreeMat.customProgramCacheKey = () => "canyonTreeV2";
+      cutTreeMat.customProgramCacheKey = () => "canyonTreeV3";
     }
     const cutTreeIM = new THREE.InstancedMesh(treeGeo, cutTreeMat, Math.max(1, treeTransforms.length));
     {
@@ -5647,8 +6219,8 @@ function buildRim(ctx) {
             }
           }
         };
-        populateTierBalcs(cut.tiers[1], 5, 15);
-        populateTierBalcs(cut.tiers[2], 15, CUT_CEIL_FL);
+        populateTierBalcs(cut.tiers[1], 10, 20);
+        populateTierBalcs(cut.tiers[2], 20, CUT_CEIL_FL);
       }
 
       pool.active = false;

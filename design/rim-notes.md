@@ -27,11 +27,15 @@
    (420 walking + 600 standing, vertex-shader) in 33r-rim.js.
 6. RIM CUTOUTS (replaces the 15 identical rotundas, Steven 12-10): uneven, neighbourhood-first mix (~150-240 m deep,
    leaving the upper city surface untouched; everyday rim life only — schools, rec, malls, hobby halls, no offices/govt):
-   - **Mall Canyon #1 INSTALLED (12-10)**: between Fin 29 & Fin 30 (`a = 29.5 * FIN_STEP`), stepped V-funnel opening
-     190 m -> 210 m -> 228 m wide curving 225 m back to an arched Rim Tram Station (2 live animated trams gliding across
-     to tunnels heading inward to central underground malls). 4 stepped shopfront gallery floors + floor 5/15 garden
-     terraces + real Rim Homes rooms & balconies above + 2 sweeping mouth sky-bridges + 3 arched interior footbridges +
-     central reflecting water ribbon + lantern garlands + strolling crowd. Walkable (`cutoutFloorAt` / `cutouts`).
+   - **Mall Canyon #1 — South Market INSTALLED (12-10)**: between Fin 29 & Fin 30 (`a = 29.5 * FIN_STEP`), stepped V-funnel
+     opening 190 m -> 216 m -> 234 m wide curving 225 m back to an arched Rim Tram Station (2 live animated 3-car trams
+     gliding across to tunnels heading inward to central underground malls). Futuristic Mediterranean x Singapore Garden
+     blend: **10 full mall & eatery floors (33 m, 1/3 up the 99 m wall)** with 16 calm backlit shop signs, 4 nine-flight
+     glass escalators, mid-canyon circular Reflecting Water Pavilion (floating travertine island, dual oak footbridges,
+     bronze-and-glass oculus canopy with a hero garden tree rising through it), 6 raised oak dining terraces with
+     cantilevered shade petals, table lamps & seated diners, 2 outer floating-wing food pavilions, real Rim Homes rooms &
+     balconies on floors 10-29, 2 mouth sky-bridges + 3 arched footbridges, swaying trees & organic cascading vines,
+     animated water shimmer, strolling crowd, and 4 slow-drifting high micro-drones. Walkable (`cutoutFloorAt` / `cutouts`).
    - NEXT cutouts (one type per round): 2nd Mall Canyon, Terraced Rec Parks (×2), School & Sports Commons (×2),
      and Small Neighbourhood Coves (×5, uneven spacing: night bazaar, hobby/VR hall, quiet clinic garden).
    - The black top band above the homes = future high-end homes. The small 3-floor plazas at each lift core stay as shop

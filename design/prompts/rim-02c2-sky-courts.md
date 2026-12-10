@@ -33,7 +33,15 @@ OUTPUT (important)
 - Return the same two blocks as last round, each complete: section 1 (from the "// 1. RIM-HOME WALL SHADER +
   GEOMETRY" banner to just before "// 2. SECOND GLASS CANOPY") and the balcony block (from "// Compact reusable
   geometries for near wall detail" to just before the "PER-FRAME UPDATE" banner). I splice both back in.
+- Two parts of section 1 are left out of the paste as marker lines: "// [[KEEP buildHomeAtlases]]" (the room-picture
+  atlas; its cell list is in the comment under it) and "// [[KEEP legacy wall shader]]" (the ?homes=0 old wall).
+  Keep both marker lines exactly where they are in your output and don't rewrite those parts; I put them back.
+- The paste also leaves out sections this round doesn't touch (Veil glass, Edgewalk, fins/lift cores, industry
+  band); a marked comment shows where. Don't recreate them.
+- Build the simplest version that does this. After the code, 5-10 lines: what changed and anything you couldn't do.
 - Anything else as a short find/replace. Keep comments and line layout; every GLSL #include/#define on its own line.
+
+REFERENCE PICTURES (attached): the cleaned-up wall head-on at 120 m and 320 m by day, and at 120 m at night.
 
 CHECKS
 - A shot looking into one court from the Edgewalk, day and night; one from 300 m showing several courts.

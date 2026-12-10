@@ -3946,25 +3946,41 @@
       C.lines = C.lines.filter((l) => mid([l[0], l[1]], [l[2], l[3]]));
       C.solid = C.solid.filter((o) => C.keepD(o.c[0][0], o.c[0][1]) < 0);
     }
-    if (RIM) { // promenade walls: homes (with plaza openings), the glass, and each fin (doorway RG+10.5..25.5 left open)
+    if (RIM) { // promenade walls: homes (with fin plaza & rim cutout openings), the glass, and each fin (doorway open)
       const lo = RIM.yP - 2, hi = RIM.yP + 12, Wr = (p, q) => W(p[0], p[1], q[0], q[1], lo, hi);
-      // (Claude 12-10) at the 15 rotunda lift cores the opening is the rotunda's mouth and the wall is its round drum
-      const ROT = C.rim.rotunda, isRot = (i) => !!(ROT && ROT.isFin(i % 32));
-      const halfAt = (i) => (isRot(i) ? ROT.halfA : RIM.PH);
+      const CUTS = C.rim.cutouts || [];
+      const PI2W = Math.PI * 2;
+      const cutGaps = CUTS.map((c) => [c.a0, c.a1]);
+      const finHitsCut = (af) => cutGaps.some(([g0, g1]) => [-PI2W, 0, PI2W].some((sh) => af + RIM.PH > g0 + sh && af - RIM.PH < g1 + sh));
+      const subGaps = (start, end) => {
+        let spans = [[start, end]];
+        for (const [g0Raw, g1Raw] of cutGaps) {
+          for (const sh of [-PI2W, 0, PI2W]) {
+            const g0 = g0Raw + sh, g1 = g1Raw + sh;
+            if (g1 <= start || g0 >= end) continue;
+            const next = [];
+            for (const [s0, s1] of spans) {
+              if (g1 <= s0 || g0 >= s1) { next.push([s0, s1]); continue; }
+              if (g0 > s0 + 1e-6) next.push([s0, g0]);
+              if (g1 < s1 - 1e-6) next.push([g1, s1]);
+            }
+            spans = next;
+          }
+        }
+        return spans;
+      };
       for (let i = 0; i < 32; i++) {
         const af = i * RIM.FS, an = af + RIM.FS, hw = i === 0 ? 30 : 3;
-        const s0 = af + halfAt(i), s1 = an - halfAt(i + 1);
-        for (let k = 0; k < 6; k++) { // home wall between this opening and the next
-          const a0 = s0 + ((s1 - s0) * k) / 6, a1 = s0 + ((s1 - s0) * (k + 1)) / 6;
-          Wr(rimP(C.RG + 0.3, a0), rimP(C.RG + 0.3, a1));
+        const hitHere = finHitsCut(af), hitNext = finHitsCut(an);
+        const s0 = hitHere ? af : (af + RIM.PH), s1 = hitNext ? an : (an - RIM.PH);
+        for (const [sp0, sp1] of subGaps(s0, s1)) { // home wall between openings, leaving cutout mouths open
+          const segs = Math.max(2, Math.round(((sp1 - sp0) / RIM.FS) * 8));
+          for (let k = 0; k < segs; k++) {
+            const a0 = sp0 + ((sp1 - sp0) * k) / segs, a1 = sp0 + ((sp1 - sp0) * (k + 1)) / segs;
+            Wr(rimP(C.RG + 0.3, a0), rimP(C.RG + 0.3, a1));
+          }
         }
-        if (isRot(i)) { // the rotunda's curved inner wall, leaving its mouth open
-          const ru = rimP(1, af), tu = rimP(0, af, 1), cu = ru[0] * ROT.cr, cv = ru[1] * ROT.cr, R = ROT.r - 0.5;
-          const phiOpen = Math.atan2(C.RG * Math.sin(ROT.halfA), C.RG * Math.cos(ROT.halfA) - ROT.cr);
-          const pt = (phi) => [cu + R * (Math.cos(phi) * ru[0] + Math.sin(phi) * tu[0]), cv + R * (Math.cos(phi) * ru[1] + Math.sin(phi) * tu[1])];
-          const N = 40, p0 = phiOpen, p1 = Math.PI * 2 - phiOpen;
-          for (let k = 0; k < N; k++) Wr(pt(p0 + ((p1 - p0) * k) / N), pt(p0 + ((p1 - p0) * (k + 1)) / N));
-        } else {
+        if (!hitHere) {
           for (let k = 0; k < 3; k++) Wr(rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * k) / 3), rimP(C.RG - 20, af - RIM.PH + (2 * RIM.PH * (k + 1)) / 3));
           Wr(rimP(C.RG - 20, af - RIM.PH), rimP(C.RG + 0.3, af - RIM.PH));
           Wr(rimP(C.RG - 20, af + RIM.PH), rimP(C.RG + 0.3, af + RIM.PH));
@@ -3974,6 +3990,10 @@
           Wr(rimP(r0, af, -hw), rimP(r1, af, -hw)); Wr(rimP(r0, af, hw), rimP(r1, af, hw));
           Wr(rimP(r0, af, -hw), rimP(r0, af, hw)); Wr(rimP(r1, af, -hw), rimP(r1, af, hw));
         }
+      }
+      // Cutout interior boundary walls (from 33r-rim.js, automatically matches any canyon/park/school/cove shape!)
+      for (const cut of CUTS) {
+        for (const [u0, v0, u1, v1] of cut.wallSegs || []) Wr([u0, v0], [u1, v1]);
       }
     }
     for (const [a0, b0, a1, b1, lo, hi] of C.lines) W(a0, b0, a1, b1, C.y + lo, C.y + hi);

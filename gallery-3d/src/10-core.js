@@ -2056,7 +2056,8 @@
       const C = here.api?.city;
       if (C?.RG && C.D && C.P) {
         const ring = (a, r) => { const u = r * Math.cos(a), v = r * Math.sin(a); return [C.x + C.D.x * u + C.P.x * v, C.z + C.D.y * u + C.P.y * v]; };
-        const [x0, z0] = ring(0.30, C.RG + 12), [x1, z1] = ring(0.36, C.RG + 8);
+        // Start on the Edgewalk at the wide arrival apron of the Hero Mall Canyon, looking straight into the curving street
+        const [x0, z0] = ring(0.452, C.RG + 23), [x1, z1] = ring(0.491, C.RG - 80);
         me.x = x0; me.z = z0;
         me.yaw = Math.atan2(-(x1 - x0), -(z1 - z0));
         me.pitch = 0.08;

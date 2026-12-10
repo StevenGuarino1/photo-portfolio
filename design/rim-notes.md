@@ -25,12 +25,17 @@
    groups, window-shopping, busier evenings; sky streets/courts lighter; balconies 3-15%. Up close readable figures,
    far = moving dots. No loose dogs on the street. Own "life" round after balconies. Existing system: rim walkers
    (420 walking + 600 standing, vertex-shader) in 33r-rim.js.
-6. ROTUNDAS (replaces "sky courts", Steven 12-10): 15 giant round courts, one at every other lift core, ~110 m
-   circle carved into the wall (more than a half circle, mouth ~90-100 m), floor at Edgewalk level (plaza + shops
-   ring), flat ceiling at ~80% of wall height, homes on the curved inner wall, sky streets bridge the mouth.
-   Landmarks visible from far away. Later: something interesting on/under the ceiling; carved "runes"/glyph bands
-   around the mouth or ceiling edge (Steven mentioned runes). The black top band above the homes = future high-end
-   homes. The small 3-floor plazas at each lift core are only shop placeholders.
+6. RIM CUTOUTS (replaces the 15 identical rotundas, Steven 12-10): uneven, neighbourhood-first mix (~150-240 m deep,
+   leaving the upper city surface untouched; everyday rim life only — schools, rec, malls, hobby halls, no offices/govt):
+   - **Mall Canyon #1 INSTALLED (12-10)**: between Fin 29 & Fin 30 (`a = 29.5 * FIN_STEP`), stepped V-funnel opening
+     190 m -> 210 m -> 228 m wide curving 225 m back to an arched Rim Tram Station (2 live animated trams gliding across
+     to tunnels heading inward to central underground malls). 4 stepped shopfront gallery floors + floor 5/15 garden
+     terraces + real Rim Homes rooms & balconies above + 2 sweeping mouth sky-bridges + 3 arched interior footbridges +
+     central reflecting water ribbon + lantern garlands + strolling crowd. Walkable (`cutoutFloorAt` / `cutouts`).
+   - NEXT cutouts (one type per round): 2nd Mall Canyon, Terraced Rec Parks (×2), School & Sports Commons (×2),
+     and Small Neighbourhood Coves (×5, uneven spacing: night bazaar, hobby/VR hall, quiet clinic garden).
+   - The black top band above the homes = future high-end homes. The small 3-floor plazas at each lift core stay as shop
+     placeholders. Check shots: `gallery-3d/canyon_shots.py TAG [tier]`.
 
 ## Dome over the rim
 - REMOVE the fins. They break the long view down the curving wall of homes; that sweep is the whole point.

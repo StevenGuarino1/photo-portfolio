@@ -181,67 +181,171 @@ function buildRim(ctx) {
   // ============================================================================
   const homesNew = !(typeof location !== "undefined" && /(?:[?&])homes=0(?:&|$)/.test(location.search));
 
-  // ---------- Rotunda Landmarks (15 giant round courts at even lift cores i = 2, 4, ..., 30) ----------
-  const ROT_COUNT = 15;
-  const ROT_R = 55.0;                                       // 110 m diameter circular drum
-  const ROT_BACK = 35.0;                                    // center 35 m behind facade (reaches 90 m back)
-  const ROT_CR = RG - ROT_BACK;                             // center radius (2465 m)
-  const ROT_HALF_A = Math.acos((RG * RG + ROT_CR * ROT_CR - ROT_R * ROT_R) / (2 * RG * ROT_CR)); // ~85.5 m mouth
-  const ROT_SKY_R = RG - 4.0;
-  const ROT_HALF_A_SKY = Math.acos((ROT_SKY_R * ROT_SKY_R + ROT_CR * ROT_CR - ROT_R * ROT_R) / (2 * ROT_SKY_R * ROT_CR));
-  const ROT_PHI_OPEN = Math.atan2(RG * Math.sin(ROT_HALF_A), RG * Math.cos(ROT_HALF_A) - ROT_CR);
-  const ROT_SWEEP = PI2 - 2 * ROT_PHI_OPEN;                 // ~258 deg curved inner wall
-  const ROT_FACETS = 45;                                    // ~5.50 m per flat facet
-  const ROT_FACET_W = (ROT_R * ROT_SWEEP) / ROT_FACETS;
-
-  // ---------- Shared Rim Layout Table (NB bays x NF floors, RGBA8) ----------
-  // R = unit type (0 std, 1 double-height, 2 wide, 3 greenhouse, 4 empty/for-rent, 5 reno, 6 workshop)
-  // G = balcony type (0 none, 1 standard 1.6 m, 2 deep 2.4 m)
-  // B = anchor flags (1 = unit origin, 2 = wide right half, 4 = double-height upper half, 0 = non-home)
-  // A = 0 normal facade, 1..15 = claimed by rotunda (id + 1)
+  // ---------- Modular Rim Cutouts (Round 1: Hero Mall Canyon #1 between Fin 29 & Fin 30) ----------
+  // Stepped terraced V-funnel: 190 m mouth at Edgewalk -> 210 m at Tier 1 (fl 5) -> 228 m at Tier 2 (fl 15),
+  // curving gently 225 m inward to an arched Rim Tram Station with live animated trams heading toward the centre.
   const RIM_NB = Math.round((PI2 * RG) / 5.5);
   const RIM_BAY_W = (PI2 * RG) / RIM_NB;
   const RIM_NF = Math.ceil(wallH / FLOOR_H);
   const RIM_FULL_NF = Math.floor(wallH / FLOOR_H);
-  const ROT_CEIL_FL = Math.min(30, RIM_FULL_NF - 2);        // floor 30 (~99 m, ~80% wallH; floor 31 runs above)
-  const yRotCeil = yProm + ROT_CEIL_FL * FLOOR_H;
+  const CUT_CEIL_FL = Math.min(30, RIM_FULL_NF - 2); // floor 30 (~99 m, ~80% wallH; floor 31 runs above)
+  const yCutCeil = yProm + CUT_CEIL_FL * FLOOR_H;
+  const yTier1 = yProm + 5 * FLOOR_H;                // floor 5 (+16.5 m): Mall roof garden terrace / Lower Homes start
+  const yTier2 = yProm + 15 * FLOOR_H;               // floor 15 (+49.5 m): Mid hanging garden terrace / Upper Homes start
+  const yStationTop = yProm + 8 * FLOOR_H;           // floor 8 (+26.4 m): Tram Station arch roof; Homes rise above
+  const CANYON_DEPTH = 225.0;
+  const CANYON_SEG_N = 36;                           // ~6.25 m along each side wall (~1 bay per facet)
+  const CANYON_BACK_N = 14;                          // ~5.0-6.5 m per facet across back wall
 
-  const ROTUNDAS = [];
-  for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-    const finIdx = (rIdx + 1) * 2;                          // i = 2, 4, ..., 30 (skips airlock 0)
-    const aCenter = finIdx * FIN_STEP;
-    const ux = Math.cos(aCenter), uz = -Math.sin(aCenter);  // outward radial (+r)
-    const tx = -Math.sin(aCenter), tz = -Math.cos(aCenter); // +CCW tangent (+a)
-    const cx = ROT_CR * ux, cz = ROT_CR * uz;
-    const pts = [];
-    for (let f = 0; f <= ROT_FACETS; f++) {
-      const phi = (PI2 - ROT_PHI_OPEN) - (f / ROT_FACETS) * ROT_SWEEP;
-      const cp = Math.cos(phi), sp = Math.sin(phi);
-      pts.push([cx + ROT_R * (cp * ux + sp * tx), cz + ROT_R * (cp * uz + sp * tz)]);
+  const smooth01 = (a, b, x) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+
+  function makeMallCanyon(id, aCenter, bendSign = 1) {
+    const ux = Math.cos(aCenter), uz = -Math.sin(aCenter);   // outward radial (+r)
+    const tx = -Math.sin(aCenter), tz = -Math.cos(aCenter);  // +CCW tangent (+a)
+    const depth = CANYON_DEPTH;
+    const tCenterAt = (s) => bendSign * 16.0 * smooth01(32.0, 192.0, s);
+    const halfW0 = (s) => {
+      const flare = 53.0 * Math.pow(Math.max(0, 1.0 - s / 78.0), 2.35);
+      const plaza = 5.5 * Math.exp(-Math.pow((s - 115.0) / 34.0, 2));
+      const taper = -7.0 * smooth01(155.0, depth, s);
+      return 42.0 + flare + plaza + taper; // 95 m at s=0 (190 m mouth) -> 47.5 m mid -> 35 m back (70 m wide)
+    };
+    const tierExtra = [0.0, 10.0, 19.0]; // Tier 0 ground (0), Tier 1 fl 5-14 (+10 m), Tier 2 fl 15-29 (+19 m)
+    const mouthHalfW = tierExtra.map((ex) => halfW0(0) + ex); // [95, 105, 114] m
+    const mouthHalfA = mouthHalfW.map((w) => w / RG);
+
+    // Map local (s inward from RG, t lateral tangent) -> rimGroup local (x, z)
+    const toXZ = (s, t) => {
+      const rC = RG - s;
+      return [rC * ux + t * tx, rC * uz + t * tz];
+    };
+
+    // Build exact side polylines for each tier (snapped onto circle r=RG at i=0 so zero seam with outer wall)
+    const buildTierCurves = (tierIdx) => {
+      const ex = tierExtra[tierIdx];
+      const hwM = mouthHalfW[tierIdx];
+      const aM = mouthHalfA[tierIdx];
+      const sStart = RG - RG * Math.cos(aM); // exact circle sagitta (~1.8-2.6 m)
+      const left = [];  // -t side (CW edge, a0)
+      const right = []; // +t side (CCW edge, a1)
+      for (let i = 0; i <= CANYON_SEG_N; i++) {
+        const f = i / CANYON_SEG_N;
+        if (i === 0) {
+          const aL = aCenter - aM, aR = aCenter + aM;
+          left.push([RG * Math.cos(aL), -RG * Math.sin(aL)]);
+          right.push([RG * Math.cos(aR), -RG * Math.sin(aR)]);
+        } else {
+          const s = sStart + f * (depth - sStart);
+          const tc = tCenterAt(s);
+          const hw = halfW0(s) + ex;
+          left.push(toXZ(s, tc - hw));
+          right.push(toXZ(s, tc + hw));
+        }
+      }
+      // Back wall from left[N] -> right[N] in CANYON_BACK_N facets
+      const back = [];
+      const pL = left[CANYON_SEG_N], pR = right[CANYON_SEG_N];
+      for (let k = 0; k <= CANYON_BACK_N; k++) {
+        const u = k / CANYON_BACK_N;
+        back.push([pL[0] + (pR[0] - pL[0]) * u, pL[1] + (pR[1] - pL[1]) * u]);
+      }
+      // Continuous facet chain for apartment walls: Left (mouth->back) + Back (left->right) + Right (back->mouth)
+      const chain = [];
+      for (let i = 0; i <= CANYON_SEG_N; i++) chain.push(left[i]);
+      for (let k = 1; k <= CANYON_BACK_N; k++) chain.push(back[k]);
+      for (let i = CANYON_SEG_N - 1; i >= 0; i--) chain.push(right[i]);
+      return { left, right, back, chain, hwM, aM, a0: aCenter - aM, a1: aCenter + aM };
+    };
+
+    const tiers = [buildTierCurves(0), buildTierCurves(1), buildTierCurves(2)];
+    const nFacets = tiers[1].chain.length - 1; // 36 + 14 + 36 = 86 facets per tier
+
+    // Ground-level walking collision walls in (u, v) = rimGroup (x, z), inset 0.8 m from ground walls
+    const wallSegs = [];
+    {
+      const gL = [], gR = [];
+      const aM = mouthHalfA[0];
+      const sStart = RG - RG * Math.cos(aM);
+      for (let i = 0; i <= 24; i++) {
+        const f = i / 24;
+        const s = sStart + f * (depth - 1.2 - sStart);
+        const tc = tCenterAt(s);
+        const hw = Math.max(4.0, halfW0(s) - 0.8);
+        if (i === 0) {
+          const aL = aCenter - (hw / RG), aR = aCenter + (hw / RG);
+          gL.push([RG * Math.cos(aL), -RG * Math.sin(aL)]);
+          gR.push([RG * Math.cos(aR), -RG * Math.sin(aR)]);
+        } else {
+          gL.push(toXZ(s, tc - hw));
+          gR.push(toXZ(s, tc + hw));
+        }
+      }
+      for (let i = 0; i < gL.length - 1; i++) {
+        wallSegs.push([gL[i][0], gL[i][1], gL[i + 1][0], gL[i + 1][1]]);
+        wallSegs.push([gR[i][0], gR[i][1], gR[i + 1][0], gR[i + 1][1]]);
+      }
+      // Back wall at Tram Station concourse edge (leaves platform area cleanly bounded)
+      const last = gL.length - 1;
+      wallSegs.push([gL[last][0], gL[last][1], gR[last][0], gR[last][1]]);
     }
-    ROTUNDAS.push({
-      id: rIdx, finIdx, aCenter, a0: aCenter - ROT_HALF_A, a1: aCenter + ROT_HALF_A,
-      cx, cz, ux, uz, tx, tz, pts,
-    });
+
+    // Exact point-inside ground floor test in city (u, v)
+    const containsUV = (u, v) => {
+      const rSq = u * u + v * v;
+      if (rSq > (RG + 1.2) * (RG + 1.2) || rSq < (RG - depth - 20) * (RG - depth - 20)) return false;
+      const s = RG - (u * ux + v * uz);
+      if (s < -1.0 || s > depth - 1.0) return false;
+      const t = u * tx + v * tz;
+      const sCl = Math.max(0, Math.min(depth, s));
+      return Math.abs(t - tCenterAt(sCl)) <= halfW0(sCl) - 0.5;
+    };
+
+    return {
+      id, kind: "mallCanyon", aCenter, ux, uz, tx, tz, depth, bendSign,
+      tCenterAt, halfW0, toXZ, tierExtra, mouthHalfW, mouthHalfA, tiers, nFacets,
+      a0: tiers[0].a0, a1: tiers[0].a1,         // ground-level mouth opening
+      a0Max: tiers[2].a0, a1Max: tiers[2].a1,   // widest upper mouth opening
+      wallSegs, containsUV,
+    };
   }
 
-  // Walking helper: returns the plaza floor height if world (x, z) is inside a rotunda, else null
-  // (Claude 12-10) takes WORLD x, z (made relative to the city centre C.x/C.z here) and returns a WORLD height
-  const rotundaFloorAt = (wx, wz) => {
+  // Round 1: one hero Mall Canyon placed cleanly between Fin 29 & Fin 30 (aCenter = 29.5 * FIN_STEP)
+  const RIM_CUTOUTS = [
+    makeMallCanyon(0, 29.5 * FIN_STEP, 1),
+  ].sort((a, b) => a.a0 - b.a0);
+
+  // Walking helper: returns Edgewalk floor height if world (x, z) is inside any rim cutout, else null
+  const cutoutFloorAt = (wx, wz) => {
     const x = wx - (C.x || 0), z = wz - (C.z || 0);
     const cu = x * D.x + z * D.y;
     const cv = x * P.x + z * P.y;
-    const rSq = cu * cu + cv * cv;
-    const rMin = ROT_CR - ROT_R;
-    const rMax = RG + 2.0;
-    if (rSq < rMin * rMin || rSq > rMax * rMax) return null;
-    const ang = ((Math.atan2(-cv, cu) % PI2) + PI2) % PI2;
-    const slot = Math.round(ang / (2 * FIN_STEP)) % 16;
-    if (slot === 0) return null;
-    const rot = ROTUNDAS[slot - 1];
-    const dx = cu - rot.cx, dz = cv - rot.cz;
-    const rWalk = ROT_R - 0.8;
-    return (dx * dx + dz * dz <= rWalk * rWalk) ? (C.y || 0) + yProm : null;
+    for (let i = 0; i < RIM_CUTOUTS.length; i++) {
+      if (RIM_CUTOUTS[i].containsUV(cu, cv)) return (C.y || 0) + yProm;
+    }
+    return null;
+  };
+  const rotundaFloorAt = cutoutFloorAt;
+
+  // Helper: subtract angular cutout spans [a0, a1] from a [start, end] span (with wrap handling)
+  const subtractSpans = (start, end, gaps) => {
+    let spans = [[start, end]];
+    for (const [g0Raw, g1Raw] of gaps) {
+      for (const shift of [-PI2, 0, PI2]) {
+        const g0 = g0Raw + shift, g1 = g1Raw + shift;
+        if (g1 <= start || g0 >= end) continue;
+        const next = [];
+        for (const [s0, s1] of spans) {
+          if (g1 <= s0 || g0 >= s1) { next.push([s0, s1]); continue; }
+          if (g0 > s0 + 1e-6) next.push([s0, g0]);
+          if (g1 < s1 - 1e-6) next.push([g1, s1]);
+        }
+        spans = next;
+      }
+    }
+    return spans;
   };
 
   const rimIntHash = (x, y, salt = 0) => {
@@ -252,7 +356,7 @@ function buildRim(ctx) {
   const rimHash01 = (x, y, salt = 0) => rimIntHash(x, y, salt) / 4294967296;
 
   const rimIsHomeFloor = (fl) => fl >= 3 && fl !== 11 && fl !== 21 && fl !== 31 && fl < RIM_NF;
-  const rotIsHomeFloor = (fl) => fl >= 3 && fl !== 11 && fl !== 21 && fl < ROT_CEIL_FL;
+  const cutIsHomeFloor = (fl) => fl >= 5 && fl !== 11 && fl !== 21 && fl < CUT_CEIL_FL;
   const rimBayInFin = (b) => {
     const a = ((b + 0.5) / RIM_NB) * PI2;
     const distAir = Math.min(a, PI2 - a) * RG;
@@ -265,20 +369,21 @@ function buildRim(ctx) {
   {
     const cellIdx = (b, fl) => (fl * RIM_NB + b) * 4;
 
-    // Pass 0: Claim rotunda opening cells in channel A (rotId + 1) so facade shader & balconies skip them
-    for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-      const rot = ROTUNDAS[rIdx];
-      const bMin = Math.floor((rot.a0 / PI2) * RIM_NB);
-      const bMax = Math.floor((rot.a1 / PI2) * RIM_NB);
-      for (let fl = 0; fl < ROT_CEIL_FL; fl++) {
+    // Pass 0: Claim stepped cutout mouth cells in channel A (cutId + 1) so outer facade shader & balconies skip them
+    for (let cIdx = 0; cIdx < RIM_CUTOUTS.length; cIdx++) {
+      const cut = RIM_CUTOUTS[cIdx];
+      for (let fl = 0; fl < CUT_CEIL_FL; fl++) {
+        const tier = fl < 5 ? cut.tiers[0] : (fl < 15 ? cut.tiers[1] : cut.tiers[2]);
+        const bMin = Math.floor((tier.a0 / PI2) * RIM_NB);
+        const bMax = Math.floor((tier.a1 / PI2) * RIM_NB);
         for (let b = bMin; b <= bMax; b++) {
           const bw = ((b % RIM_NB) + RIM_NB) % RIM_NB;
-          rimLayoutData[cellIdx(bw, fl) + 3] = rIdx + 1;
+          rimLayoutData[cellIdx(bw, fl) + 3] = cIdx + 1;
         }
       }
     }
 
-    // Pass 1: Double-height units (~10% of home cells, clean pairs that never cross shops/sky streets/top/rotundas)
+    // Pass 1: Double-height units (~10% of home cells, clean pairs that never cross shops/sky streets/top/cutouts)
     const dblLowFloors = [];
     for (const [f0, f1] of [[3, 10], [12, 19], [22, 29], [32, RIM_FULL_NF - 1]]) {
       for (let fl = f0; fl + 1 <= f1; fl += 2) dblLowFloors.push(fl);
@@ -291,9 +396,9 @@ function buildRim(ctx) {
         if (rimLayoutData[i0 + 3] !== 0 || rimLayoutData[i1 + 3] !== 0) continue;
         if (rimHash01(b, fl, 11) < 0.11) {
           rimLayoutData[i0 + 0] = 1;
-          rimLayoutData[i0 + 2] = 1; // origin (lower)
+          rimLayoutData[i0 + 2] = 1;
           rimLayoutData[i1 + 0] = 1;
-          rimLayoutData[i1 + 2] = 4; // upper continuation
+          rimLayoutData[i1 + 2] = 4;
         }
       }
     }
@@ -309,9 +414,9 @@ function buildRim(ctx) {
         if (rimBayInFin(b) || rimBayInFin(b + 1)) continue;
         if (rimHash01(b, fl, 23) < 0.075) {
           rimLayoutData[i0 + 0] = 2;
-          rimLayoutData[i0 + 2] = 1; // origin (left)
+          rimLayoutData[i0 + 2] = 1;
           rimLayoutData[i1 + 0] = 2;
-          rimLayoutData[i1 + 2] = 2; // right continuation
+          rimLayoutData[i1 + 2] = 2;
         }
       }
     }
@@ -323,12 +428,11 @@ function buildRim(ctx) {
         const idx = cellIdx(b, fl);
         if (rimLayoutData[idx + 3] !== 0) continue;
         if (rimLayoutData[idx + 2] !== 0) continue;
-        rimLayoutData[idx + 2] = 1; // origin
+        rimLayoutData[idx + 2] = 1;
         const r = rimHash01(b, fl, 37);
         if (r < 0.060) {
-          rimLayoutData[idx + 0] = 3; // greenhouse
+          rimLayoutData[idx + 0] = 3;
         } else if (r < 0.086) {
-          // Empty / FOR RENT: enforce no two neighbours (8-connected including ring wrap)
           let hasRentNbr = false;
           for (let df = -1; df <= 1 && !hasRentNbr; df++) {
             const nf = fl + df;
@@ -344,11 +448,11 @@ function buildRim(ctx) {
           }
           rimLayoutData[idx + 0] = hasRentNbr ? 0 : 4;
         } else if (r < 0.122) {
-          rimLayoutData[idx + 0] = 5; // renovation
+          rimLayoutData[idx + 0] = 5;
         } else if (r < 0.146) {
-          rimLayoutData[idx + 0] = 6; // workshop
+          rimLayoutData[idx + 0] = 6;
         } else {
-          rimLayoutData[idx + 0] = 0; // standard
+          rimLayoutData[idx + 0] = 0;
         }
       }
     }
@@ -362,7 +466,7 @@ function buildRim(ctx) {
       while (fl < RIM_NF) {
         const rRun = rimIntHash(b, step, 61) % 10;
         const runLen = rRun < 2 ? 2 : rRun < 5 ? 3 : rRun < 8 ? 4 : rRun < 9 ? 5 : 6;
-        const runBalc = (rimIntHash(b, step, 67) % 100) < 65 ? 1 : 2; // 1 = std 1.6 m, 2 = deep 2.4 m
+        const runBalc = (rimIntHash(b, step, 67) % 100) < 65 ? 1 : 2;
         for (let k = 0; k < runLen; k++) {
           const f = fl + k;
           if (rimIsHomeFloor(f) && yProm + f * FLOOR_H + 1.5 <= yTop && rimLayoutData[cellIdx(b, f) + 3] === 0) {
@@ -403,97 +507,102 @@ function buildRim(ctx) {
   rimLayoutTex.flipY = false;
   rimLayoutTex.needsUpdate = true;
 
-  // ---------- Rotunda Inner-Wall Layout Table (15 * 45 facets x ROT_CEIL_FL floors, RGBA8) ----------
-  const ROT_W = ROT_COUNT * ROT_FACETS;
-  const rotLayoutData = new Uint8Array(ROT_W * ROT_CEIL_FL * 4);
+  // ---------- Cutout Inner-Wall Layout Table (all cutouts' facets x CUT_CEIL_FL floors, RGBA8) ----------
+  // Each cutout gets a contiguous slice [cut.facetOff .. cut.facetOff + cut.nFacets) in cutLayoutTex.
+  let CUT_TOTAL_FACETS = 0;
+  for (let c = 0; c < RIM_CUTOUTS.length; c++) {
+    RIM_CUTOUTS[c].facetOff = CUT_TOTAL_FACETS;
+    CUT_TOTAL_FACETS += RIM_CUTOUTS[c].nFacets;
+  }
+  const CUT_TEX_W = Math.max(1, CUT_TOTAL_FACETS);
+  const cutLayoutData = new Uint8Array(CUT_TEX_W * CUT_CEIL_FL * 4);
   {
-    const rIdxOf = (rId, f, fl) => (fl * ROT_W + rId * ROT_FACETS + f) * 4;
-    const rDblFloors = [];
-    for (const [f0, f1] of [[3, 10], [12, 19], [22, ROT_CEIL_FL - 1]]) {
-      for (let fl = f0; fl + 1 <= f1; fl += 2) rDblFloors.push(fl);
+    const cIdxOf = (x, fl) => (fl * CUT_TEX_W + x) * 4;
+    const cDblFloors = [];
+    for (const [f0, f1] of [[5, 10], [12, 14], [15, 20], [22, CUT_CEIL_FL - 1]]) {
+      for (let fl = f0; fl + 1 <= f1; fl += 2) cDblFloors.push(fl);
     }
 
-    for (let rId = 0; rId < ROT_COUNT; rId++) {
-      // Pass 1: Double-height units
-      for (let f = 0; f < ROT_FACETS; f++) {
-        const seedX = rId * ROT_FACETS + f + 5000;
-        for (let i = 0; i < rDblFloors.length; i++) {
-          const fl = rDblFloors[i];
-          if (rimHash01(seedX, fl, 11) < 0.11) {
-            const i0 = rIdxOf(rId, f, fl);
-            const i1 = rIdxOf(rId, f, fl + 1);
-            rotLayoutData[i0 + 0] = 1;
-            rotLayoutData[i0 + 2] = 1;
-            rotLayoutData[i1 + 0] = 1;
-            rotLayoutData[i1 + 2] = 4;
+    for (let cId = 0; cId < RIM_CUTOUTS.length; cId++) {
+      const cut = RIM_CUTOUTS[cId];
+      const nF = cut.nFacets;
+      const fOff = cut.facetOff;
+      // Corner/jaw facets (where walls bend sharply or meet outer rim) stay single-bay without wide merges
+      const isCornerF = (f) => f === 0 || f === nF - 1 || f === CANYON_SEG_N - 1 || f === CANYON_SEG_N
+        || f === CANYON_SEG_N + CANYON_BACK_N - 1 || f === CANYON_SEG_N + CANYON_BACK_N;
+      const isBackF = (f) => f >= CANYON_SEG_N && f < CANYON_SEG_N + CANYON_BACK_N;
+
+      // Pass 1: Double-height units (skip below station roof on back wall)
+      for (let f = 0; f < nF; f++) {
+        const tx = fOff + f;
+        const seedX = tx + 5000;
+        for (let i = 0; i < cDblFloors.length; i++) {
+          const fl = cDblFloors[i];
+          if (isBackF(f) && fl < 8) continue;
+          if (rimHash01(seedX, fl, 11) < 0.12) {
+            const i0 = cIdxOf(tx, fl);
+            const i1 = cIdxOf(tx, fl + 1);
+            cutLayoutData[i0 + 0] = 1;
+            cutLayoutData[i0 + 2] = 1;
+            cutLayoutData[i1 + 0] = 1;
+            cutLayoutData[i1 + 2] = 4;
           }
         }
       }
 
-      // Pass 2: Wide 2-facet units (keep jaw facets 0 and 44 single-bay)
-      for (let fl = 3; fl < ROT_CEIL_FL; fl++) {
-        if (!rotIsHomeFloor(fl)) continue;
-        for (let f = 2; f + 1 < ROT_FACETS - 1; f += 2) {
-          const i0 = rIdxOf(rId, f, fl);
-          const i1 = rIdxOf(rId, f + 1, fl);
-          if (rotLayoutData[i0 + 2] !== 0 || rotLayoutData[i1 + 2] !== 0) continue;
-          if (rimHash01(rId * ROT_FACETS + f + 5000, fl, 23) < 0.075) {
-            rotLayoutData[i0 + 0] = 2;
-            rotLayoutData[i0 + 2] = 1;
-            rotLayoutData[i1 + 0] = 2;
-            rotLayoutData[i1 + 2] = 2;
+      // Pass 2: Wide 2-facet units
+      for (let fl = 5; fl < CUT_CEIL_FL; fl++) {
+        if (!cutIsHomeFloor(fl)) continue;
+        for (let f = 2; f + 1 < nF - 1; f += 2) {
+          if (isCornerF(f) || isCornerF(f + 1)) continue;
+          if ((isBackF(f) || isBackF(f + 1)) && fl < 8) continue;
+          const i0 = cIdxOf(fOff + f, fl);
+          const i1 = cIdxOf(fOff + f + 1, fl);
+          if (cutLayoutData[i0 + 2] !== 0 || cutLayoutData[i1 + 2] !== 0) continue;
+          if (rimHash01(fOff + f + 5000, fl, 23) < 0.08) {
+            cutLayoutData[i0 + 0] = 2;
+            cutLayoutData[i0 + 2] = 1;
+            cutLayoutData[i1 + 0] = 2;
+            cutLayoutData[i1 + 2] = 2;
           }
         }
       }
 
       // Pass 3: Single-facet home units
-      for (let fl = 3; fl < ROT_CEIL_FL; fl++) {
-        if (!rotIsHomeFloor(fl)) continue;
-        for (let f = 0; f < ROT_FACETS; f++) {
-          const idx = rIdxOf(rId, f, fl);
-          if (rotLayoutData[idx + 2] !== 0) continue;
-          rotLayoutData[idx + 2] = 1;
-          const r = rimHash01(rId * ROT_FACETS + f + 5000, fl, 37);
-          if (r < 0.065) {
-            rotLayoutData[idx + 0] = 3; // greenhouse
-          } else if (r < 0.090) {
-            let hasRentNbr = false;
-            for (let df = -1; df <= 1 && !hasRentNbr; df++) {
-              const nf = fl + df;
-              if (nf < 3 || nf >= ROT_CEIL_FL) continue;
-              for (let db = -1; db <= 1; db++) {
-                const nb = f + db;
-                if ((df === 0 && db === 0) || nb < 0 || nb >= ROT_FACETS) continue;
-                if (rotLayoutData[rIdxOf(rId, nb, nf)] === 4) {
-                  hasRentNbr = true;
-                  break;
-                }
-              }
-            }
-            rotLayoutData[idx + 0] = hasRentNbr ? 0 : 4;
-          } else if (r < 0.122) {
-            rotLayoutData[idx + 0] = 5; // renovation
-          } else if (r < 0.146) {
-            rotLayoutData[idx + 0] = 6; // workshop
-          } else {
-            rotLayoutData[idx + 0] = 0; // standard
-          }
+      for (let fl = 5; fl < CUT_CEIL_FL; fl++) {
+        if (!cutIsHomeFloor(fl)) continue;
+        for (let f = 0; f < nF; f++) {
+          if (isBackF(f) && fl < 8) continue;
+          const tx = fOff + f;
+          const idx = cIdxOf(tx, fl);
+          if (cutLayoutData[idx + 2] !== 0) continue;
+          cutLayoutData[idx + 2] = 1;
+          const r = rimHash01(tx + 5000, fl, 37);
+          if (r < 0.075) cutLayoutData[idx + 0] = 3;      // greenhouse (lush canyon gardens!)
+          else if (r < 0.095) cutLayoutData[idx + 0] = 4; // empty/for-rent
+          else if (r < 0.125) cutLayoutData[idx + 0] = 5; // renovation
+          else if (r < 0.150) cutLayoutData[idx + 0] = 6; // workshop
+          else cutLayoutData[idx + 0] = 0;                // standard
         }
       }
 
-      // Pass 4: Stacked balcony runs on inner facets (skip jaw facets 0 & 44 so nothing clips at mouth)
-      for (let f = 1; f < ROT_FACETS - 1; f++) {
-        const seedX = rId * ROT_FACETS + f + 5000;
+      // Pass 4: Stacked balcony runs on inner facets (skip mouth jaw facets 0 & nF-1 and inner back corners)
+      for (let f = 1; f < nF - 1; f++) {
+        if (isCornerF(f)) continue;
+        const tx = fOff + f;
+        const seedX = tx + 5000;
         const stagger = ((f * 2) % 6) + (rimIntHash(seedX, 0, 53) & 1);
-        let fl = 3 - stagger;
+        let fl = 5 - stagger;
         let step = 0;
-        while (fl < ROT_CEIL_FL) {
+        while (fl < CUT_CEIL_FL) {
           const rRun = rimIntHash(seedX, step, 61) % 10;
           const runLen = rRun < 2 ? 2 : rRun < 5 ? 3 : rRun < 8 ? 4 : rRun < 9 ? 5 : 6;
-          const runBalc = (rimIntHash(seedX, step, 67) % 100) < 68 ? 1 : 2;
+          const runBalc = (rimIntHash(seedX, step, 67) % 100) < 62 ? 1 : 2;
           for (let k = 0; k < runLen; k++) {
             const ff = fl + k;
-            if (rotIsHomeFloor(ff)) rotLayoutData[rIdxOf(rId, f, ff) + 1] = runBalc;
+            if (cutIsHomeFloor(ff) && !(isBackF(f) && ff < 8)) {
+              cutLayoutData[cIdxOf(tx, ff) + 1] = runBalc;
+            }
           }
           const rGap = rimIntHash(seedX, step, 71) % 10;
           const gapLen = rGap < 2 ? 1 : rGap < 6 ? 2 : 3;
@@ -503,27 +612,25 @@ function buildRim(ctx) {
       }
 
       // Pass 4b: Align balconies on multi-cell units
-      for (let fl = 3; fl < ROT_CEIL_FL; fl++) {
-        if (!rotIsHomeFloor(fl)) continue;
-        for (let f = 0; f < ROT_FACETS; f++) {
-          const idx = rIdxOf(rId, f, fl);
-          const anc = rotLayoutData[idx + 2];
-          if (anc === 4) {
-            rotLayoutData[idx + 1] = 0;
-          } else if (anc === 2 && f > 0) {
-            rotLayoutData[idx + 1] = rotLayoutData[rIdxOf(rId, f - 1, fl) + 1];
-          }
+      for (let fl = 5; fl < CUT_CEIL_FL; fl++) {
+        if (!cutIsHomeFloor(fl)) continue;
+        for (let f = 0; f < nF; f++) {
+          const tx = fOff + f;
+          const idx = cIdxOf(tx, fl);
+          const anc = cutLayoutData[idx + 2];
+          if (anc === 4) cutLayoutData[idx + 1] = 0;
+          else if (anc === 2 && f > 0) cutLayoutData[idx + 1] = cutLayoutData[cIdxOf(tx - 1, fl) + 1];
         }
       }
     }
   }
 
-  const rotLayoutTex = new THREE.DataTexture(rotLayoutData, ROT_W, ROT_CEIL_FL, THREE.RGBAFormat);
-  rotLayoutTex.magFilter = THREE.NearestFilter;
-  rotLayoutTex.minFilter = THREE.NearestFilter;
-  rotLayoutTex.generateMipmaps = false;
-  rotLayoutTex.flipY = false;
-  rotLayoutTex.needsUpdate = true;
+  const cutLayoutTex = new THREE.DataTexture(cutLayoutData, CUT_TEX_W, CUT_CEIL_FL, THREE.RGBAFormat);
+  cutLayoutTex.magFilter = THREE.NearestFilter;
+  cutLayoutTex.minFilter = THREE.NearestFilter;
+  cutLayoutTex.generateMipmaps = false;
+  cutLayoutTex.flipY = false;
+  cutLayoutTex.needsUpdate = true;
 
   // Build 8x4 home interior + clutter atlas (2048x1024 albedo, 1024x512 linear screen/LED mask)
   function buildHomeAtlases() {
@@ -2127,7 +2234,7 @@ function buildRim(ctx) {
       sh.uniforms.uTime = cityU.uTime;
       sh.uniforms.uSecTex = { value: secTex };
       sh.uniforms.uLayoutTex = { value: rimLayoutTex };
-      sh.uniforms.uRotLayoutTex = { value: rotLayoutTex };
+      sh.uniforms.uCutLayoutTex = { value: cutLayoutTex };
       sh.uniforms.uHomeAtlas = { value: homeAtlases.atlasTex };
       sh.uniforms.uHomeMask = { value: homeAtlases.maskTex };
       sh.uniforms.uRoomSize = uHomeRoomSize;
@@ -2157,7 +2264,7 @@ function buildRim(ctx) {
           uniform float uTime;
           uniform sampler2D uSecTex;
           uniform sampler2D uLayoutTex;
-          uniform sampler2D uRotLayoutTex;
+          uniform sampler2D uCutLayoutTex;
           uniform sampler2D uHomeAtlas;
           uniform sampler2D uHomeMask;
           uniform vec3 uRoomSize;
@@ -2258,11 +2365,13 @@ function buildRim(ctx) {
             const int RIM_NB_C = ${RIM_NB};
             const int RIM_NF_C = ${RIM_NF};
             const float BAY_W_C = ${RIM_BAY_W.toFixed(5)};
-            const int ROT_FACETS_C = ${ROT_FACETS};
-            const int ROT_CEIL_FL_C = ${ROT_CEIL_FL};
-            const float ROT_CEIL_H_C = ${(ROT_CEIL_FL * FLOOR_H).toFixed(2)};
-            const float ROT_HALF_A_C = ${ROT_HALF_A.toFixed(6)};
-            const float ROT_FACET_W_C = ${ROT_FACET_W.toFixed(5)};
+            const int CUT_TEX_W_C = ${CUT_TEX_W};
+            const int CUT_CEIL_FL_C = ${CUT_CEIL_FL};
+            const float CUT_CEIL_H_C = ${(CUT_CEIL_FL * FLOOR_H).toFixed(2)};
+            const float CANYON_AC_C = ${RIM_CUTOUTS[0].aCenter.toFixed(6)};
+            const float CANYON_HA0_C = ${RIM_CUTOUTS[0].mouthHalfA[0].toFixed(6)};
+            const float CANYON_HA1_C = ${RIM_CUTOUTS[0].mouthHalfA[1].toFixed(6)};
+            const float CANYON_HA2_C = ${RIM_CUTOUTS[0].mouthHalfA[2].toFixed(6)};
 
             float pxW = length(vec2(dFdx(vRimP.x), dFdx(vRimP.z))) + length(vec2(dFdy(vRimP.x), dFdy(vRimP.z)));
             float pxH = abs(dFdx(vRimP.y)) + abs(dFdy(vRimP.y));
@@ -2271,39 +2380,51 @@ function buildRim(ctx) {
             float aa = clamp(max(aaW, aaH), 0.0, 1.0);
             rimAA = aa;
 
-            bool isRotWall  = (vRimExtra.x > 0.5 && vRimExtra.x < 1.5);
+            bool isCutWall  = (vRimExtra.x > 0.5 && vRimExtra.x < 1.5);
             bool isFarWall  = (vRimExtra.x > 1.5 && vRimExtra.x < 2.5);
-            bool isRotCeil  = (vRimExtra.x > 2.5 && vRimExtra.x < 3.5);
-            bool isRotFloor = (vRimExtra.x > 3.5);
+            bool isCutCeil  = (vRimExtra.x > 2.5 && vRimExtra.x < 3.5);
+            bool isCutFloor = (vRimExtra.x > 3.5);
 
             float ang = atan(-vRimP.z, vRimP.x);
             if (ang < 0.0) ang += 6.28318530718;
 
-            if (isRotCeil) {
-              // Clean flat rotunda ceiling with a soft warm cove glow ring along its curved edge at night
-              float rNorm = vRimExtra.w;
-              vec3 ceilAlb = mix(vec3(0.84, 0.82, 0.78), vec3(0.75, 0.73, 0.69), smoothstep(0.55, 1.0, rNorm));
-              float seamFade = 1.0 - smoothstep(0.15, 0.65, aa);
-              float ringSeam = (1.0 - smoothstep(0.008, 0.024, abs(fract(rNorm * 4.0) - 0.5))) * seamFade * 0.06;
-              ceilAlb *= 1.0 - ringSeam;
-              float glowRing = smoothstep(0.89, 0.968, rNorm) * (1.0 - smoothstep(0.986, 1.004, rNorm) * 0.30);
-              float glowSoft = smoothstep(0.80, 0.96, rNorm) * 0.22;
-              rimWallEm = vec3(1.00, 0.86, 0.64) * (glowRing + glowSoft) * mix(0.05, 1.15, uNight);
+            if (isCutCeil) {
+              // Sculpted Mall Canyon ceiling: warm architectural plaster with calm recessed daylight/warm light coves
+              float sNorm = vRimExtra.z; // 0 = mouth .. 1 = back
+              float tNorm = abs(vRimExtra.w); // 0 = center .. 1 = side wall
+              vec3 ceilAlb = mix(vec3(0.82, 0.79, 0.75), vec3(0.68, 0.66, 0.63), smoothstep(0.15, 0.95, sNorm));
+              ceilAlb *= mix(1.0, 0.88, smoothstep(0.65, 1.0, tNorm));
+              // Soft recessed cove panels running down the canyon spine between cross-ribs
+              float ribCell = fract(sNorm * 6.5);
+              float inPanel = smoothstep(0.12, 0.24, ribCell) * (1.0 - smoothstep(0.76, 0.88, ribCell));
+              float panelW = 1.0 - smoothstep(0.28, 0.62, tNorm);
+              float coveK = inPanel * panelW;
+              vec3 coveDay = vec3(0.94, 0.93, 0.90) * 0.34;
+              vec3 coveNight = vec3(1.00, 0.82, 0.54) * 0.42;
+              rimWallEm = mix(coveDay, coveNight, uNight) * coveK * mix(0.65, 1.0, 1.0 - sNorm * 0.3);
               diffuseColor.rgb *= ceilAlb;
-            } else if (isRotFloor) {
-              // Open stone plaza paving with calm concentric court inlays
-              float rNorm = vRimExtra.w;
+            } else if (isCutFloor) {
+              // Mall Canyon plaza & curving boulevard paving: warm travertine stone with central promenade bands
+              float sNorm = vRimExtra.z;
+              float tAbs = abs(vRimExtra.w); // 0 = center .. 1 = wall
               float tileFade = 1.0 - smoothstep(0.12, 0.58, aaW);
-              float ringG = 1.0 - smoothstep(0.012, 0.032, abs(fract(rNorm * 12.0) - 0.5));
-              float tileH = rimH1(vec2(floor(rNorm * 12.0), floor(ang * 360.0)));
-              vec3 paveCol = mix(vec3(0.76, 0.73, 0.68), vec3(0.69, 0.66, 0.61), tileH);
+              float gridS = 1.0 - smoothstep(0.015, 0.038, abs(fract(sNorm * 45.0) - 0.5));
+              float gridT = 1.0 - smoothstep(0.018, 0.042, abs(fract(vRimExtra.w * 14.0) - 0.5));
+              float tileH = rimH1(vec2(floor(sNorm * 45.0), floor(vRimExtra.w * 14.0)));
+              vec3 paveCol = mix(vec3(0.77, 0.73, 0.67), vec3(0.70, 0.66, 0.60), tileH);
+              // Warm darker inlay bands framing the main walking lanes & shop aprons
               float inlay = max(
-                1.0 - smoothstep(0.007, 0.018, abs(rNorm - 0.25)),
-                1.0 - smoothstep(0.007, 0.018, abs(rNorm - 0.74))
+                1.0 - smoothstep(0.012, 0.028, abs(tAbs - 0.22)),
+                1.0 - smoothstep(0.012, 0.028, abs(tAbs - 0.72))
               );
-              paveCol = mix(paveCol, vec3(0.52, 0.49, 0.45), inlay * 0.50);
-              paveCol *= 1.0 - ringG * tileFade * 0.07;
-              paveCol *= mix(1.0, 0.84, smoothstep(0.92, 1.0, rNorm));
+              paveCol = mix(paveCol, vec3(0.54, 0.50, 0.45), inlay * 0.48);
+              paveCol *= 1.0 - max(gridS, gridT) * tileFade * 0.07;
+              paveCol *= mix(1.0, 0.86, smoothstep(0.88, 1.0, tAbs));
+              // Calm warm ambient shopfront & streetlamp pools across the canyon stone at night
+              float edgeBounce = smoothstep(0.45, 0.96, tAbs) * 0.28;
+              float lampLane = exp(-pow((tAbs - 0.55) * 4.5, 2.0)) * 0.14;
+              float plazaFill = 0.09 + 0.08 * (1.0 - smoothstep(0.0, 0.45, sNorm));
+              rimWallEm = paveCol * vec3(1.00, 0.80, 0.52) * (edgeBounce + lampLane + plazaFill) * uNight;
               diffuseColor.rgb *= paveCol;
             } else {
               float rad = length(vRimP.xz);
@@ -2313,59 +2434,60 @@ function buildRim(ctx) {
               float flIdx = floor(fl);
               float flF = fract(fl);
 
-              // Far wall cylinder (> 3 km): paint the 15 rotunda openings as dark architectural recesses with warm night glow
-              bool paintedFarRot = false;
+              // Far wall cylinder (> 3 km): paint the wide stepped V-funnel Mall Canyon landmark cleanly
+              bool paintedFarCut = false;
               if (isFarWall) {
-                float rotStep = 6.28318530718 / 16.0;
-                float rotSlot = floor(ang / rotStep + 0.5);
-                float slotMod = mod(rotSlot, 16.0);
-                if (slotMod > 0.5 && slotMod < 15.5) {
-                  float rotDA = ang - rotSlot * rotStep;
-                  if (rotDA > 3.14159265) rotDA -= 6.28318530718;
-                  if (rotDA < -3.14159265) rotDA += 6.28318530718;
-                  float uRot = rotDA / ROT_HALF_A_C;
-                  float vRot = h / ROT_CEIL_H_C;
-                  float eU = max(0.014, pxW / (ROT_HALF_A_C * RG_C) * 0.60);
-                  float eV = max(0.008, pxH / ROT_CEIL_H_C * 0.60);
-                  float inRot = (1.0 - smoothstep(1.0 - eU, 1.0 + eU, abs(uRot)))
-                              * (1.0 - smoothstep(1.0 - eV, 1.0 + eV, vRot));
-                  if (inRot > 0.5) {
-                    float jambShade = smoothstep(0.62, 1.0, abs(uRot));
-                    float floorBounce = 1.0 - smoothstep(0.0, 0.24, vRot);
-                    float ceilShade = smoothstep(0.76, 1.0, vRot);
-                    vec3 recDay = mix(vec3(0.08, 0.10, 0.13), vec3(0.22, 0.21, 0.19), jambShade * 0.55 + floorBounce * 0.35);
-                    recDay *= mix(1.0, 0.65, ceilShade);
-                    vec3 recNight = vec3(0.022, 0.028, 0.042);
-                    vec3 recAlb = mix(recDay, recNight, uNight);
+                float dA = ang - CANYON_AC_C;
+                if (dA > 3.14159265) dA -= 6.28318530718;
+                if (dA < -3.14159265) dA += 6.28318530718;
+                float halfA = fl < 5.0 ? CANYON_HA0_C : (fl < 15.0 ? CANYON_HA1_C : CANYON_HA2_C);
+                float uCut = dA / halfA;
+                float vCut = h / CUT_CEIL_H_C;
+                float eU = max(0.010, pxW / (halfA * RG_C) * 0.55);
+                float eV = max(0.008, pxH / CUT_CEIL_H_C * 0.55);
+                float inCut = (1.0 - smoothstep(1.0 - eU, 1.0 + eU, abs(uCut)))
+                            * (1.0 - smoothstep(1.0 - eV, 1.0 + eV, vCut));
+                if (inCut > 0.5) {
+                  float wallShade = smoothstep(0.55, 1.0, abs(uCut));
+                  float mallBand = 1.0 - smoothstep(0.14, 0.19, vCut);
+                  float tierLedge1 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (5.0 / float(CUT_CEIL_FL_C))));
+                  float tierLedge2 = 1.0 - smoothstep(0.008, 0.022, abs(vCut - (15.0 / float(CUT_CEIL_FL_C))));
+                  float ceilShade = smoothstep(0.78, 1.0, vCut);
 
-                    float winBand = smoothstep(0.10, 0.14, vRot) * (1.0 - smoothstep(0.95, 0.99, vRot));
-                    float innerGlow = (0.38 + 0.62 * (1.0 - abs(uRot) * 0.45)) * winBand;
-                    float ceilGlow = smoothstep(0.92, 0.985, vRot) * 0.65;
-                    float plazaGlow = (1.0 - smoothstep(0.0, 0.16, vRot)) * 0.55;
-                    float br11 = 1.0 - smoothstep(0.006, 0.016, abs(vRot - (11.0 / float(ROT_CEIL_FL_C))));
-                    float br21 = 1.0 - smoothstep(0.006, 0.016, abs(vRot - (21.0 / float(ROT_CEIL_FL_C))));
-                    float brMask = clamp(br11 + br21, 0.0, 1.0);
-                    recAlb = mix(recAlb, vec3(0.56, 0.53, 0.49), brMask * 0.65);
+                  vec3 recDay = mix(vec3(0.07, 0.09, 0.12), vec3(0.24, 0.22, 0.19), wallShade * 0.60 + mallBand * 0.35);
+                  recDay *= mix(1.0, 0.62, ceilShade);
+                  // Green terrace accent lines on stepped ledges at fl 5 and fl 15
+                  recDay = mix(recDay, vec3(0.22, 0.42, 0.21), clamp(tierLedge1 + tierLedge2, 0.0, 1.0) * wallShade * 0.75);
+                  vec3 recNight = vec3(0.020, 0.026, 0.038);
+                  vec3 recAlb = mix(recDay, recNight, uNight);
 
-                    float avgL = rimAvgLit(uCityHour);
-                    vec3 warmInner = vec3(1.00, 0.80, 0.52) * (innerGlow * (0.28 + avgL * 0.55) + ceilGlow * 0.45 + plazaGlow * 0.40);
-                    rimWallEm = warmInner * mix(0.03, 0.62, uNight) * (1.0 - brMask * 0.60);
-                    diffuseColor.rgb *= recAlb;
-                    paintedFarRot = true;
-                  }
+                  // Sweeping sky-street bridges at floors 11 and 21 across the mouth
+                  float br11 = 1.0 - smoothstep(0.006, 0.016, abs(vCut - (11.0 / float(CUT_CEIL_FL_C))));
+                  float br21 = 1.0 - smoothstep(0.006, 0.016, abs(vCut - (21.0 / float(CUT_CEIL_FL_C))));
+                  float brMask = clamp(br11 + br21, 0.0, 1.0);
+                  recAlb = mix(recAlb, vec3(0.62, 0.58, 0.52), brMask * 0.75);
+
+                  float avgL = rimAvgLit(uCityHour);
+                  float mallGlow = mallBand * (0.65 + 0.35 * (1.0 - abs(uCut) * 0.4));
+                  float homeGlow = smoothstep(0.18, 0.24, vCut) * (1.0 - smoothstep(0.93, 0.99, vCut)) * (0.35 + 0.65 * wallShade) * (0.25 + avgL * 0.55);
+                  float stationGlow = (1.0 - smoothstep(0.0, 0.32, abs(uCut))) * smoothstep(0.04, 0.10, vCut) * (1.0 - smoothstep(0.22, 0.30, vCut)) * 0.55;
+                  vec3 warmInner = vec3(1.00, 0.80, 0.50) * (mallGlow * 0.78 + homeGlow + stationGlow);
+                  rimWallEm = warmInner * mix(0.05, 0.72, uNight) * (1.0 - brMask * 0.55);
+                  diffuseColor.rgb *= recAlb;
+                  paintedFarCut = true;
                 }
               }
 
-              if (!paintedFarRot) {
-                float secIdx = isRotWall
-                  ? mod(floor(vRimExtra.z + 0.5) * 2.0 + 2.0, 32.0)
+              if (!paintedFarCut) {
+                float secIdx = isCutWall
+                  ? mod(floor(CANYON_AC_C / (6.28318530718 / 32.0)), 32.0)
                   : floor(ang / (6.28318530718 / 32.0));
                 vec3 secCol = texture2D(uSecTex, vec2((secIdx + 0.5) / 32.0, 0.5)).rgb;
 
                 float upright = 1.0 - smoothstep(0.45, 0.72, abs(vRimN.y));
                 float isSkyFl = clamp(step(abs(flIdx - 11.0), 0.45) + step(abs(flIdx - 21.0), 0.45) + step(abs(flIdx - 31.0), 0.45), 0.0, 1.0);
-                float isShop = 1.0 - step(3.15, fl);
-                float isRecessed = isRotWall ? 0.0 : smoothstep(RG_C - 0.8, RG_C - 2.2, rad);
+                float isShop = isCutWall ? 0.0 : (1.0 - step(3.15, fl));
+                float isRecessed = isCutWall ? 0.0 : smoothstep(RG_C - 0.8, RG_C - 2.2, rad);
 
                 int bayIdxI;
                 float bayIdx;
@@ -2380,26 +2502,24 @@ function buildRim(ctx) {
                 float uFl;
                 bool isClaimedPier = false;
 
-                if (isRotWall) {
-                  // Rotunda curved inner wall: addressed by per-vertex facet coordinate + rotunda id
-                  float fPos = clamp(vRimExtra.y, 0.0, float(ROT_FACETS_C) - 0.0001);
+                if (isCutWall) {
+                  // Cutout inner apartment wall: addressed by per-vertex global facet coordinate (vRimExtra.y)
+                  float fPos = clamp(vRimExtra.y, 0.0, float(CUT_TEX_W_C) - 0.0001);
                   int fIdxI = int(floor(fPos));
-                  int rotIdI = clamp(int(floor(vRimExtra.z + 0.5)), 0, 14);
-                  int texX = rotIdI * ROT_FACETS_C + fIdxI;
-                  int rFlI = clamp(flIdxI, 0, ROT_CEIL_FL_C - 1);
+                  int cFlI = clamp(flIdxI, 0, CUT_CEIL_FL_C - 1);
                   bayIdxI = fIdxI;
                   bayIdx = float(fIdxI);
                   bayF = fract(fPos);
-                  layRaw = texelFetch(uRotLayoutTex, ivec2(texX, rFlI), 0);
-                  if (rFlI + 1 < ROT_CEIL_FL_C) {
-                    aboveBalc = int(floor(texelFetch(uRotLayoutTex, ivec2(texX, rFlI + 1), 0).g * 255.0 + 0.5));
+                  layRaw = texelFetch(uCutLayoutTex, ivec2(fIdxI, cFlI), 0);
+                  if (cFlI + 1 < CUT_CEIL_FL_C) {
+                    aboveBalc = int(floor(texelFetch(uCutLayoutTex, ivec2(fIdxI, cFlI + 1), 0).g * 255.0 + 0.5));
                   }
                   int anc = int(floor(layRaw.b * 255.0 + 0.5));
                   isWideRight = (anc == 2);
                   isDblUpper = (anc == 4);
                   int origFI = isWideRight ? max(fIdxI - 1, 0) : fIdxI;
-                  int origFlI = isDblUpper ? max(rFlI - 1, 0) : rFlI;
-                  uBay = float(rotIdI * ROT_FACETS_C + origFI) + 5000.0;
+                  int origFlI = isDblUpper ? max(cFlI - 1, 0) : cFlI;
+                  uBay = float(origFI) + 5000.0;
                   uFl = float(origFlI);
                 } else {
                   // Shared outer facade layout table lookup (exact bay/floor alignment with 3D near balconies)
@@ -2451,8 +2571,8 @@ function buildRim(ctx) {
                   albedo *= 0.94;
                   rimWallEm = vec3(0.0);
                 } else if (isShop > 0.5 || isSkyFl > 0.5) {
-                  // Shopfronts (bottom 3 floors, facade & rotunda base ring) & sky streets
-                  float shopArc = isRotWall ? (vRimExtra.y * ROT_FACET_W_C) : arc;
+                  // Shopfronts (bottom 3 floors) & sky streets
+                  float shopArc = isCutWall ? (vRimExtra.y * 5.8) : arc;
                   float winF = fract(shopArc / 2.75);
                   float winMaskX = step(0.14, winF) * step(winF, 0.86);
                   float winTop = mix(0.82, 0.94, isShop);
@@ -2896,7 +3016,7 @@ function buildRim(ctx) {
                   }
 
                   // Green trellis columns on outer facade: 1 every 6-10 bays, strictly on even bay boundaries, 6-15 floors tall
-                  if (!isRotWall) {
+                  if (!isCutWall) {
                     float grpIdx = floor(bayPos / 8.0);
                     float bestTrelDist = 99.0;
                     float bestTrelGrp = 0.0;
@@ -2980,95 +3100,105 @@ function buildRim(ctx) {
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, farGroup);
   }
 
-  // Mid/Near upper rim wall: arcs between rotundas for floors 3..29 (with sky streets 11 & 21), full ring above yRotCeil
+  // Mid/Near upper rim wall: stepped cutout openings per tier (fl 3..5 -> tier 0, fl 5..15 -> tier 1, fl 15..30 -> tier 2)
   {
     const b = makeBuilder(true);
     const eWall = [0, 0, 0, 0];
-    const dSky = ROT_HALF_A_SKY - ROT_HALF_A;
-    const MOUTH_SEGS = 6;
-
-    // 15 solid wall spans between the 15 rotunda mouths (span 14 crosses the airlock at angle 0)
-    const solidSpans = [];
-    for (let k = 0; k < ROT_COUNT; k++) {
-      const aStart = ROTUNDAS[k].a1;
-      const aEnd = k + 1 < ROT_COUNT ? ROTUNDAS[k + 1].a0 : ROTUNDAS[0].a0 + PI2;
-      const segs = k + 1 < ROT_COUNT ? 22 : 44;
-      solidSpans.push([aStart, aEnd, segs]);
-    }
+    const rSkyIn = RG - 4.0;
+    const gapsT0 = RIM_CUTOUTS.map((c) => [c.tiers[0].a0, c.tiers[0].a1]);
+    const gapsT1 = RIM_CUTOUTS.map((c) => [c.tiers[1].a0, c.tiers[1].a1]);
+    const gapsT2 = RIM_CUTOUTS.map((c) => [c.tiers[2].a0, c.tiers[2].a1]);
+    const segsFor = (a0, a1) => Math.max(8, Math.round(((a1 - a0) / PI2) * 320));
 
     const y11_0 = yProm + 11 * FLOOR_H, y11_1 = y11_0 + FLOOR_H;
     const y21_0 = yProm + 21 * FLOOR_H, y21_1 = y21_0 + FLOOR_H;
 
-    // Below rotunda ceiling (yProm + PLAZA_H .. yRotCeil): solid arcs only, leaving open gaps at all 15 rotundas
-    for (const [aStart, aEnd, segs] of solidSpans) {
-      b.addBand(RG, yProm + PLAZA_H, RG, y11_0, segs, aStart, aEnd, false, 0, 1, eWall);
-      b.addBand(RG, y11_1, RG, y21_0, segs, aStart, aEnd, false, 0, 1, eWall);
-      b.addBand(RG, y21_1, RG, yRotCeil, segs, aStart, aEnd, false, 0, 1, eWall);
-
-      // Sky streets 11 & 21 recessed bands trimmed at ROT_HALF_A_SKY so r = RG - 4 never pokes into the rotunda drum
-      const s0 = aStart + dSky, s1 = aEnd - dSky;
-      for (const [ys0, ys1] of [[y11_0, y11_1], [y21_0, y21_1]]) {
-        b.addBand(RG, ys0, ROT_SKY_R, ys0, segs, s0, s1, false, 0, 1, eWall);
-        b.addBand(ROT_SKY_R, ys0, ROT_SKY_R, ys1, segs, s0, s1, false, 0, 1, eWall);
-        b.addBand(ROT_SKY_R, ys1, RG, ys1, segs, s0, s1, false, 0, 1, eWall);
-        // Tiny corner soffit/floor triangles sealing [aStart..s0] and [s1..aEnd] cleanly outside the rotunda circle
-        b.addQuad(ptAt(RG, ys0, aStart), ptAt(RG, ys0, s0), ptAt(ROT_SKY_R, ys0, s0), ptAt(RG, ys0, aStart), 0, 0, 1, 1, [0, 1, 0], eWall);
-        b.addQuad(ptAt(RG, ys1, aStart), ptAt(ROT_SKY_R, ys1, s0), ptAt(RG, ys1, s0), ptAt(RG, ys1, aStart), 0, 0, 1, 1, [0, -1, 0], eWall);
-        b.addQuad(ptAt(RG, ys0, aEnd), ptAt(ROT_SKY_R, ys0, s1), ptAt(RG, ys0, s1), ptAt(RG, ys0, aEnd), 0, 0, 1, 1, [0, 1, 0], eWall);
-        b.addQuad(ptAt(RG, ys1, aEnd), ptAt(RG, ys1, s1), ptAt(ROT_SKY_R, ys1, s1), ptAt(RG, ys1, aEnd), 0, 0, 1, 1, [0, -1, 0], eWall);
-      }
+    // Tier 0 upper sliver (yProm + PLAZA_H .. yTier1, floors ~3..5)
+    for (const [s0, s1] of subtractSpans(0, PI2, gapsT0)) {
+      b.addBand(RG, yProm + PLAZA_H, RG, yTier1, segsFor(s0, s1), s0, s1, false, 0, 1, eWall);
     }
 
-    // Above rotunda ceiling (yRotCeil .. yTop, including sky street 31): continuous ring matching ceiling mouth arcs
-    const profTop = [[RG, yRotCeil]];
+    // Tier 1 band (yTier1 .. yTier2, floors 5..15, with recessed sky street 11)
+    for (const [s0, s1] of subtractSpans(0, PI2, gapsT1)) {
+      const segs = segsFor(s0, s1);
+      b.addBand(RG, yTier1, RG, y11_0, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(RG, y11_0, rSkyIn, y11_0, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(rSkyIn, y11_0, rSkyIn, y11_1, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(rSkyIn, y11_1, RG, y11_1, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(RG, y11_1, RG, yTier2, segs, s0, s1, false, 0, 1, eWall);
+      // Cap sky street 11 end walls cleanly where it meets a cutout mouth
+      b.addQuad(ptAt(RG, y11_0, s0), ptAt(rSkyIn, y11_0, s0), ptAt(rSkyIn, y11_1, s0), ptAt(RG, y11_1, s0), 0, 0, 1, 1, null, eWall);
+      b.addQuad(ptAt(rSkyIn, y11_0, s1), ptAt(RG, y11_0, s1), ptAt(RG, y11_1, s1), ptAt(rSkyIn, y11_1, s1), 0, 0, 1, 1, null, eWall);
+    }
+
+    // Tier 2 band (yTier2 .. yCutCeil, floors 15..30, with recessed sky street 21)
+    for (const [s0, s1] of subtractSpans(0, PI2, gapsT2)) {
+      const segs = segsFor(s0, s1);
+      b.addBand(RG, yTier2, RG, y21_0, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(RG, y21_0, rSkyIn, y21_0, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(rSkyIn, y21_0, rSkyIn, y21_1, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(rSkyIn, y21_1, RG, y21_1, segs, s0, s1, false, 0, 1, eWall);
+      b.addBand(RG, y21_1, RG, yCutCeil, segs, s0, s1, false, 0, 1, eWall);
+      // Cap sky street 21 end walls cleanly where it meets a cutout mouth
+      b.addQuad(ptAt(RG, y21_0, s0), ptAt(rSkyIn, y21_0, s0), ptAt(rSkyIn, y21_1, s0), ptAt(RG, y21_1, s0), 0, 0, 1, 1, null, eWall);
+      b.addQuad(ptAt(rSkyIn, y21_0, s1), ptAt(RG, y21_0, s1), ptAt(RG, y21_1, s1), ptAt(rSkyIn, y21_1, s1), 0, 0, 1, 1, null, eWall);
+    }
+
+    // Above cutout ceiling (yCutCeil .. yTop, including continuous sky street 31): unbroken full ring
+    const profTop = [[RG, yCutCeil]];
     const y31_0 = yProm + 31 * FLOOR_H, y31_1 = y31_0 + FLOOR_H;
     if (y31_1 < yTop - 2) {
-      profTop.push([RG, y31_0], [ROT_SKY_R, y31_0], [ROT_SKY_R, y31_1], [RG, y31_1]);
+      profTop.push([RG, y31_0], [rSkyIn, y31_0], [rSkyIn, y31_1], [RG, y31_1]);
     }
     profTop.push([RG, yTop]);
     for (let p = 0; p < profTop.length - 1; p++) {
-      for (const [aStart, aEnd, segs] of solidSpans) {
-        b.addBand(profTop[p][0], profTop[p][1], profTop[p + 1][0], profTop[p + 1][1], segs, aStart, aEnd, false, 0, 1, eWall);
-      }
-      for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-        const rot = ROTUNDAS[rIdx];
-        b.addBand(profTop[p][0], profTop[p][1], profTop[p + 1][0], profTop[p + 1][1], MOUTH_SEGS, rot.a0, rot.a1, false, 0, 1, eWall);
-      }
+      b.addBand(profTop[p][0], profTop[p][1], profTop[p + 1][0], profTop[p + 1][1], 320, 0, PI2, false, 0, 1, eWall);
     }
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, midGroup);
   }
 
-  // Mid/Near bottom 3 floors: keep 20 m recessed plazas at airlock & odd fins; open gap at the 15 rotunda fins
+  // Mid/Near bottom 3 floors: 20 m recessed plazas at lift fins + solid shop wall between them, minus any cutout mouths
   {
     const b = makeBuilder(true);
     const eWall = [0, 0, 0, 0];
     const y0 = yProm, y1 = yProm + PLAZA_H;
     const rIn = RG - 20.0;
-    const pHalfA = 80.0 / RG; // ±80 m either side of each non-rotunda fin
-    const isRotFin = (i) => i >= 2 && i < N_FINS && (i % 2 === 0);
+    const pHalfA = 80.0 / RG; // ±80 m either side of each fin
+    const gapsT0 = RIM_CUTOUTS.map((c) => [c.tiers[0].a0, c.tiers[0].a1]);
+    const finHitsCut = (aFin) => {
+      for (const [g0, g1] of gapsT0) {
+        for (const sh of [-PI2, 0, PI2]) {
+          if (aFin + pHalfA > g0 + sh && aFin - pHalfA < g1 + sh) return true;
+        }
+      }
+      return false;
+    };
     for (let i = 0; i < N_FINS; i++) {
       const aFin = i * FIN_STEP;
-      const rotHere = isRotFin(i);
-      const nextRot = isRotFin(i + 1);
-      if (!rotHere) {
-        const a0 = aFin - pHalfA;
-        const a1 = aFin + pHalfA;
+      const aNext = (i + 1) * FIN_STEP;
+      const hitHere = finHitsCut(aFin);
+      const hitNext = finHitsCut(aNext);
+      if (!hitHere) {
+        const a0 = aFin - pHalfA, a1 = aFin + pHalfA;
         b.addBand(rIn, y0, rIn, y1, 6, a0, a1, false, 0, 1, eWall);
         b.addBand(RG, y0, rIn, y0, 6, a0, a1, false, 0, 1, eWall);
         b.addBand(rIn, y1, RG, y1, 6, a0, a1, false, 0, 1, eWall);
         b.addQuad(ptAt(RG, y0, a0), ptAt(rIn, y0, a0), ptAt(rIn, y1, a0), ptAt(RG, y1, a0), 0, 0, 1, 1, null, eWall);
         b.addQuad(ptAt(rIn, y0, a1), ptAt(RG, y0, a1), ptAt(RG, y1, a1), ptAt(rIn, y1, a1), 0, 0, 1, 1, null, eWall);
       }
-      const segStart = rotHere ? (aFin + ROT_HALF_A) : (aFin + pHalfA);
-      const segEnd = (i + 1) * FIN_STEP - (nextRot ? ROT_HALF_A : pHalfA);
-      b.addBand(RG, y0, RG, y1, 10, segStart, segEnd, false, 0, 1, eWall);
+      const segStart = hitHere ? aFin : (aFin + pHalfA);
+      const segEnd = hitNext ? aNext : (aNext - pHalfA);
+      for (const [s0, s1] of subtractSpans(segStart, segEnd, gapsT0)) {
+        const segs = Math.max(4, Math.round(((s1 - s0) / FIN_STEP) * 14));
+        b.addBand(RG, y0, RG, y1, segs, s0, s1, false, 0, 1, eWall);
+      }
     }
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, midGroup);
   }
 
-  // ---------- Rotunda Inner Curved Walls, Plaza Floors, and Separate Flat Ceilings ----------
+  // ---------- Hero Mall Canyon: Inner Apartment Walls, Floor, Ceiling, Stepped Galleries, Bridges & Tram Station ----------
   {
-    const makeRotGeo = () => {
+    const makeExtraGeo = () => {
       const pos = [], norm = [], uv = [], extra = [], idx = [];
       const pushV = (p, n, u, v, e) => {
         const id = pos.length / 3;
@@ -3078,26 +3208,28 @@ function buildRim(ctx) {
         extra.push(e[0], e[1], e[2], e[3]);
         return id;
       };
-      const addQuadV = (p0, p1, p2, p3, e0, e1, e2, e3, nOpt = null) => {
-        let n = nOpt;
-        if (!n) {
-          const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
-          const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
-          let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-          const l = Math.hypot(nx, ny, nz) || 1;
-          n = [nx / l, ny / l, nz / l];
+      // Oriented quad: if wantN is given, flips winding automatically if computed normal opposes wantN
+      const addQuadV = (p0, p1, p2, p3, e0, e1, e2, e3, wantN = null) => {
+        const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+        const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        if (wantN && (nx * wantN[0] + ny * wantN[1] + nz * wantN[2]) < 0) {
+          nx = -nx; ny = -ny; nz = -nz;
+          const i0 = pushV(p0, [nx, ny, nz], 0, 0, e0);
+          const i1 = pushV(p3, [nx, ny, nz], 0, 1, e3);
+          const i2 = pushV(p2, [nx, ny, nz], 1, 1, e2);
+          const i3 = pushV(p1, [nx, ny, nz], 1, 0, e1);
+          idx.push(i0, i1, i2, i0, i2, i3);
+          return;
         }
+        const n = [nx, ny, nz];
         const i0 = pushV(p0, n, 0, 0, e0);
         const i1 = pushV(p1, n, 1, 0, e1);
         const i2 = pushV(p2, n, 1, 1, e2);
         const i3 = pushV(p3, n, 0, 1, e3);
         idx.push(i0, i1, i2, i0, i2, i3);
-      };
-      const addTriV = (p0, p1, p2, n, e0, e1, e2) => {
-        const i0 = pushV(p0, n, 0, 0, e0);
-        const i1 = pushV(p1, n, 1, 0, e1);
-        const i2 = pushV(p2, n, 0, 1, e2);
-        idx.push(i0, i1, i2);
       };
       const finish = () => {
         const g = new THREE.BufferGeometry();
@@ -3108,70 +3240,9 @@ function buildRim(ctx) {
         g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
         return g;
       };
-      return { addQuadV, addTriV, finish };
+      return { addQuadV, finish };
     };
 
-    const gWallFloor = makeRotGeo();
-    const gCeil = makeRotGeo();
-    const MOUTH_SEGS = 6;
-
-    for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-      const rot = ROTUNDAS[rIdx];
-      const pts = rot.pts;
-
-      // 45 flat curved-wall facets facing inward into the rotunda (aExtra = [1, facetPos, rotId, 0])
-      for (let f = 0; f < ROT_FACETS; f++) {
-        const p0 = [pts[f][0], yProm, pts[f][1]];
-        const p1 = [pts[f + 1][0], yProm, pts[f + 1][1]];
-        const p2 = [pts[f + 1][0], yRotCeil, pts[f + 1][1]];
-        const p3 = [pts[f][0], yRotCeil, pts[f][1]];
-        const eL = [1, f, rIdx, 0];
-        const eR = [1, f + 1, rIdx, 0];
-        gWallFloor.addQuadV(p0, p1, p2, p3, eL, eR, eR, eL);
-      }
-
-      // Closed perimeter loop: 46 curved-wall points + 5 interior mouth-arc points along r = RG
-      const loop = [];
-      for (let f = 0; f <= ROT_FACETS; f++) {
-        loop.push([pts[f][0], pts[f][1], 1.0]);
-      }
-      for (let m = 1; m < MOUTH_SEGS; m++) {
-        const aM = rot.a1 - (m / MOUTH_SEGS) * (rot.a1 - rot.a0);
-        const mx = RG * Math.cos(aM), mz = -RG * Math.sin(aM);
-        const rNorm = Math.hypot(mx - rot.cx, mz - rot.cz) / ROT_R;
-        loop.push([mx, mz, rNorm]);
-      }
-
-      const cFlr = [rot.cx, yProm, rot.cz];
-      const cCeil = [rot.cx, yRotCeil, rot.cz];
-      const nUp = [0, 1, 0], nDn = [0, -1, 0];
-      const eFlrC = [4, 0, rIdx, 0];
-      const eCeilC = [3, 0, rIdx, 0];
-
-      for (let k = 0; k < loop.length; k++) {
-        const a = loop[k];
-        const b = loop[(k + 1) % loop.length];
-        // Floor (upward normal: C -> b -> a)
-        gWallFloor.addTriV(
-          cFlr, [b[0], yProm, b[1]], [a[0], yProm, a[1]], nUp,
-          eFlrC, [4, 0, rIdx, b[2]], [4, 0, rIdx, a[2]]
-        );
-        // Ceiling (downward normal: C -> a -> b) on its own clean separate mesh
-        gCeil.addTriV(
-          cCeil, [a[0], yRotCeil, a[1]], [b[0], yRotCeil, b[1]], nDn,
-          eCeilC, [3, 0, rIdx, a[2]], [3, 0, rIdx, b[2]]
-        );
-      }
-    }
-
-    addRim(new THREE.Mesh(gWallFloor.finish(), rimWallMat), 0, midGroup);
-    const rotCeilMesh = new THREE.Mesh(gCeil.finish(), rimWallMat);
-    rotCeilMesh.name = "rotundaCeiling";
-    addRim(rotCeilMesh, 0, midGroup);
-  }
-
-  // ---------- Sky-Street Bridges (Floors 11 & 21) & Open Plaza Gardens (Grass, Trees, Benches, Lamps) ----------
-  {
     const makeVCBuilder = () => {
       const pos = [], norm = [], col = [], idx = [];
       const pushV = (p, n, r, g, b) => {
@@ -3181,19 +3252,21 @@ function buildRim(ctx) {
         col.push(r, g, b);
         return id;
       };
-      const addQuad = (p0, p1, p2, p3, r, g, b, nOpt = null) => {
-        let n = nOpt;
-        if (!n) {
-          const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
-          const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
-          let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-          const l = Math.hypot(nx, ny, nz) || 1;
-          n = [nx / l, ny / l, nz / l];
+      const addQuad = (p0, p1, p2, p3, r, g, b, wantN = null) => {
+        const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+        const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        if (wantN && (nx * wantN[0] + ny * wantN[1] + nz * wantN[2]) < 0) {
+          nx = -nx; ny = -ny; nz = -nz;
+          const n = [nx, ny, nz];
+          const i0 = pushV(p0, n, r, g, b), i1 = pushV(p3, n, r, g, b), i2 = pushV(p2, n, r, g, b), i3 = pushV(p1, n, r, g, b);
+          idx.push(i0, i1, i2, i0, i2, i3);
+          return;
         }
-        const i0 = pushV(p0, n, r, g, b);
-        const i1 = pushV(p1, n, r, g, b);
-        const i2 = pushV(p2, n, r, g, b);
-        const i3 = pushV(p3, n, r, g, b);
+        const n = [nx, ny, nz];
+        const i0 = pushV(p0, n, r, g, b), i1 = pushV(p1, n, r, g, b), i2 = pushV(p2, n, r, g, b), i3 = pushV(p3, n, r, g, b);
         idx.push(i0, i1, i2, i0, i2, i3);
       };
       const addBox = (cx, cy, cz, sx, sy, sz, rotY, r, g, b) => {
@@ -3208,6 +3281,28 @@ function buildRim(ctx) {
         addQuad(pt(-hx, -hy, hz), pt(hx, -hy, hz), pt(hx, hy, hz), pt(-hx, hy, hz), r, g, b, nr(0, 0, 1));
         addQuad(pt(hx, -hy, -hz), pt(-hx, -hy, -hz), pt(-hx, hy, -hz), pt(hx, hy, -hz), r, g, b, nr(0, 0, -1));
       };
+      // Beam between two 3D points a and b with width w (horizontal) and height h (vertical)
+      const addBeam = (ax, ay, az, bx, by, bz, w, h, r, g, b) => {
+        const dx = bx - ax, dy = by - ay, dz = bz - az;
+        const lenXZ = Math.hypot(dx, dz) || 1;
+        const rotY = Math.atan2(-dz, dx);
+        const len = Math.hypot(lenXZ, dy);
+        if (Math.abs(dy) < 0.05) {
+          addBox((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5, len, h, w, rotY, r, g, b);
+        } else {
+          // Sloped beam / stair stringer built from 4 side quads
+          const px = (-dz / lenXZ) * (w * 0.5), pz = (dx / lenXZ) * (w * 0.5);
+          const hh = h * 0.5;
+          const a0 = [ax - px, ay - hh, az - pz], a1 = [ax + px, ay - hh, az + pz];
+          const a2 = [ax + px, ay + hh, az + pz], a3 = [ax - px, ay + hh, az - pz];
+          const b0 = [bx - px, by - hh, bz - pz], b1 = [bx + px, by - hh, bz + pz];
+          const b2 = [bx + px, by + hh, bz + pz], b3 = [bx - px, by + hh, bz - pz];
+          addQuad(a3, a2, b2, b3, r, g, b, [0, 1, 0]);
+          addQuad(a0, b0, b1, a1, r, g, b, [0, -1, 0]);
+          addQuad(a1, b1, b2, a2, r, g, b, [px, 0, pz]);
+          addQuad(b0, a0, a3, b3, r, g, b, [-px, 0, -pz]);
+        }
+      };
       const addPrism = (cx, y0, y1, cz, r0, r1, sides, cr, cg, cb, capTop = true, capBot = false) => {
         const cTop = [cx, y1, cz], cBot = [cx, y0, cz];
         for (let i = 0; i < sides; i++) {
@@ -3218,15 +3313,11 @@ function buildRim(ctx) {
           const p3 = [cx + r1 * Math.cos(a0), y1, cz - r1 * Math.sin(a0)];
           addQuad(p0, p1, p2, p3, cr, cg, cb);
           if (capTop) {
-            const i0 = pushV(cTop, [0, 1, 0], cr, cg, cb);
-            const i1 = pushV(p3, [0, 1, 0], cr, cg, cb);
-            const i2 = pushV(p2, [0, 1, 0], cr, cg, cb);
+            const i0 = pushV(cTop, [0, 1, 0], cr, cg, cb), i1 = pushV(p3, [0, 1, 0], cr, cg, cb), i2 = pushV(p2, [0, 1, 0], cr, cg, cb);
             idx.push(i0, i1, i2);
           }
           if (capBot) {
-            const i0 = pushV(cBot, [0, -1, 0], cr, cg, cb);
-            const i1 = pushV(p1, [0, -1, 0], cr, cg, cb);
-            const i2 = pushV(p0, [0, -1, 0], cr, cg, cb);
+            const i0 = pushV(cBot, [0, -1, 0], cr, cg, cb), i1 = pushV(p1, [0, -1, 0], cr, cg, cb), i2 = pushV(p0, [0, -1, 0], cr, cg, cb);
             idx.push(i0, i1, i2);
           }
         }
@@ -3239,191 +3330,827 @@ function buildRim(ctx) {
         g.setIndex(pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
         return g;
       };
-      return { addQuad, addBox, addPrism, finish };
+      return { addQuad, addBox, addBeam, addPrism, finish };
     };
 
-    // 1) Sky-street bridges spanning every rotunda mouth at floors 11 and 21 (clear of lift core at r = RG..RG+10)
-    const bBr = makeVCBuilder();
-    const BR_SEGS = 8;
-    const rBrMid = RG - 2.05;
-    const rBrIn = RG - 3.92;
-    const rBrOut = RG - 0.18;
-    for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-      const rot = ROTUNDAS[rIdx];
-      const aB0 = rot.a0 - 1.5 / RG;
-      const aB1 = rot.a1 + 1.5 / RG;
-      const dA = (aB1 - aB0) / BR_SEGS;
-      for (const fl of [11, 21]) {
-        const yDeck = yProm + fl * FLOOR_H;
-        for (let s = 0; s < BR_SEGS; s++) {
-          const saM = aB0 + (s + 0.5) * dA;
-          const segL = dA * rBrMid + 0.08;
-          const ca = Math.cos(saM), sa = Math.sin(saM);
-          // Deck slab + inner/outer structural edge beams
-          bBr.addBox(rBrMid * ca, yDeck - 0.22, -rBrMid * sa, 3.90, 0.44, segL, saM, 0.78, 0.75, 0.70);
-          bBr.addBox(rBrIn * ca, yDeck - 0.20, -rBrIn * sa, 0.22, 0.62, segL, saM, 0.62, 0.60, 0.56);
-          bBr.addBox(rBrOut * ca, yDeck - 0.20, -rBrOut * sa, 0.22, 0.62, segL, saM, 0.62, 0.60, 0.56);
-          // Open walkways railings on both sides (top handrail + 2 horizontal bars)
-          for (const rr of [rBrIn, rBrOut]) {
-            bBr.addBox(rr * ca, yDeck + 1.12, -rr * sa, 0.08, 0.07, segL, saM, 0.27, 0.29, 0.32);
-            bBr.addBox(rr * ca, yDeck + 0.64, -rr * sa, 0.05, 0.04, segL, saM, 0.32, 0.34, 0.37);
-            bBr.addBox(rr * ca, yDeck + 0.30, -rr * sa, 0.05, 0.04, segL, saM, 0.32, 0.34, 0.37);
+    const gWallFloor = makeExtraGeo();
+    const gCeil = makeExtraGeo();
+    const bArch = makeVCBuilder();  // galleries, bridges, terraces, ribs, station frames, benches, kiosks
+    const bGlow = makeVCBuilder();  // calm emissive mall shopfronts, station arches, lanterns, bridge coves
+    const bGlass = makeBuilder();   // translucent railings, pavilion roofs, station canopy glass
+    const treeTransforms = [];
+    const lampPositions = [];
+    const tramSpecs = [];
+    const canyonWalkSpecs = [];
+
+    for (let cIdx = 0; cIdx < RIM_CUTOUTS.length; cIdx++) {
+      const cut = RIM_CUTOUTS[cIdx];
+      const t0 = cut.tiers[0], t1 = cut.tiers[1], t2 = cut.tiers[2];
+      const fOff = cut.facetOff;
+      const secCol = secColors[Math.floor((cut.aCenter / PI2) * N_FINS) % N_FINS];
+
+      // Center point helper at depth s along canyon spine (used to guarantee inward normals on every wall!)
+      const centerAt = (s) => cut.toXZ(s, cut.tCenterAt(s));
+      const inwardN = (p0, p1, refX, refZ) => {
+        const dx = p1[0] - p0[0], dz = p1[1] - p0[1];
+        let nx = -dz, nz = dx;
+        const l = Math.hypot(nx, nz) || 1;
+        nx /= l; nz /= l;
+        const mx = (p0[0] + p1[0]) * 0.5, mz = (p0[1] + p1[1]) * 0.5;
+        if (nx * (refX - mx) + nz * (refZ - mz) < 0) { nx = -nx; nz = -nz; }
+        return [nx, 0, nz];
+      };
+      const [midCX, midCZ] = centerAt(cut.depth * 0.5);
+
+      // 1) INNER APARTMENT WALLS (Tier 1 fl 5..14 & Tier 2 fl 15..29, using real rimWallMat + cutLayoutTex!)
+      const addApartmentTier = (tier, yBotSide, yBotBack, yTopTier) => {
+        const ch = tier.chain;
+        for (let f = 0; f < ch.length - 1; f++) {
+          const isBack = f >= CANYON_SEG_N && f < CANYON_SEG_N + CANYON_BACK_N;
+          const yBot = isBack ? yBotBack : yBotSide;
+          if (yBot >= yTopTier) continue;
+          const a = ch[f], b = ch[f + 1];
+          const sGuess = isBack ? cut.depth * 0.65
+            : (f < CANYON_SEG_N ? ((f + 0.5) / CANYON_SEG_N) * cut.depth : ((ch.length - 1.5 - f) / CANYON_SEG_N) * cut.depth);
+          const [rx, rz] = centerAt(sGuess);
+          const wN = inwardN(a, b, rx, rz);
+          const eL = [1, fOff + f, cIdx, 0];
+          const eR = [1, fOff + f + 1, cIdx, 0];
+          gWallFloor.addQuadV(
+            [a[0], yBot, a[1]], [b[0], yBot, b[1]], [b[0], yTopTier, b[1]], [a[0], yTopTier, a[1]],
+            eL, eR, eR, eL, wN
+          );
+        }
+      };
+      addApartmentTier(t1, yTier1, yStationTop, yTier2);
+      addApartmentTier(t2, yTier2, yTier2, yCutCeil);
+
+      // 2) GROUND PLAZA FLOOR (Tier 0 left..right) + CEILING (Tier 2 left..right at yCutCeil)
+      {
+        const M_SUB = 6;
+        // Mouth edge strip matching r = RG arc so zero gap with Edgewalk
+        for (let i = 0; i < CANYON_SEG_N; i++) {
+          const s0 = i / CANYON_SEG_N, s1 = (i + 1) / CANYON_SEG_N;
+          // Floor strip across 4 sub-bands (gives clean tSigned = -1..+1 for stone promenade inlays)
+          for (let m = 0; m < M_SUB; m++) {
+            const u0 = m / M_SUB, u1 = (m + 1) / M_SUB;
+            const lerpP = (pA, pB, u) => [pA[0] + (pB[0] - pA[0]) * u, pA[1] + (pB[1] - pA[1]) * u];
+            // Snap i===0 outer edge directly onto circle r = RG!
+            const fA0 = i === 0 ? ptAt(RG, yProm, t0.a0 + (t0.a1 - t0.a0) * u0) : [lerpP(t0.left[i], t0.right[i], u0)[0], yProm, lerpP(t0.left[i], t0.right[i], u0)[1]];
+            const fA1 = i === 0 ? ptAt(RG, yProm, t0.a0 + (t0.a1 - t0.a0) * u1) : [lerpP(t0.left[i], t0.right[i], u1)[0], yProm, lerpP(t0.left[i], t0.right[i], u1)[1]];
+            const qB0 = lerpP(t0.left[i + 1], t0.right[i + 1], u0), qB1 = lerpP(t0.left[i + 1], t0.right[i + 1], u1);
+            const fB0 = [qB0[0], yProm, qB0[1]], fB1 = [qB1[0], yProm, qB1[1]];
+            gWallFloor.addQuadV(
+              fA0, fA1, fB1, fB0,
+              [4, 0, s0, u0 * 2 - 1], [4, 0, s0, u1 * 2 - 1],
+              [4, 0, s1, u1 * 2 - 1], [4, 0, s1, u0 * 2 - 1],
+              [0, 1, 0]
+            );
+
+            // Ceiling strip at yCutCeil across Tier 2
+            const cA0 = i === 0 ? ptAt(RG, yCutCeil, t2.a0 + (t2.a1 - t2.a0) * u0) : [lerpP(t2.left[i], t2.right[i], u0)[0], yCutCeil, lerpP(t2.left[i], t2.right[i], u0)[1]];
+            const cA1 = i === 0 ? ptAt(RG, yCutCeil, t2.a0 + (t2.a1 - t2.a0) * u1) : [lerpP(t2.left[i], t2.right[i], u1)[0], yCutCeil, lerpP(t2.left[i], t2.right[i], u1)[1]];
+            const rB0 = lerpP(t2.left[i + 1], t2.right[i + 1], u0), rB1 = lerpP(t2.left[i + 1], t2.right[i + 1], u1);
+            const cB0 = [rB0[0], yCutCeil, rB0[1]], cB1 = [rB1[0], yCutCeil, rB1[1]];
+            gCeil.addQuadV(
+              cA0, cB0, cB1, cA1,
+              [3, 0, s0, u0 * 2 - 1], [3, 0, s1, u0 * 2 - 1],
+              [3, 0, s1, u1 * 2 - 1], [3, 0, s0, u1 * 2 - 1],
+              [0, -1, 0]
+            );
           }
-          // Vertical posts (2 per segment = ~5.5 m spacing)
-          for (let p = 0; p < 2; p++) {
-            const pa = aB0 + (s + p * 0.5) * dA;
-            const pca = Math.cos(pa), psa = Math.sin(pa);
-            for (const rr of [rBrIn, rBrOut]) {
-              bBr.addBox(rr * pca, yDeck + 0.60, -rr * psa, 0.07, 1.06, 0.07, pa, 0.27, 0.29, 0.32);
+        }
+      }
+
+      // 3) TERRACED MALL GALLERIES (4 stepped open levels, fl 0..4, y = yProm .. yTier1) + PLANTED LEDGES (fl 5 & fl 15)
+      {
+        const mallFloors = [
+          { y0: yProm, y1: yProm + 4.2, inset: 0.0, galW: 0.0 },
+          { y0: yProm + 4.2, y1: yProm + 7.5, inset: 2.5, galW: 3.1 },
+          { y0: yProm + 7.5, y1: yProm + 10.8, inset: 5.0, galW: 3.1 },
+          { y0: yProm + 10.8, y1: yProm + 14.1, inset: 7.5, galW: 3.1 },
+          { y0: yProm + 14.1, y1: yTier1, inset: 9.6, galW: 2.6 },
+        ];
+        const awningPal = [
+          [0.72, 0.42, 0.32], [0.36, 0.52, 0.40], [0.76, 0.62, 0.36],
+          [0.36, 0.48, 0.58], [0.64, 0.44, 0.48], [secCol.r * 0.85, secCol.g * 0.85, secCol.b * 0.85],
+        ];
+        // Build left (-1) and right (+1) stepped mall walls
+        for (const side of [-1, 1]) {
+          const pts0 = side < 0 ? t0.left : t0.right;
+          const pts1 = side < 0 ? t1.left : t1.right;
+          const pts2 = side < 0 ? t2.left : t2.right;
+
+          for (let i = 0; i < CANYON_SEG_N; i++) {
+            const pA0 = pts0[i], pB0 = pts0[i + 1];
+            const pA1 = pts1[i], pB1 = pts1[i + 1];
+            const pA2 = pts2[i], pB2 = pts2[i + 1];
+            const sMid = ((i + 0.5) / CANYON_SEG_N) * cut.depth;
+            const [rx, rz] = centerAt(sMid);
+            const wN = inwardN(pA0, pB0, rx, rz); // points INTO canyon
+            const segLen = Math.hypot(pB0[0] - pA0[0], pB0[1] - pA0[1]);
+            const segAng = Math.atan2(-(pB0[1] - pA0[1]), pB0[0] - pA0[0]);
+
+            // Interpolate wall point at setback fraction k in [0..1] between Tier 0 and Tier 1
+            const lerpWall = (k) => [
+              [pA0[0] + (pA1[0] - pA0[0]) * k, pA0[1] + (pA1[1] - pA0[1]) * k],
+              [pB0[0] + (pB1[0] - pB0[0]) * k, pB0[1] + (pB1[1] - pB0[1]) * k],
+            ];
+
+            for (let fl = 0; fl < mallFloors.length; fl++) {
+              const mf = mallFloors[fl];
+              const kBack = mf.inset / 10.0;
+              const [wA, wB] = lerpWall(kBack);
+              const mx = (wA[0] + wB[0]) * 0.5, mz = (wA[1] + wB[1]) * 0.5;
+              const fh = mf.y1 - mf.y0;
+
+              // Warm stone structural pier + top fascia beam framing each shop bay
+              bArch.addQuad([wA[0], mf.y0, wA[1]], [wB[0], mf.y0, wB[1]], [wB[0], mf.y1, wB[1]], [wA[0], mf.y1, wA[1]], 0.72, 0.68, 0.62, wN);
+              bArch.addBox(wA[0] + wN[0] * 0.25, mf.y0 + fh * 0.5, wA[1] + wN[2] * 0.25, 0.55, fh, 0.55, segAng, 0.52, 0.49, 0.45);
+
+              // Glowing warm shopfront display pane (offset 0.14 m forward into canyon)
+              const hSeed = rimHash01(i + side * 71, fl, 901);
+              const shopLit = hSeed > 0.14 ? 1.0 : 0.22;
+              const gR = (0.98 - hSeed * 0.08) * shopLit;
+              const gG = (0.80 - (hSeed * 3.1 % 1) * 0.10) * shopLit;
+              const gB = (0.54 + (hSeed * 7.3 % 1) * 0.16) * shopLit;
+              const insetX = 0.08;
+              const sA = [wA[0] + (wB[0] - wA[0]) * insetX + wN[0] * 0.14, wA[1] + (wB[1] - wA[1]) * insetX + wN[2] * 0.14];
+              const sB = [wA[0] + (wB[0] - wA[0]) * (1 - insetX) + wN[0] * 0.14, wA[1] + (wB[1] - wA[1]) * (1 - insetX) + wN[2] * 0.14];
+              bGlow.addQuad([sA[0], mf.y0 + 0.35, sA[1]], [sB[0], mf.y0 + 0.35, sB[1]], [sB[0], mf.y1 - 0.55, sB[1]], [sA[0], mf.y1 - 0.55, sA[1]], gR, gG, gB, wN);
+
+              // Muted fabric shop awning on ground & 2nd floor (~55% of bays)
+              if (fl <= 1 && hSeed > 0.42) {
+                const aw = awningPal[Math.floor(hSeed * 19) % awningPal.length];
+                const yAw = mf.y1 - 0.38;
+                const dAw = fl === 0 ? 1.7 : 1.1;
+                bArch.addQuad(
+                  [sA[0], yAw, sA[1]], [sB[0], yAw, sB[1]],
+                  [sB[0] + wN[0] * dAw, yAw - 0.42, sB[1] + wN[2] * dAw],
+                  [sA[0] + wN[0] * dAw, yAw - 0.42, sA[1] + wN[2] * dAw],
+                  aw[0], aw[1], aw[2], [0, 1, 0]
+                );
+              }
+
+              // Open cantilevered walkway gallery slab, warm timber soffit, glass rail & recessed warm cove light
+              if (fl > 0) {
+                const kFront = Math.max(0, (mf.inset - mf.galW) / 10.0);
+                const [gA, gB] = lerpWall(kFront);
+                // Top walking deck + warm timber soffit + front fascia
+                bArch.addQuad([wA[0], mf.y0, wA[1]], [wB[0], mf.y0, wB[1]], [gB[0], mf.y0, gB[1]], [gA[0], mf.y0, gA[1]], 0.76, 0.72, 0.66, [0, 1, 0]);
+                bArch.addQuad([wA[0], mf.y0 - 0.32, wA[1]], [gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [wB[0], mf.y0 - 0.32, wB[1]], 0.52, 0.37, 0.24, [0, -1, 0]);
+                bArch.addQuad([gA[0], mf.y0 - 0.32, gA[1]], [gB[0], mf.y0 - 0.32, gB[1]], [gB[0], mf.y0 + 0.08, gB[1]], [gA[0], mf.y0 + 0.08, gA[1]], 0.64, 0.60, 0.55, wN);
+                // Calm warm recessed linear glow strip tucked along gallery edge
+                bGlow.addQuad(
+                  [gA[0] + wN[0] * 0.05, mf.y0 - 0.24, gA[1] + wN[2] * 0.05],
+                  [gB[0] + wN[0] * 0.05, mf.y0 - 0.24, gB[1] + wN[2] * 0.05],
+                  [gB[0] + wN[0] * 0.05, mf.y0 - 0.08, gB[1] + wN[2] * 0.05],
+                  [gA[0] + wN[0] * 0.05, mf.y0 - 0.08, gA[1] + wN[2] * 0.05],
+                  0.92, 0.74, 0.44, wN
+                );
+                // Slim dark bronze handrail + glass balustrade
+                bArch.addBeam(gA[0], mf.y0 + 1.08, gA[1], gB[0], mf.y0 + 1.08, gB[1], 0.09, 0.08, 0.25, 0.27, 0.30);
+                bGlass.addQuad([gA[0], mf.y0 + 0.08, gA[1]], [gB[0], mf.y0 + 0.08, gB[1]], [gB[0], mf.y0 + 1.04, gB[1]], [gA[0], mf.y0 + 1.04, gA[1]], 0, 0, 1, 1, wN);
+              }
+            }
+
+            // Floor 5 (yTier1) Mall Roof Garden Terrace: spans Tier 0 -> Tier 1 (10 m wide!) + planted greenery + parapet
+            bArch.addQuad([pA0[0], yTier1, pA0[1]], [pB0[0], yTier1, pB0[1]], [pB1[0], yTier1, pB1[1]], [pA1[0], yTier1, pA1[1]], 0.72, 0.69, 0.63, [0, 1, 0]);
+            bArch.addQuad([pA0[0], yTier1 - 0.45, pA0[1]], [pB0[0], yTier1 - 0.45, pB0[1]], [pB0[0], yTier1 + 0.75, pB0[1]], [pA0[0], yTier1 + 0.75, pA0[1]], 0.78, 0.75, 0.69, wN);
+            // Raised lush green garden bed along the outer 4 m of the floor-5 terrace
+            const [g5A, g5B] = lerpWall(0.45);
+            bArch.addQuad([pA0[0], yTier1 + 0.55, pA0[1]], [pB0[0], yTier1 + 0.55, pB0[1]], [g5B[0], yTier1 + 0.55, g5B[1]], [g5A[0], yTier1 + 0.55, g5A[1]], 0.24, 0.46, 0.21, [0, 1, 0]);
+            if (i % 2 === 0 && i > 0 && i < CANYON_SEG_N - 1) {
+              const tPosX = (pA0[0] + pB0[0] + g5A[0] + g5B[0]) * 0.25;
+              const tPosZ = (pA0[1] + pB0[1] + g5A[1] + g5B[1]) * 0.25;
+              treeTransforms.push([tPosX, yTier1 + 0.45, tPosZ, 0.58 + rimHash01(i, side, 811) * 0.24, rimHash01(i, side, 817) * PI2, rimHash01(i, side, 821), 0.72]);
+            }
+
+            // Floor 15 (yTier2) Mid Hanging Garden Terrace: spans Tier 1 -> Tier 2 (9 m wide!) + planted greenery + parapet
+            bArch.addQuad([pA1[0], yTier2, pA1[1]], [pB1[0], yTier2, pB1[1]], [pB2[0], yTier2, pB2[1]], [pA2[0], yTier2, pA2[1]], 0.70, 0.67, 0.62, [0, 1, 0]);
+            bArch.addQuad([pA1[0], yTier2 - 0.45, pA1[1]], [pB1[0], yTier2 - 0.45, pB1[1]], [pB1[0], yTier2 + 0.70, pB1[1]], [pA1[0], yTier2 + 0.70, pA1[1]], 0.76, 0.73, 0.68, wN);
+            const mid15A = [pA1[0] + (pA2[0] - pA1[0]) * 0.45, pA1[1] + (pA2[1] - pA1[1]) * 0.45];
+            const mid15B = [pB1[0] + (pB2[0] - pB1[0]) * 0.45, pB1[1] + (pB2[1] - pB1[1]) * 0.45];
+            bArch.addQuad([pA1[0], yTier2 + 0.52, pA1[1]], [pB1[0], yTier2 + 0.52, pB1[1]], [mid15B[0], yTier2 + 0.52, mid15B[1]], [mid15A[0], yTier2 + 0.52, mid15A[1]], 0.22, 0.44, 0.19, [0, 1, 0]);
+            if (i % 3 === 1 && i < CANYON_SEG_N - 1) {
+              const tPosX = (pA1[0] + pB1[0] + mid15A[0] + mid15B[0]) * 0.25;
+              const tPosZ = (pA1[1] + pB1[1] + mid15A[1] + mid15B[1]) * 0.25;
+              treeTransforms.push([tPosX, yTier2 + 0.42, tPosZ, 0.52 + rimHash01(i, side, 827) * 0.22, rimHash01(i, side, 829) * PI2, rimHash01(i, side, 839), 0.70]);
+            }
+          }
+          // Cap mouth end-wall wedges between Tier 0 -> Tier 1 and Tier 1 -> Tier 2 so the stepped outer rim jaw is 100% solid
+          const j0 = pts0[0], j1 = pts1[0], j2 = pts2[0];
+          bArch.addQuad([j0[0], yProm, j0[1]], [j1[0], yProm, j1[1]], [j1[0], yTier1, j1[1]], [j0[0], yTier1, j0[1]], 0.78, 0.74, 0.68, [cut.ux, 0, cut.uz]);
+          bArch.addQuad([j1[0], yTier1, j1[1]], [j2[0], yTier1, j2[1]], [j2[0], yTier2, j2[1]], [j1[0], yTier2, j1[1]], 0.76, 0.73, 0.67, [cut.ux, 0, cut.uz]);
+        }
+
+        // Cap the back wall horizontal step ledges at yTier2 (between t1.back and t2.back)
+        for (let k = 0; k < CANYON_BACK_N; k++) {
+          const a1 = t1.back[k], b1 = t1.back[k + 1];
+          const a2 = t2.back[k], b2 = t2.back[k + 1];
+          bArch.addQuad([a1[0], yTier2, a1[1]], [b1[0], yTier2, b1[1]], [b2[0], yTier2, b2[1]], [a2[0], yTier2, a2[1]], 0.70, 0.67, 0.62, [0, 1, 0]);
+        }
+      }
+
+      // 4) TWO SWEEPING CURVED SKY-STREET BRIDGES ACROSS THE WIDE MOUTH (Floors 11 & 21)
+      {
+        const buildMouthBridge = (fl, tier, bowOut) => {
+          const yDeck = yProm + fl * FLOOR_H;
+          const SEGS = 28;
+          const a0 = tier.a0 - 2.0 / RG, a1 = tier.a1 + 2.0 / RG;
+          const span = a1 - a0;
+          const wBr = 4.6;
+          for (let s = 0; s < SEGS; s++) {
+            const f0 = s / SEGS, f1 = (s + 1) / SEGS;
+            const fm = (f0 + f1) * 0.5;
+            const bow0 = Math.sin(f0 * PI) * bowOut, bow1 = Math.sin(f1 * PI) * bowOut, bowM = Math.sin(fm * PI) * bowOut;
+            // Subtle arch rise (+2.4 m at center) for graceful bridge silhouette
+            const arch0 = Math.sin(f0 * PI) * 2.4, arch1 = Math.sin(f1 * PI) * 2.4, archM = Math.sin(fm * PI) * 2.4;
+            const r0 = RG - 1.5 + bow0, r1 = RG - 1.5 + bow1;
+            const ang0 = a0 + span * f0, ang1 = a0 + span * f1;
+            const p0 = ptAt(r0, yDeck + arch0, ang0), p1 = ptAt(r1, yDeck + arch1, ang1);
+            const p0In = ptAt(r0 - wBr * 0.5, yDeck + arch0, ang0), p1In = ptAt(r1 - wBr * 0.5, yDeck + arch1, ang1);
+            const p0Out = ptAt(r0 + wBr * 0.5, yDeck + arch0, ang0), p1Out = ptAt(r1 + wBr * 0.5, yDeck + arch1, ang1);
+
+            // Deck top + warm timber soffit + dark steel side fascia beams
+            bArch.addQuad(p0In, p1In, p1Out, p0Out, 0.77, 0.74, 0.69, [0, 1, 0]);
+            bArch.addQuad([p0In[0], p0In[1] - 0.65, p0In[2]], [p0Out[0], p0Out[1] - 0.65, p0Out[2]], [p1Out[0], p1Out[1] - 0.65, p1Out[2]], [p1In[0], p1In[1] - 0.65, p1In[2]], 0.52, 0.38, 0.25, [0, -1, 0]);
+            bArch.addBeam(p0Out[0], p0Out[1] - 0.25, p0Out[2], p1Out[0], p1Out[1] - 0.25, p1Out[2], 0.34, 0.78, 0.30, 0.33, 0.36);
+            bArch.addBeam(p0In[0], p0In[1] - 0.25, p0In[2], p1In[0], p1In[1] - 0.25, p1In[2], 0.34, 0.78, 0.30, 0.33, 0.36);
+
+            // Graceful underside arch chord dipping -5.5 m at the abutments and meeting deck at center
+            const dip0 = (1.0 - Math.sin(f0 * PI)) * 6.5, dip1 = (1.0 - Math.sin(f1 * PI)) * 6.5;
+            bArch.addBeam(p0Out[0], p0Out[1] - 0.7 - dip0, p0Out[2], p1Out[0], p1Out[1] - 0.7 - dip1, p1Out[2], 0.42, 0.55, 0.26, 0.29, 0.33);
+            bArch.addBeam(p0In[0], p0In[1] - 0.7 - dip0, p0In[2], p1In[0], p1In[1] - 0.7 - dip1, p1In[2], 0.42, 0.55, 0.26, 0.29, 0.33);
+
+            // Slim handrails + glass balustrades
+            bArch.addBeam(p0Out[0], p0Out[1] + 1.15, p0Out[2], p1Out[0], p1Out[1] + 1.15, p1Out[2], 0.09, 0.08, 0.25, 0.27, 0.30);
+            bArch.addBeam(p0In[0], p0In[1] + 1.15, p0In[2], p1In[0], p1In[1] + 1.15, p1In[2], 0.09, 0.08, 0.25, 0.27, 0.30);
+            bGlass.addQuad(p0Out, p1Out, [p1Out[0], p1Out[1] + 1.12, p1Out[2]], [p0Out[0], p0Out[1] + 1.12, p0Out[2]]);
+            bGlass.addQuad(p1In, p0In, [p0In[0], p0In[1] + 1.12, p0In[2]], [p1In[0], p1In[1] + 1.12, p1In[2]]);
+
+            // Subtle calm warm cove accent line underneath outer edge
+            bGlow.addQuad(
+              [p0Out[0], p0Out[1] - 0.58, p0Out[2]], [p1Out[0], p1Out[1] - 0.58, p1Out[2]],
+              [p1Out[0], p1Out[1] - 0.38, p1Out[2]], [p0Out[0], p0Out[1] - 0.38, p0Out[2]],
+              0.92, 0.75, 0.45
+            );
+
+            // Occasional small planter + tree along the sweeping bridge
+            if (s > 3 && s < SEGS - 3 && s % 5 === 0) {
+              const pm = ptAt(RG - 1.5 + bowM, yDeck + archM, a0 + span * fm);
+              bArch.addPrism(pm[0], pm[1], pm[1] + 0.55, pm[2], 1.15, 1.05, 8, 0.65, 0.62, 0.57, true, false);
+              treeTransforms.push([pm[0], pm[1] + 0.50, pm[2], 0.46, fm * 9.0, 0.5]);
+            }
+          }
+        };
+        buildMouthBridge(11, t1, 8.5);
+        buildMouthBridge(21, t2, 10.5);
+      }
+
+      // 5) THREE GRACEFUL ARCHED INTERIOR MALL FOOTBRIDGES (open entrance vista s = 0..78 m, slim arched crossings deeper in)
+      {
+        const mallBridges = [
+          { sL: 84, sR: 76, fl: 3 },
+          { sL: 124, sR: 134, fl: 4 },
+          { sL: 168, sR: 160, fl: 3 },
+        ];
+        const yOfFl = (fl) => yProm + (fl === 1 ? 4.2 : 4.2 + (fl - 1) * 3.3);
+        const insetOfFl = (fl) => fl * 2.5 - 2.6;
+        for (const br of mallBridges) {
+          const yBase = yOfFl(br.fl);
+          const off = insetOfFl(br.fl);
+          const pL = cut.toXZ(br.sL, cut.tCenterAt(br.sL) - (cut.halfW0(br.sL) + off));
+          const pR = cut.toXZ(br.sR, cut.tCenterAt(br.sR) + (cut.halfW0(br.sR) + off));
+          const dx = pR[0] - pL[0], dz = pR[1] - pL[1];
+          const len = Math.hypot(dx, dz) || 1;
+          const px = (-dz / len) * 1.9, pz = (dx / len) * 1.9;
+          const BSEGS = 12;
+          for (let k = 0; k < BSEGS; k++) {
+            const f0 = k / BSEGS, f1 = (k + 1) / BSEGS;
+            const a0 = [pL[0] + dx * f0, pL[1] + dz * f0], a1 = [pL[0] + dx * f1, pL[1] + dz * f1];
+            const y0 = yBase + Math.sin(f0 * PI) * 2.2, y1 = yBase + Math.sin(f1 * PI) * 2.2;
+            bArch.addQuad([a0[0] - px, y0, a0[1] - pz], [a1[0] - px, y1, a1[1] - pz], [a1[0] + px, y1, a1[1] + pz], [a0[0] + px, y0, a0[1] + pz], 0.77, 0.73, 0.67, [0, 1, 0]);
+            bArch.addQuad([a0[0] - px, y0 - 0.34, a0[1] - pz], [a0[0] + px, y0 - 0.34, a0[1] + pz], [a1[0] + px, y1 - 0.34, a1[1] + pz], [a1[0] - px, y1 - 0.34, a1[1] - pz], 0.50, 0.36, 0.23, [0, -1, 0]);
+            for (const sg of [-1, 1]) {
+              const ox = px * sg, oz = pz * sg;
+              bArch.addBeam(a0[0] + ox, y0 - 0.14, a0[1] + oz, a1[0] + ox, y1 - 0.14, a1[1] + oz, 0.20, 0.38, 0.29, 0.31, 0.35);
+              bArch.addBeam(a0[0] + ox, y0 + 1.05, a0[1] + oz, a1[0] + ox, y1 + 1.05, a1[1] + oz, 0.08, 0.07, 0.24, 0.26, 0.29);
+              bGlass.addQuad([a0[0] + ox, y0 + 0.05, a0[1] + oz], [a1[0] + ox, y1 + 0.05, a1[1] + oz], [a1[0] + ox, y1 + 1.02, a1[1] + oz], [a0[0] + ox, y0 + 1.02, a0[1] + oz]);
+              bGlow.addQuad([a0[0] + ox, y0 - 0.30, a0[1] + oz], [a1[0] + ox, y1 - 0.30, a1[1] + oz], [a1[0] + ox, y1 - 0.18, a1[1] + oz], [a0[0] + ox, y0 - 0.18, a0[1] + oz], 0.90, 0.72, 0.42);
             }
           }
         }
       }
-    }
-    const rotBridgeMat = farLayer(new THREE.MeshStandardMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 0.74, metalness: 0.16,
-    }), "rotBridge", kU);
-    addRim(new THREE.Mesh(bBr.finish(), rotBridgeMat), 0, midGroup);
 
-    // 2) Open plaza gardens: curbed grass patches, benches, lamp posts (1 static mesh), trees & lamps (instanced)
-    const bProp = makeVCBuilder();
-    const treeTransforms = [];
-    const lampPositions = [];
-    const grassPhis = [1.55, 2.55, PI2 - 2.55, PI2 - 1.55]; // clear of entrance & lift core (> 25 m clear)
-    const lampSpecs = [
-      [1.22, 17.0], [2.15, 16.0], [PI2 - 2.15, 16.0], [PI2 - 1.22, 17.0],
-      [2.65, 37.0], [PI2 - 2.65, 37.0],
-    ];
-
-    for (let rIdx = 0; rIdx < ROT_COUNT; rIdx++) {
-      const rot = ROTUNDAS[rIdx];
-      const ptRot = (rLocal, phi) => {
-        const cp = Math.cos(phi), sp = Math.sin(phi);
-        return [rot.cx + rLocal * (cp * rot.ux + sp * rot.tx), rot.cz + rLocal * (cp * rot.uz + sp * rot.tz)];
-      };
-
-      // 4 raised stone-curbed grass beds + 8 benches + 8 lawn trees
-      for (let g = 0; g < grassPhis.length; g++) {
-        const phiG = grassPhis[g];
-        const rBed = 26.5 + (rimHash01(rIdx, g, 701) - 0.5) * 3.0;
-        const [gx, gz] = ptRot(rBed, phiG);
-        const radBed = 7.2 + rimHash01(rIdx, g, 709) * 1.4;
-        bProp.addPrism(gx, yProm, yProm + 0.32, gz, radBed + 0.45, radBed + 0.38, 10, 0.72, 0.69, 0.63, true, false);
-        bProp.addPrism(gx, yProm + 0.30, yProm + 0.42, gz, radBed, radBed - 0.12, 10, 0.25, 0.48, 0.21, true, false);
-
-        // 2 benches along the inner plaza-facing edge of each grass bed
-        for (const dPhi of [-0.14, 0.14]) {
-          const [bx, bz] = ptRot(rBed - radBed - 1.6, phiG + dPhi);
-          const toCx = rot.cx - bx, toCz = rot.cz - bz;
-          const rotY = Math.atan2(-toCz, toCx); // local +X faces central plaza
-          bProp.addBox(bx, yProm + 0.46, bz, 0.54, 0.08, 2.20, rotY, 0.54, 0.38, 0.24);
-          bProp.addBox(bx - 0.20 * Math.cos(rotY), yProm + 0.76, bz + 0.20 * Math.sin(rotY), 0.08, 0.36, 2.20, rotY, 0.50, 0.35, 0.22);
-          bProp.addBox(bx, yProm + 0.22, bz, 0.44, 0.42, 0.08, rotY, 0.24, 0.26, 0.28);
-          const legOff = 0.86;
-          const sn = Math.sin(rotY), cs = Math.cos(rotY);
-          bProp.addBox(bx + legOff * sn, yProm + 0.22, bz + legOff * cs, 0.44, 0.42, 0.08, rotY, 0.24, 0.26, 0.28);
-          bProp.addBox(bx - legOff * sn, yProm + 0.22, bz - legOff * cs, 0.44, 0.42, 0.08, rotY, 0.24, 0.26, 0.28);
-        }
-
-        // 2 trees nestled in each grass patch
-        for (let t = 0; t < 2; t++) {
-          const tAng = rimHash01(rIdx * 11 + g, t, 719) * PI2;
-          const tDist = 2.0 + rimHash01(rIdx * 13 + g, t, 727) * (radBed - 3.6);
-          const txP = gx + Math.cos(tAng) * tDist;
-          const tzP = gz + Math.sin(tAng) * tDist;
-          const sc = 0.84 + rimHash01(rIdx * 17 + g, t, 733) * 0.46;
-          treeTransforms.push([txP, yProm + 0.36, tzP, sc, rimHash01(rIdx, g * 3 + t, 739) * PI2, rimHash01(rIdx, g * 5 + t, 743)]);
-        }
-      }
-
-      // 1 calm focal tree near the back arc of the plaza (r = 31 m, phi = PI)
+      // 6) SCULPTED CEILING CROSS-RIBS + MOUTH BROW CORNICE BEAM (frames the V-funnel sharply from outside & inside)
       {
-        const [txP, tzP] = ptRot(31.0, PI);
-        const sc = 1.15 + rimHash01(rIdx, 99, 751) * 0.25;
-        bProp.addPrism(txP, yProm, yProm + 0.36, tzP, 4.2, 4.1, 10, 0.72, 0.69, 0.63, true, false);
-        bProp.addPrism(txP, yProm + 0.34, yProm + 0.46, tzP, 3.8, 3.7, 10, 0.25, 0.48, 0.21, true, false);
-        treeTransforms.push([txP, yProm + 0.40, tzP, sc, rimHash01(rIdx, 77, 757) * PI2, rimHash01(rIdx, 88, 761)]);
+        const BROW_N = 16;
+        for (let k = 0; k < BROW_N; k++) {
+          const ang0 = t2.a0 + (t2.a1 - t2.a0) * (k / BROW_N);
+          const ang1 = t2.a0 + (t2.a1 - t2.a0) * ((k + 1) / BROW_N);
+          const bp0 = ptAt(RG + 0.4, yCutCeil - 1.1, ang0);
+          const bp1 = ptAt(RG + 0.4, yCutCeil - 1.1, ang1);
+          bArch.addBeam(bp0[0], bp0[1], bp0[2], bp1[0], bp1[1], bp1[2], 2.4, 2.2, 0.30, 0.33, 0.37);
+        }
+        const ribIndices = [5, 10, 15, 20, 25, 30];
+        for (const ri of ribIndices) {
+          const pL = t2.left[ri], pR = t2.right[ri];
+          const SEGS = 10;
+          for (let k = 0; k < SEGS; k++) {
+            const f0 = k / SEGS, f1 = (k + 1) / SEGS;
+            const x0 = pL[0] + (pR[0] - pL[0]) * f0, z0 = pL[1] + (pR[1] - pL[1]) * f0;
+            const x1 = pL[0] + (pR[0] - pL[0]) * f1, z1 = pL[1] + (pR[1] - pL[1]) * f1;
+            // Rib deepens slightly at the walls (-5.5 m) and rises to -2.2 m at center arch
+            const d0 = 2.2 + 3.8 * Math.pow(f0 * 2 - 1, 2);
+            const d1 = 2.2 + 3.8 * Math.pow(f1 * 2 - 1, 2);
+            bArch.addBeam(x0, yCutCeil - d0 * 0.5, z0, x1, yCutCeil - d1 * 0.5, z1, 2.2, (d0 + d1) * 0.5, 0.42, 0.44, 0.47);
+          }
+        }
       }
 
-      // 6 slim garden lamp posts + warm frosted globes
-      for (let l = 0; l < lampSpecs.length; l++) {
-        const [lPhi, lRad] = lampSpecs[l];
-        const [lx, lz] = ptRot(lRad, lPhi);
-        bProp.addPrism(lx, yProm, yProm + 3.55, lz, 0.08, 0.055, 6, 0.24, 0.26, 0.28, true, false);
-        lampPositions.push([lx, yProm + 3.72, lz]);
+      // 7) ARCHED RIM TRAM STATION AT THE BACK (s = 204..225 m, y = yProm .. yStationTop) + LIVE ANIMATED TRAMS!
+      {
+        const sFront = 205.0, sBack = cut.depth - 0.4, sTrack = 212.5;
+        const tcSt = cut.tCenterAt(sBack);
+        const hwSt = cut.halfW0(sBack); // ~35 m (70 m wide station!)
+        const yPlat = yProm + 6.6;
+        const rotSt = Math.atan2(-cut.tz, cut.tx); // +X along +tangent, +Z along -radial
+
+        // Elevated glazed station platform deck (s = 204..224.6 m, y = yPlat)
+        const pFL = cut.toXZ(sFront, tcSt - hwSt), pFR = cut.toXZ(sFront, tcSt + hwSt);
+        const pBL = cut.toXZ(sBack, tcSt - hwSt), pBR = cut.toXZ(sBack, tcSt + hwSt);
+        bArch.addQuad([pFL[0], yPlat, pFL[1]], [pFR[0], yPlat, pFR[1]], [pBR[0], yPlat, pBR[1]], [pBL[0], yPlat, pBL[1]], 0.72, 0.70, 0.66, [0, 1, 0]);
+        bArch.addQuad([pFL[0], yPlat - 0.85, pFL[1]], [pBL[0], yPlat - 0.85, pBL[1]], [pBR[0], yPlat - 0.85, pBR[1]], [pFR[0], yPlat - 0.85, pFR[1]], 0.36, 0.38, 0.42, [0, -1, 0]);
+        bArch.addQuad([pFL[0], yPlat - 0.85, pFL[1]], [pFR[0], yPlat - 0.85, pFR[1]], [pFR[0], yPlat + 0.15, pFR[1]], [pFL[0], yPlat + 0.15, pFL[1]], 0.30, 0.33, 0.38, [cut.ux, 0, cut.uz]);
+        // Platform safety glass rail along front edge (leaving 2 grand stair openings at t = ±14 m)
+        bGlass.addQuad([pFL[0], yPlat + 0.15, pFL[1]], [pFR[0], yPlat + 0.15, pFR[1]], [pFR[0], yPlat + 1.25, pFR[1]], [pFL[0], yPlat + 1.25, pFL[1]]);
+
+        // Warm glowing amber station fascia strip ("CENTRAL MALLS · METRO RING") across platform front
+        bGlow.addQuad(
+          [pFL[0] + cut.ux * 0.12, yPlat - 0.55, pFL[1] + cut.uz * 0.12],
+          [pFR[0] + cut.ux * 0.12, yPlat - 0.55, pFR[1] + cut.uz * 0.12],
+          [pFR[0] + cut.ux * 0.12, yPlat - 0.18, pFR[1] + cut.uz * 0.12],
+          [pFL[0] + cut.ux * 0.12, yPlat - 0.18, pFL[1] + cut.uz * 0.12],
+          0.95, 0.76, 0.42, [cut.ux, 0, cut.uz]
+        );
+
+        // Two grand open concourse stairways climbing from canyon floor (s = 192 m, yProm) up to platform (s = 205 m, yPlat)
+        for (const tStair of [-15.0, 15.0]) {
+          const STEPS = 14;
+          for (let st = 0; st < STEPS; st++) {
+            const f = st / STEPS;
+            const sStep = 192.0 + f * (sFront - 192.0);
+            const yStep = yProm + (f + 0.5 / STEPS) * (yPlat - yProm);
+            const [sx, sz] = cut.toXZ(sStep, tcSt + tStair);
+            bArch.addBox(sx, yStep * 0.5 + yProm * 0.5, sz, 1.15, yStep - yProm + 0.15, 6.2, cut.aCenter, 0.74, 0.71, 0.66);
+          }
+        }
+
+        // Ground-floor station colonnade piers & warm concourse ticket hall behind stairs
+        for (let k = -3; k <= 3; k++) {
+          const [px, pz] = cut.toXZ(sFront + 0.6, tcSt + k * 10.5);
+          bArch.addBox(px, yProm + 3.3, pz, 1.2, 6.6, 1.2, cut.aCenter, 0.34, 0.36, 0.40);
+        }
+        const [hlA, hlB] = [cut.toXZ(sBack - 2.0, tcSt - hwSt + 4), cut.toXZ(sBack - 2.0, tcSt + hwSt - 4)];
+        bGlow.addQuad([hlA[0], yProm + 0.4, hlA[1]], [hlB[0], yProm + 0.4, hlB[1]], [hlB[0], yPlat - 0.6, hlB[1]], [hlA[0], yPlat - 0.6, hlA[1]], 0.88, 0.72, 0.48, [cut.ux, 0, cut.uz]);
+
+        // 3 Grand Illuminated Arched Station Bays rising from platform (yPlat) to yStationTop (20 m tall arches!)
+        const bayW = (hwSt * 2 - 8.0) / 3.0; // ~20.6 m per grand arch bay
+        const archH = yStationTop - yPlat - 1.2;
+        const archTopY = yStationTop - 0.8;
+        for (let b = 0; b < 3; b++) {
+          const tBayC = tcSt - (hwSt - 4.0) + (b + 0.5) * bayW;
+          const halfBay = bayW * 0.46;
+          // Faceted arch ribs + warm illuminated glass arch wall behind tracks (at s = sBack - 0.6)
+          const ASEGS = 10;
+          const ySpring = yPlat + archH * 0.52;
+          const rArchY = archTopY - ySpring;
+          for (let k = 0; k < ASEGS; k++) {
+            const a0 = PI * (1 - k / ASEGS), a1 = PI * (1 - (k + 1) / ASEGS);
+            const t0A = tBayC + Math.cos(a0) * halfBay, y0A = ySpring + Math.sin(a0) * rArchY;
+            const t1A = tBayC + Math.cos(a1) * halfBay, y1A = ySpring + Math.sin(a1) * rArchY;
+            const p0F = cut.toXZ(sFront + 0.4, t0A), p1F = cut.toXZ(sFront + 0.4, t1A);
+            const p0B = cut.toXZ(sBack - 0.6, t0A), p1B = cut.toXZ(sBack - 0.6, t1A);
+            // Bold dark steel front arch rib + back arch rib + roof vault soffit
+            bArch.addBeam(p0F[0], y0A, p0F[1], p1F[0], y1A, p1F[1], 1.1, 1.1, 0.22, 0.25, 0.30);
+            bArch.addBeam(p0B[0], y0A, p0B[1], p1B[0], y1A, p1B[1], 0.9, 0.9, 0.22, 0.25, 0.30);
+            bGlass.addQuad([p0F[0], y0A, p0F[1]], [p1F[0], y1A, p1F[1]], [p1B[0], y1A, p1B[1]], [p0B[0], y0A, p0B[1]]);
+            // Calm warm-lit arched station back wall glass
+            bGlow.addQuad([p0B[0], yPlat + 0.2, p0B[1]], [p1B[0], yPlat + 0.2, p1B[1]], [p1B[0], y1A, p1B[1]], [p0B[0], y0A, p0B[1]], 0.85, 0.72, 0.52, [cut.ux, 0, cut.uz]);
+          }
+          // Vertical steel arch piers flanking each bay
+          for (const sg of [-1, 1]) {
+            const pF = cut.toXZ(sFront + 0.4, tBayC + sg * halfBay);
+            bArch.addBox(pF[0], (yPlat + ySpring) * 0.5, pF[1], 1.4, ySpring - yPlat, 1.4, cut.aCenter, 0.24, 0.27, 0.32);
+          }
+        }
+        // Horizontal entablature beam capping the 3 grand arches cleanly at yStationTop
+        const entL = cut.toXZ(sFront + 0.4, tcSt - hwSt), entR = cut.toXZ(sFront + 0.4, tcSt + hwSt);
+        bArch.addBeam(entL[0], yStationTop - 0.5, entL[1], entR[0], yStationTop - 0.5, entR[1], 2.2, 1.4, 0.34, 0.36, 0.40);
+        // Station roof slab back to Tier 1 back wall (seals gap between station canopy and back apartments)
+        const srBL = cut.toXZ(sBack + 1.0, tcSt - hwSt - 10), srBR = cut.toXZ(sBack + 1.0, tcSt + hwSt + 10);
+        bArch.addQuad([entL[0], yStationTop, entL[1]], [entR[0], yStationTop, entR[1]], [srBR[0], yStationTop, srBR[1]], [srBL[0], yStationTop, srBL[1]], 0.62, 0.60, 0.56, [0, 1, 0]);
+
+        // Twin Dark Recessed Tram Tunnel Portals on left & right ends of the elevated station viaduct
+        for (const sg of [-1, 1]) {
+          const [ptx, ptz] = cut.toXZ(sTrack, tcSt + sg * (hwSt - 0.4));
+          // Dark tunnel frame + black interior portal backing
+          bArch.addBox(ptx, yPlat + 2.8, ptz, 9.6, 5.8, 1.2, cut.aCenter, 0.16, 0.18, 0.22);
+          bArch.addBox(ptx, yPlat + 2.4, ptz, 7.6, 4.6, 1.4, cut.aCenter, 0.03, 0.04, 0.06);
+        }
+
+        // Queue 2 live 3-car animated Rim Trams gliding across the elevated station viaduct!
+        for (let tr = 0; tr < 2; tr++) {
+          const sTr = tr === 0 ? (sTrack - 2.0) : (sTrack + 2.0);
+          const dir = tr === 0 ? 1 : -1;
+          for (let car = -1; car <= 1; car++) {
+            tramSpecs.push({
+              cut, sTr, tcSt, yTr: yPlat + 1.55, span: hwSt - 2.0,
+              dir, phase: tr * 0.5, carOff: car * 9.8, rotY: rotSt,
+            });
+          }
+        }
+      }
+
+      // 8) ENTRANCE PLAZA PAVILIONS, CENTRAL LINEAR GARDEN / WATER RIBBON, LAMPS, TREES & LANTERN GARLANDS
+      {
+        // Two sculpted timber-and-glass entrance cafe pavilions flanking the wide mouth (s = 24 m, t = ±34 m)
+        for (const sg of [-1, 1]) {
+          const [px, pz] = cut.toXZ(24.0, sg * 34.0);
+          // Timber pergola canopy + 6 slim columns + warm glowing cafe core + glass roof
+          bArch.addBox(px, yProm + 4.3, pz, 11.0, 0.35, 16.0, cut.aCenter, 0.52, 0.37, 0.24);
+          bGlass.addBox(px, yProm + 4.55, pz, 10.6, 0.10, 15.6, cut.aCenter);
+          for (const dx of [-4.6, 4.6]) {
+            for (const dz of [-6.8, 0, 6.8]) {
+              const [cxP, czP] = cut.toXZ(24.0 + dx, sg * 34.0 + dz);
+              bArch.addBox(cxP, yProm + 2.15, czP, 0.28, 4.3, 0.28, cut.aCenter, 0.26, 0.28, 0.32);
+            }
+          }
+          // Warm central counter kiosk inside pavilion
+          bArch.addBox(px, yProm + 1.5, pz, 4.2, 3.0, 7.5, cut.aCenter, 0.68, 0.62, 0.54);
+          bGlow.addBox(px, yProm + 2.2, pz, 4.35, 1.3, 7.65, cut.aCenter, 0.94, 0.76, 0.46);
+        }
+
+        // Raised curbed planter islands + trees & benches at entrance plaza (s = 14 & 42 m, t = ±18 m)
+        for (const [sPl, tPl, rad] of [[15, -20, 5.4], [15, 20, 5.4], [44, -18, 4.6], [44, 18, 4.6]]) {
+          const [gx, gz] = cut.toXZ(sPl, cut.tCenterAt(sPl) + tPl);
+          bArch.addPrism(gx, yProm, yProm + 0.38, gz, rad + 0.45, rad + 0.38, 10, 0.70, 0.67, 0.61, true, false);
+          bArch.addPrism(gx, yProm + 0.34, yProm + 0.46, gz, rad, rad - 0.1, 10, 0.24, 0.47, 0.20, true, false);
+          treeTransforms.push([gx, yProm + 0.42, gz, 1.05 + rimHash01(sPl, tPl, 601) * 0.25, rimHash01(sPl, tPl, 607) * PI2, 0.55]);
+          // Flanking benches facing the central arrival vista
+          const [bx, bz] = cut.toXZ(sPl, cut.tCenterAt(sPl) + tPl - Math.sign(tPl) * (rad + 1.4));
+          bArch.addBox(bx, yProm + 0.46, bz, 2.4, 0.10, 0.58, cut.aCenter, 0.54, 0.38, 0.24);
+          bArch.addBox(bx, yProm + 0.22, bz, 2.0, 0.44, 0.44, cut.aCenter, 0.24, 0.26, 0.29);
+        }
+
+        // Central linear reflecting water channel & garden ribbon curving down mid-canyon (s = 58..184 m)
+        const W_SEGS = 22;
+        for (let k = 0; k < W_SEGS; k++) {
+          const s0 = 58.0 + (k / W_SEGS) * 126.0;
+          const s1 = 58.0 + ((k + 1) / W_SEGS) * 126.0;
+          const tc0 = cut.tCenterAt(s0), tc1 = cut.tCenterAt(s1);
+          const pL0 = cut.toXZ(s0, tc0 - 2.8), pR0 = cut.toXZ(s0, tc0 + 2.8);
+          const pL1 = cut.toXZ(s1, tc1 - 2.8), pR1 = cut.toXZ(s1, tc1 + 2.8);
+          const cL0 = cut.toXZ(s0, tc0 - 3.35), cR0 = cut.toXZ(s0, tc0 + 3.35);
+          const cL1 = cut.toXZ(s1, tc1 - 3.35), cR1 = cut.toXZ(s1, tc1 + 3.35);
+          // Calm dark teal-blue reflecting water surface + low pale stone curbs
+          bArch.addQuad([pL0[0], yProm + 0.22, pL0[1]], [pR0[0], yProm + 0.22, pR0[1]], [pR1[0], yProm + 0.22, pR1[1]], [pL1[0], yProm + 0.22, pL1[1]], 0.14, 0.28, 0.34, [0, 1, 0]);
+          bArch.addBeam(cL0[0], yProm + 0.22, cL0[1], cL1[0], yProm + 0.22, cL1[1], 0.58, 0.44, 0.72, 0.69, 0.63);
+          bArch.addBeam(cR0[0], yProm + 0.22, cR0[1], cR1[0], yProm + 0.22, cR1[1], 0.58, 0.44, 0.72, 0.69, 0.63);
+
+          // Low timber foot-crossings over the water channel at k = 4, 11, 17
+          if (k === 4 || k === 11 || k === 17) {
+            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+            const [bx, bz] = cut.toXZ(sM, tcM);
+            bArch.addBox(bx, yProm + 0.46, bz, 3.6, 0.22, 7.6, cut.aCenter, 0.56, 0.40, 0.26);
+          }
+
+          // Alternating boulevard trees & warm garden lamp posts flanking the water ribbon
+          if (k % 3 === 1) {
+            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+            for (const sg of [-1, 1]) {
+              const [txP, tzP] = cut.toXZ(sM, tcM + sg * 6.2);
+              bArch.addPrism(txP, yProm, yProm + 0.34, tzP, 1.35, 1.25, 8, 0.68, 0.65, 0.60, true, false);
+              treeTransforms.push([txP, yProm + 0.30, tzP, 0.78 + rimHash01(k, sg, 631) * 0.28, rimHash01(k, sg, 637) * PI2, 0.45]);
+            }
+          }
+          if (k % 2 === 0) {
+            const sM = (s0 + s1) * 0.5, tcM = cut.tCenterAt(sM);
+            for (const sg of [-1, 1]) {
+              const [lx, lz] = cut.toXZ(sM, tcM + sg * (cut.halfW0(sM) - 8.5));
+              bArch.addPrism(lx, yProm, yProm + 3.65, lz, 0.08, 0.055, 6, 0.24, 0.26, 0.28, true, false);
+              lampPositions.push([lx, yProm + 3.82, lz]);
+            }
+          }
+        }
+
+        // Entrance plaza lamp posts
+        for (const [sL, tL] of [[8, -42], [8, 42], [28, -22], [28, 22], [44, -36], [44, 36], [194, -24], [194, 24]]) {
+          const [lx, lz] = cut.toXZ(sL, cut.tCenterAt(sL) + tL);
+          bArch.addPrism(lx, yProm, yProm + 3.8, lz, 0.09, 0.06, 6, 0.24, 0.26, 0.28, true, false);
+          lampPositions.push([lx, yProm + 3.98, lz]);
+        }
+
+        // Draped warm catenary lantern garlands across the lower mall street (6 calm cosy strings!)
+        for (const sG of [42, 74, 108, 142, 174, 198]) {
+          const tcG = cut.tCenterAt(sG);
+          const hwG = cut.halfW0(sG) + 4.0;
+          const yEnd = yProm + 11.4;
+          const L_N = 12;
+          for (let m = 0; m < L_N; m++) {
+            const f0 = m / L_N, f1 = (m + 1) / L_N;
+            const t0G = tcG + (f0 * 2 - 1) * hwG, t1G = tcG + (f1 * 2 - 1) * hwG;
+            const y0G = yEnd - Math.sin(f0 * PI) * 2.6, y1G = yEnd - Math.sin(f1 * PI) * 2.6;
+            const p0 = cut.toXZ(sG, t0G), p1 = cut.toXZ(sG, t1G);
+            bArch.addBeam(p0[0], y0G, p0[1], p1[0], y1G, p1[1], 0.04, 0.04, 0.16, 0.17, 0.20);
+            if (m > 0 && m < L_N) {
+              bGlow.addPrism(p0[0], y0G - 0.36, y0G - 0.04, p0[1], 0.16, 0.16, 6, 1.0, 0.80, 0.44, true, true);
+            }
+          }
+        }
+
+        // Seed 100 strolling walkers along the curving Mall Canyon boulevard!
+        const rCW = rng(3105 + cIdx);
+        for (let w = 0; w < 100; w++) {
+          const side = rCW() < 0.5 ? -1 : 1;
+          const laneFrac = 0.24 + rCW() * 0.56; // walks cleanly between water ribbon and shopfronts
+          canyonWalkSpecs.push({
+            cut, phase: rCW(), speed: (rCW() < 0.5 ? 1 : -1) * (0.0045 + rCW() * 0.003),
+            laneT: side * laneFrac, scale: 0.9 + rCW() * 0.18,
+          });
+        }
       }
     }
 
-    const rotPropMat = farLayer(new THREE.MeshStandardMaterial({
-      color: 0xffffff, vertexColors: true, roughness: 0.84, metalness: 0.06,
-    }), "rotProp", kU);
-    addRim(new THREE.Mesh(bProp.finish(), rotPropMat), 0, midGroup);
+    addRim(new THREE.Mesh(gWallFloor.finish(), rimWallMat), 0, midGroup);
+    const cutCeilMesh = new THREE.Mesh(gCeil.finish(), rimWallMat);
+    cutCeilMesh.name = "canyonCeiling";
+    addRim(cutCeilMesh, 0, midGroup);
 
-    // Reusable vertex-colored tree geometry (1 InstancedMesh = 1 DC for all 135 plaza trees)
+    const canyonArchMat = farLayer(new THREE.MeshStandardMaterial({
+      color: 0xffffff, vertexColors: true, roughness: 0.76, metalness: 0.14,
+    }), "canyonArch", kU);
+    {
+      const prev = canyonArchMat.onBeforeCompile;
+      canyonArchMat.onBeforeCompile = (sh, rr) => {
+        prev(sh, rr);
+        sh.uniforms.uNight = cityU.uNight;
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            // Soft warm ambient bounce inside the canyon at night so bridges, pavilions & stone stay gently legible
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(1.00, 0.78, 0.50) * 0.13 * uNight;`);
+      };
+      canyonArchMat.customProgramCacheKey = () => "canyonArchV2";
+    }
+    addRim(new THREE.Mesh(bArch.finish(), canyonArchMat), 0, midGroup);
+
+    // Rich procedural shopfront & arched station glass shader (mullions, interior depth, calm warm amber glow — never blinding white!)
+    const canyonGlowMat = farLayer(new THREE.MeshStandardMaterial({
+      color: 0xffffff, vertexColors: true, roughness: 0.34, metalness: 0.08,
+    }), "canyonGlow", kU);
+    {
+      const prev = canyonGlowMat.onBeforeCompile;
+      canyonGlowMat.onBeforeCompile = (sh, rr) => {
+        prev(sh, rr);
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vCGP;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCGP = transformed;");
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", `#include <common>
+            varying vec3 vCGP;
+            uniform float uNight;
+            float cgHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+          .replace("#include <map_fragment>", `#include <map_fragment>
+            {
+              float h = max(0.0, vCGP.y - ${yProm.toFixed(2)});
+              float coordX = vCGP.x * 0.72 + vCGP.z * 0.69;
+              float px = fwidth(coordX) + fwidth(h);
+              float aa = clamp(px * 0.45, 0.0, 1.0);
+              // Vertical dark bronze mullions (~2.1 m pitch) + horizontal transom bar on each shop/station level
+              float uP = fract(coordX / 2.1);
+              float vP = h < 16.6 ? fract((h < 4.2 ? h / 4.2 : (h - 4.2) / 3.3)) : fract((h - 6.6) / 3.8);
+              float mX = (1.0 - smoothstep(0.025, 0.055 + aa * 0.05, min(uP, 1.0 - uP))) * (1.0 - aa * 0.65);
+              float mY = (1.0 - smoothstep(0.025, 0.055 + aa * 0.05, abs(vP - 0.76))) * (1.0 - aa * 0.65);
+              float mull = clamp(max(mX, mY), 0.0, 1.0);
+              // Warm shop interior depth: darker counter/display shelf near floor, cozy warm glow center, soft header shade
+              float bayId = floor(coordX / 4.2) + floor(h / 3.3) * 19.0;
+              float rS = cgHash(vec2(bayId, 3.7));
+              float shelf = (1.0 - smoothstep(0.18, 0.34, vP)) * (0.28 + 0.25 * rS);
+              float topShade = smoothstep(0.78, 0.98, vP) * 0.26;
+              // Varied calm warm palette (2700K amber, warm honey, soft cream, muted cafe rose/sage)
+              vec3 warmTint = rS < 0.45 ? vec3(1.00, 0.78, 0.46)
+                            : rS < 0.78 ? vec3(0.98, 0.85, 0.62)
+                            : rS < 0.90 ? vec3(0.94, 0.72, 0.56)
+                                        : vec3(0.76, 0.86, 0.82);
+              vec3 shopCol = diffuseColor.rgb * warmTint * (1.0 - shelf - topShade);
+              vec3 darkMull = vec3(0.12, 0.13, 0.15);
+              // Keep narrow lantern orbs / bridge coves clean without mullions
+              float isThinStrip = step(0.96, max(abs(diffuseColor.r - 0.95), 0.0));
+              diffuseColor.rgb = mix(mix(shopCol, darkMull, mull * 0.88), diffuseColor.rgb, isThinStrip * 0.0);
+            }`)
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            // Calm cozy night glow (never harsh white!)
+            totalEmissiveRadiance += diffuseColor.rgb * mix(0.14, 0.54, uNight);`);
+      };
+      canyonGlowMat.customProgramCacheKey = () => "canyonGlowV2";
+    }
+    addRim(new THREE.Mesh(bGlow.finish(), canyonGlowMat), 0, midGroup);
+
+    const canyonGlassMat = farLayer(new THREE.MeshStandardMaterial({
+      color: 0xb6d2df, roughness: 0.16, metalness: 0.14,
+      transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide,
+    }), "canyonGlass", kU);
+    addRim(new THREE.Mesh(bGlass.finish(), canyonGlassMat), 1, midGroup);
+
+    // Instanced Organic Multi-Lobe Canyon Trees (softer, fuller crowns than stacked cones; 1 draw call!)
     const treeGeo = (() => {
-      const b = makeVCBuilder();
-      b.addPrism(0, 0, 3.6, 0, 0.30, 0.16, 7, 0.40, 0.30, 0.22, false, false);
-      b.addPrism(0, 2.9, 5.8, 0, 2.55, 1.85, 8, 0.20, 0.42, 0.18, true, true);
-      b.addPrism(0.45, 4.7, 7.2, -0.30, 1.95, 1.10, 8, 0.26, 0.49, 0.22, true, true);
-      b.addPrism(-0.35, 6.2, 8.2, 0.25, 1.25, 0.35, 7, 0.32, 0.55, 0.25, true, true);
-      return b.finish();
+      const parts = [];
+      const addPart = (geo, r, g, b) => {
+        const gNon = geo.index ? geo.toNonIndexed() : geo;
+        gNon.deleteAttribute("uv");
+        const n = gNon.attributes.position.count;
+        const cArr = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { cArr[i * 3] = r; cArr[i * 3 + 1] = g; cArr[i * 3 + 2] = b; }
+        gNon.setAttribute("color", new THREE.BufferAttribute(cArr, 3));
+        parts.push(gNon);
+      };
+      addPart(new THREE.CylinderGeometry(0.14, 0.26, 3.3, 6).translate(0, 1.65, 0), 0.40, 0.30, 0.22);
+      addPart(new THREE.IcosahedronGeometry(2.15, 1).scale(1.12, 0.88, 1.06).translate(0, 4.4, 0), 0.22, 0.43, 0.20);
+      addPart(new THREE.IcosahedronGeometry(1.55, 1).scale(1.05, 0.85, 1.05).translate(1.15, 4.9, -0.65), 0.27, 0.50, 0.23);
+      addPart(new THREE.IcosahedronGeometry(1.45, 1).scale(1.08, 0.82, 1.02).translate(-1.05, 5.1, 0.72), 0.30, 0.54, 0.25);
+      addPart(new THREE.IcosahedronGeometry(1.25, 1).scale(1.0, 0.86, 1.0).translate(0.15, 6.0, 0.20), 0.33, 0.57, 0.27);
+      return mergeGeometries(parts);
     })();
-    const rotTreeMat = farLayer(new THREE.MeshStandardMaterial({
+    const cutTreeMat = farLayer(new THREE.MeshStandardMaterial({
       color: 0xffffff, vertexColors: true, roughness: 0.86, metalness: 0.02,
-    }), "rotTree", kU);
-    const rotTreeIM = new THREE.InstancedMesh(treeGeo, rotTreeMat, treeTransforms.length);
+    }), "canyonTree", kU);
+    {
+      const prev = cutTreeMat.onBeforeCompile;
+      cutTreeMat.onBeforeCompile = (sh, rr) => {
+        prev(sh, rr);
+        sh.uniforms.uNight = cityU.uNight;
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            // Faint warm lamp-lit foliage tint at night so canyon trees aren't dead black silhouettes
+            totalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 0.78, 0.50) * 0.11 * uNight;`);
+      };
+      cutTreeMat.customProgramCacheKey = () => "canyonTreeV2";
+    }
+    const cutTreeIM = new THREE.InstancedMesh(treeGeo, cutTreeMat, Math.max(1, treeTransforms.length));
     {
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler();
       const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
       for (let i = 0; i < treeTransforms.length; i++) {
-        const [x, y, z, sc, ry, h] = treeTransforms[i];
-        p.set(x, y, z);
-        eu.set(0, ry, 0);
-        q.setFromEuler(eu);
-        s.set(sc, sc * (0.94 + h * 0.14), sc);
+        const [x, y, z, sc, ry, h, yFlat = 1.0] = treeTransforms[i];
+        p.set(x, y, z); eu.set(0, ry, 0); q.setFromEuler(eu);
+        s.set(sc * (yFlat < 0.9 ? 1.15 : 1.0), sc * (0.94 + h * 0.14) * yFlat, sc * (yFlat < 0.9 ? 1.15 : 1.0));
         m.compose(p, q, s);
-        rotTreeIM.setMatrixAt(i, m);
+        cutTreeIM.setMatrixAt(i, m);
         c.setRGB(0.92 + h * 0.14, 0.94 + (1 - h) * 0.12, 0.88 + h * 0.12);
-        rotTreeIM.setColorAt(i, c);
+        cutTreeIM.setColorAt(i, c);
       }
-      rotTreeIM.instanceMatrix.needsUpdate = true;
-      rotTreeIM.instanceColor.needsUpdate = true;
-      addRim(rotTreeIM, 0, midGroup);
+      cutTreeIM.instanceMatrix.needsUpdate = true;
+      cutTreeIM.instanceColor.needsUpdate = true;
+      addRim(cutTreeIM, 0, midGroup);
     }
 
-    // Warm calm garden lamp globes (1 InstancedMesh = 1 DC for all 90 lamps, night-driven via cityU.uNight)
+    // Instanced Canyon Lamp Globes (1 draw call, calm warm night glow)
     const lampGlobeGeo = (() => {
       const b = makeVCBuilder();
       b.addPrism(0, -0.22, 0.0, 0, 0.14, 0.26, 8, 1, 1, 1, false, true);
       b.addPrism(0, 0.0, 0.22, 0, 0.26, 0.14, 8, 1, 1, 1, true, false);
       return b.finish();
     })();
-    const rotLampHeadMat = farLayer(new THREE.MeshStandardMaterial({
+    const cutLampMat = farLayer(new THREE.MeshStandardMaterial({
       color: 0xeee4d2, roughness: 0.35, metalness: 0.04,
-    }), "rotLampHead", kU);
+    }), "canyonLampHead", kU);
     {
-      const prev = rotLampHeadMat.onBeforeCompile;
-      rotLampHeadMat.onBeforeCompile = (sh, rr) => {
+      const prev = cutLampMat.onBeforeCompile;
+      cutLampMat.onBeforeCompile = (sh, rr) => {
         prev(sh, rr);
         sh.uniforms.uNight = cityU.uNight;
         sh.fragmentShader = sh.fragmentShader
-          .replace("#include <common>", `#include <common>
-            uniform float uNight;`)
+          .replace("#include <common>", "#include <common>\nuniform float uNight;")
           .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-            totalEmissiveRadiance += vec3(1.00, 0.83, 0.52) * mix(0.06, 1.75, uNight);`);
+            totalEmissiveRadiance += vec3(1.00, 0.82, 0.50) * mix(0.06, 1.45, uNight);`);
       };
-      rotLampHeadMat.customProgramCacheKey = () => "rotLampHeadV1";
+      cutLampMat.customProgramCacheKey = () => "canyonLampHeadV1";
     }
-    const rotLampHeadIM = new THREE.InstancedMesh(lampGlobeGeo, rotLampHeadMat, lampPositions.length);
+    const cutLampIM = new THREE.InstancedMesh(lampGlobeGeo, cutLampMat, Math.max(1, lampPositions.length));
     {
       const m = new THREE.Matrix4();
       for (let i = 0; i < lampPositions.length; i++) {
-        const [x, y, z] = lampPositions[i];
-        m.makeTranslation(x, y, z);
-        rotLampHeadIM.setMatrixAt(i, m);
+        m.makeTranslation(lampPositions[i][0], lampPositions[i][1], lampPositions[i][2]);
+        cutLampIM.setMatrixAt(i, m);
       }
-      rotLampHeadIM.instanceMatrix.needsUpdate = true;
-      addRim(rotLampHeadIM, 0, midGroup);
+      cutLampIM.instanceMatrix.needsUpdate = true;
+      addRim(cutLampIM, 0, midGroup);
+    }
+
+    // LIVE ANIMATED RIM TRAMS (gliding across the arched Rim Tram Station with smooth platform stops!)
+    if (tramSpecs.length > 0) {
+      const tramGeo = new THREE.BoxGeometry(9.0, 2.75, 2.55); // sleek tram car aligned along local +X (station tangent)
+      const aTram = new Float32Array(tramSpecs.length * 4);
+      const tramMat = farLayer(new THREE.MeshStandardMaterial({
+        color: 0xe6e4de, roughness: 0.32, metalness: 0.45,
+      }), "canyonTram", kU);
+      const prevT = tramMat.onBeforeCompile;
+      tramMat.onBeforeCompile = (sh, rr) => {
+        prevT(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.uniforms.uNight = cityU.uNight;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 aTram;\nuniform float uTime;\nvarying vec3 vTrL;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            vTrL = position;
+            // Smooth cycle: glide in from tunnel (-span), dwell smoothly at station center (0), glide out (+span)
+            float cyc = fract(uTime * 0.038 + aTram.x);
+            float leg1 = smoothstep(0.02, 0.36, cyc);
+            float leg2 = smoothstep(0.60, 0.96, cyc);
+            float posAlong = (-1.0 + leg1 + leg2) * aTram.y * aTram.z;
+            transformed.x += posAlong + aTram.w;`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vTrL;\nuniform float uNight;")
+          .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+            float winBand = smoothstep(-0.10, 0.05, vTrL.y) * (1.0 - smoothstep(0.78, 0.94, vTrL.y)) * step(abs(vTrL.x), 3.9);
+            float strip = smoothstep(0.95, 1.15, abs(vTrL.y));
+            totalEmissiveRadiance += vec3(1.00, 0.86, 0.56) * winBand * mix(0.32, 1.25, uNight);
+            totalEmissiveRadiance += vec3(0.98, 0.74, 0.38) * strip * 0.18 * uNight;`);
+      };
+      tramMat.customProgramCacheKey = () => "canyonTramShaderV1";
+      const tramIM = new THREE.InstancedMesh(tramGeo, tramMat, tramSpecs.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < tramSpecs.length; i++) {
+        const ts = tramSpecs[i];
+        const [bx, bz] = ts.cut.toXZ(ts.sTr, ts.tcSt);
+        p3.set(bx, ts.yTr, bz);
+        eu.set(0, ts.rotY, 0);
+        q.setFromEuler(eu);
+        m4.compose(p3, q, s3);
+        tramIM.setMatrixAt(i, m4);
+        aTram[i * 4 + 0] = ts.phase;
+        aTram[i * 4 + 1] = ts.span;
+        aTram[i * 4 + 2] = ts.dir;
+        aTram[i * 4 + 3] = ts.carOff;
+      }
+      tramGeo.setAttribute("aTram", new THREE.InstancedBufferAttribute(aTram, 4));
+      tramIM.instanceMatrix.needsUpdate = true;
+      tramIM.frustumCulled = false;
+      addRim(tramIM, 0, midGroup);
+    }
+
+    // Canyon strolling people (100 walkers gliding smoothly up & down the curving Mall Canyon floor!)
+    if (canyonWalkSpecs.length > 0) {
+      const body = new THREE.CapsuleGeometry(0.21, 0.98, 3, 8).translate(0, 0.70, 0);
+      const head = new THREE.SphereGeometry(0.115, 8, 6).translate(0, 1.62, 0);
+      body.deleteAttribute("uv"); head.deleteAttribute("uv");
+      const pGeo = mergeGeometries([body, head]);
+      const aCW = new Float32Array(canyonWalkSpecs.length * 4);
+      const cut0 = RIM_CUTOUTS[0];
+      const cwMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "canyonWalkers", kU);
+      const prevCW = cwMat.onBeforeCompile;
+      cwMat.onBeforeCompile = (sh, rr) => {
+        prevCW(sh, rr);
+        sh.uniforms.uTime = cityU.uTime;
+        sh.vertexShader = sh.vertexShader
+          .replace("#include <common>", "#include <common>\nattribute vec4 aCW;\nuniform float uTime;")
+          .replace("#include <begin_vertex>", `#include <begin_vertex>
+            float cyc = fract(aCW.x + uTime * aCW.y);
+            float tri = 1.0 - abs(cyc * 2.0 - 1.0);
+            float sW = 6.0 + tri * 182.0;
+            float bT = clamp((sW - 32.0) / 160.0, 0.0, 1.0);
+            float tcW = ${(cut0.bendSign * 16.0).toFixed(2)} * bT * bT * (3.0 - 2.0 * bT);
+            float hwW = 42.0 + 53.0 * pow(max(0.0, 1.0 - sW / 78.0), 2.35);
+            float tW = tcW + aCW.z * hwW;
+            float rC = ${RG.toFixed(1)} - sW;
+            float wx = rC * ${cut0.ux.toFixed(6)} + tW * ${cut0.tx.toFixed(6)};
+            float wz = rC * ${cut0.uz.toFixed(6)} + tW * ${cut0.tz.toFixed(6)};
+            float bob = abs(sin(uTime * 5.2 + aCW.x * 83.0)) * 0.04;
+            transformed = transformed * aCW.w + vec3(wx, ${yProm.toFixed(2)} + bob, wz);`);
+      };
+      cwMat.customProgramCacheKey = () => "canyonWalkersShaderV1";
+      const cwIM = new THREE.InstancedMesh(pGeo, cwMat, canyonWalkSpecs.length);
+      const idM = new THREE.Matrix4(), cCol = new THREE.Color();
+      const shirt = [0x3b5f8a, 0xa8463c, 0xd9c7a2, 0x4f7a4a, 0x2f2f33, 0xe7e3da, 0x7a5a8c, 0xc98b3a, 0x5b6f7d, 0x8c3f5a];
+      const rCCol = rng(3119);
+      for (let i = 0; i < canyonWalkSpecs.length; i++) {
+        const sp = canyonWalkSpecs[i];
+        cwIM.setMatrixAt(i, idM);
+        cwIM.setColorAt(i, cCol.setHex(shirt[(rCCol() * shirt.length) | 0]));
+        aCW[i * 4 + 0] = sp.phase;
+        aCW[i * 4 + 1] = sp.speed;
+        aCW[i * 4 + 2] = sp.laneT;
+        aCW[i * 4 + 3] = sp.scale;
+      }
+      pGeo.setAttribute("aCW", new THREE.InstancedBufferAttribute(aCW, 4));
+      cwIM.instanceMatrix.needsUpdate = true;
+      cwIM.instanceColor.needsUpdate = true;
+      cwIM.frustumCulled = false;
+      addRim(cwIM, 0, midGroup);
     }
   }
 
@@ -3806,6 +4533,12 @@ function buildRim(ctx) {
         const ga = ((88 - C.land.valleyAxisTh(2, 0.99)) * PI) / 180;
         if (Math.abs(Math.atan2(Math.sin(a - ga), Math.cos(a - ga))) * RG < 40) nearFin = true;
       }
+      // Keep the entire entrance apron & corners of any rim cutout wide open on the Edgewalk
+      for (let c = 0; c < RIM_CUTOUTS.length; c++) {
+        const cut = RIM_CUTOUTS[c];
+        const daC = Math.abs(Math.atan2(Math.sin(a - cut.aCenter), Math.cos(a - cut.aCenter)));
+        if (daC < cut.mouthHalfA[0] * 1.18) { nearFin = true; break; }
+      }
       if (!nearFin) propSpots.push(a);
     }
     const N_P = propSpots.length;
@@ -3957,9 +4690,11 @@ function buildRim(ctx) {
       return Math.abs(m) * RG > 3 + pad;
     };
     const standMat = farLayer(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }), "rimPeople", kU);
-    const N_ST = 1200;
+    const N_ST_RIM = 1200;
+    const N_ST_CUT = 180 * RIM_CUTOUTS.length;
+    const N_ST = N_ST_RIM + N_ST_CUT;
     const standIM = new THREE.InstancedMesh(personGeo, standMat, N_ST);
-    for (let i = 0; i < N_ST; i++) {
+    for (let i = 0; i < N_ST_RIM; i++) {
       let a, r;
       for (let tries = 0; tries < 20; tries++) {
         a = rPp() * PI2;
@@ -3973,6 +4708,26 @@ function buildRim(ctx) {
       m4.compose(p3, q, one.set(s, s, s));
       standIM.setMatrixAt(i, m4);
       standIM.setColorAt(i, col.setHex(shirt[(rPp() * shirt.length) | 0]));
+    }
+    // Lively standing/chatting groups inside every Mall Canyon (entrance plaza, shopfronts, tram concourse)
+    let stIdx = N_ST_RIM;
+    for (let c = 0; c < RIM_CUTOUTS.length; c++) {
+      const cut = RIM_CUTOUTS[c];
+      for (let k = 0; k < 180; k++) {
+        const sP = 5.0 + rPp() * (cut.depth - 20.0);
+        const hw = cut.halfW0(sP) - 3.0;
+        const side = rPp() < 0.5 ? -1 : 1;
+        // Cluster near entrance pavilions, shopfronts, and tram stairs, avoiding water ribbon (|t| < 4.5)
+        const tOff = side * (5.0 + rPp() * Math.max(4.0, hw - 5.5));
+        const [px, pz] = cut.toXZ(sP, cut.tCenterAt(sP) + tOff);
+        p3.set(px, yProm, pz);
+        q.setFromAxisAngle(up, rPp() * PI2);
+        const s = 0.9 + rPp() * 0.18;
+        m4.compose(p3, q, one.set(s, s, s));
+        standIM.setMatrixAt(stIdx, m4);
+        standIM.setColorAt(stIdx, col.setHex(shirt[(rPp() * shirt.length) | 0]));
+        stIdx++;
+      }
     }
     standIM.instanceMatrix.needsUpdate = true;
     standIM.instanceColor.needsUpdate = true;
@@ -4644,7 +5399,7 @@ function buildRim(ctx) {
     side: THREE.DoubleSide,
   }), "rimBalcGlass", kU);
 
-  const MAX_BALC = Math.max(MAX_SLAB, 4400);
+  const MAX_BALC = Math.max(MAX_SLAB, 5600);
   const balcSlabIM = new THREE.InstancedMesh(slabGeo, balcSlabMat, MAX_BALC);
   const balcRailIM = new THREE.InstancedMesh(railGeo, balcRailMat, MAX_BALC);
   const balcGlassIM = new THREE.InstancedMesh(glassRailGeo, balcGlassMat, MAX_BALC);
@@ -4811,73 +5566,89 @@ function buildRim(ctx) {
     }
     pool.step = end;
     if (pool.step >= total) {
-      // Populate balconies on the curved inner walls of any rotunda within near-pool reach (~520 m)
-      const rotBalcW = ROT_FACET_W - 0.34; // clearance so adjacent concave-wall balconies never touch
-      for (let rIdx = 0; rIdx < ROTUNDAS.length; rIdx++) {
-        const rot = ROTUNDAS[rIdx];
-        let da = Math.abs(rot.aCenter - pool.lastAng);
+      // Populate 3D balconies & planters on the stepped inner apartment walls of any rim cutout within ~620 m
+      for (let cIdx = 0; cIdx < RIM_CUTOUTS.length; cIdx++) {
+        const cut = RIM_CUTOUTS[cIdx];
+        let da = Math.abs(cut.aCenter - pool.lastAng);
         if (da > PI) da = PI2 - da;
-        if (da * RG > 520) continue;
-        const secCol = secColors[rot.finIdx % N_FINS];
-        for (let f = 1; f < ROT_FACETS - 1; f++) {
-          const p0 = rot.pts[f], p1 = rot.pts[f + 1];
-          const mx = (p0[0] + p1[0]) * 0.5;
-          const mz = (p0[1] + p1[1]) * 0.5;
-          // Inward unit normal pointing from facet midpoint toward rotunda center
-          let nx = rot.cx - mx, nz = rot.cz - mz;
-          const nl = Math.hypot(nx, nz) || 1;
-          nx /= nl; nz /= nl;
-          const rotY = Math.atan2(-nz, nx);
-          _eu.set(0, rotY, 0);
-          _q.setFromEuler(_eu);
-          const seedX = rIdx * ROT_FACETS + f + 5000;
+        if (da * RG > 620) continue;
+        const secCol = secColors[Math.floor((cut.aCenter / PI2) * N_FINS) % N_FINS];
+        const fOff = cut.facetOff;
+        const nF = cut.nFacets;
+        const centerAt = (s) => cut.toXZ(s, cut.tCenterAt(s));
 
-          for (let fl = 3; fl < ROT_CEIL_FL; fl++) {
-            if (!rotIsHomeFloor(fl)) continue;
-            const idx = (fl * ROT_W + rIdx * ROT_FACETS + f) * 4;
-            const balcType = rotLayoutData[idx + 1];
-            if (balcType === 0 || rotLayoutData[idx + 2] === 4) continue;
-            const depth = balcType === 2 ? 2.2 : 1.5;
-            const y = yProm + fl * FLOOR_H;
-            const hCol = rimHash01(seedX, fl, 401);
+        const populateTierBalcs = (tier, flStart, flEnd) => {
+          const ch = tier.chain;
+          for (let f = 1; f < nF - 1; f++) {
+            const isBack = f >= CANYON_SEG_N && f < CANYON_SEG_N + CANYON_BACK_N;
+            const p0 = ch[f], p1 = ch[f + 1];
+            const mx = (p0[0] + p1[0]) * 0.5, mz = (p0[1] + p1[1]) * 0.5;
+            const segW = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+            const balcW = Math.max(2.0, segW - 0.36);
+            const sGuess = isBack ? cut.depth * 0.65
+              : (f < CANYON_SEG_N ? ((f + 0.5) / CANYON_SEG_N) * cut.depth : ((nF - 0.5 - f) / CANYON_SEG_N) * cut.depth);
+            const [rx, rz] = centerAt(sGuess);
+            const dx = p1[0] - p0[0], dz = p1[1] - p0[1];
+            let nx = -dz, nz = dx;
+            const nl = Math.hypot(nx, nz) || 1;
+            nx /= nl; nz /= nl;
+            if (nx * (rx - mx) + nz * (rz - mz) < 0) { nx = -nx; nz = -nz; }
+            const rotY = Math.atan2(-nz, nx);
+            _eu.set(0, rotY, 0);
+            _q.setFromEuler(_eu);
+            const tx = fOff + f;
+            const seedX = tx + 5000;
 
-            if (pool.nSlab < MAX_BALC) {
-              _p.set(mx - 0.12 * nx, y, mz - 0.12 * nz);
-              _s.set(depth + 0.12, 1.0, rotBalcW);
-              _m4.compose(_p, _q, _s);
-              balcSlabIM.setMatrixAt(pool.nSlab, _m4);
-              _c.copy(_warmSlab).lerp(_warmStone, hCol * 0.45);
-              balcSlabIM.setColorAt(pool.nSlab, _c);
-              pool.nSlab++;
-            }
-            if (pool.nRail < MAX_BALC) {
-              _p.set(mx - 0.02 * nx, y + 0.26, mz - 0.02 * nz);
-              _s.set(depth + 0.02, 1.0, rotBalcW);
-              _m4.compose(_p, _q, _s);
-              balcRailIM.setMatrixAt(pool.nRail, _m4);
-              _c.copy(_railBase).lerp(secCol, 0.18);
-              balcRailIM.setColorAt(pool.nRail, _c);
-              pool.nRail++;
-            }
-            if (pool.nGlass < MAX_BALC) {
-              _p.set(mx - 0.02 * nx, y + 0.26, mz - 0.02 * nz);
-              _s.set(depth + 0.02, 1.0, rotBalcW);
-              _m4.compose(_p, _q, _s);
-              balcGlassIM.setMatrixAt(pool.nGlass, _m4);
-              pool.nGlass++;
-            }
-            if (pool.nPlant < MAX_BALC) {
-              const pOff = depth - 0.30;
-              _p.set(mx + pOff * nx, y + 0.26, mz + pOff * nz);
-              _s.set(1.0, 1.0, rotBalcW - 0.14);
-              _m4.compose(_p, _q, _s);
-              planterIM.setMatrixAt(pool.nPlant, _m4);
-              _c.copy(_leafA).lerp(_leafB, rimHash01(seedX, fl, 409));
-              planterIM.setColorAt(pool.nPlant, _c);
-              pool.nPlant++;
+            for (let fl = flStart; fl < flEnd; fl++) {
+              if (!cutIsHomeFloor(fl)) continue;
+              if (isBack && fl < 8) continue;
+              const idx = (fl * CUT_TEX_W + tx) * 4;
+              const balcType = cutLayoutData[idx + 1];
+              if (balcType === 0 || cutLayoutData[idx + 2] === 4) continue;
+              const depth = balcType === 2 ? 2.2 : 1.5;
+              const y = yProm + fl * FLOOR_H;
+              const hCol = rimHash01(seedX, fl, 401);
+
+              if (pool.nSlab < MAX_BALC) {
+                _p.set(mx - 0.12 * nx, y, mz - 0.12 * nz);
+                _s.set(depth + 0.12, 1.0, balcW);
+                _m4.compose(_p, _q, _s);
+                balcSlabIM.setMatrixAt(pool.nSlab, _m4);
+                _c.copy(_warmSlab).lerp(_warmStone, hCol * 0.45);
+                balcSlabIM.setColorAt(pool.nSlab, _c);
+                pool.nSlab++;
+              }
+              if (pool.nRail < MAX_BALC) {
+                _p.set(mx - 0.02 * nx, y + 0.26, mz - 0.02 * nz);
+                _s.set(depth + 0.02, 1.0, balcW);
+                _m4.compose(_p, _q, _s);
+                balcRailIM.setMatrixAt(pool.nRail, _m4);
+                _c.copy(_railBase).lerp(secCol, 0.18);
+                balcRailIM.setColorAt(pool.nRail, _c);
+                pool.nRail++;
+              }
+              if (pool.nGlass < MAX_BALC) {
+                _p.set(mx - 0.02 * nx, y + 0.26, mz - 0.02 * nz);
+                _s.set(depth + 0.02, 1.0, balcW);
+                _m4.compose(_p, _q, _s);
+                balcGlassIM.setMatrixAt(pool.nGlass, _m4);
+                pool.nGlass++;
+              }
+              if (pool.nPlant < MAX_BALC) {
+                const pOff = depth - 0.30;
+                _p.set(mx + pOff * nx, y + 0.26, mz + pOff * nz);
+                _s.set(1.0, 1.0, balcW - 0.14);
+                _m4.compose(_p, _q, _s);
+                planterIM.setMatrixAt(pool.nPlant, _m4);
+                _c.copy(_leafA).lerp(_leafB, rimHash01(seedX, fl, 409));
+                planterIM.setColorAt(pool.nPlant, _c);
+                pool.nPlant++;
+              }
             }
           }
-        }
+        };
+        populateTierBalcs(cut.tiers[1], 5, 15);
+        populateTierBalcs(cut.tiers[2], 15, CUT_CEIL_FL);
       }
 
       pool.active = false;
@@ -4911,9 +5682,12 @@ function buildRim(ctx) {
 
   return {
     group: rimGroup,
+    cutoutFloorAt,
     rotundaFloorAt,
-    // (Claude 12-10) rotunda shape for the walking walls in 33g: mouth half-angle, circle centre radius, circle radius
-    rotunda: { halfA: ROT_HALF_A, cr: ROT_CR, r: ROT_R, isFin: (i) => i >= 2 && i <= 30 && i % 2 === 0 },
+    cutouts: RIM_CUTOUTS.map((c) => ({
+      id: c.id, kind: c.kind, aCenter: c.aCenter, a0: c.a0, a1: c.a1,
+      depth: c.depth, wallSegs: c.wallSegs,
+    })),
     update(t, nightK, sunDir, camX, camY, camZ) {
       if (sunDir) uSunDir.value.copy(sunDir);
 
@@ -4938,8 +5712,8 @@ function buildRim(ctx) {
         midGroup.visible = !lodFar;
       }
 
-      // Near detail pool within ~650 m of outer rim wall (hysteresis 650 / 720 m)
-      const wantNear = !lodFar && camR > RG - 150 && (nearOn ? distToRim < 720 : distToRim < 650);
+      // Near detail pool within ~650 m of outer rim wall (covers full 225 m canyon depth too!)
+      const wantNear = !lodFar && camR > RG - 320 && (nearOn ? distToRim < 720 : distToRim < 650);
       if (wantNear !== nearOn) {
         nearOn = wantNear;
         nearWallGroup.visible = nearOn;

@@ -20,8 +20,12 @@
    groups, window-shopping, busier evenings; sky streets/courts lighter; balconies 3-15%. Up close readable figures,
    far = moving dots. No loose dogs on the street. Own "life" round after balconies. Existing system: rim walkers
    (420 walking + 600 standing, vertex-shader) in 33r-rim.js.
-6. Sky courts (in round 02c): big and airy, 10-20 floors, sky streets bridge across. Steven may want them wider /
-   rounder later ("I'm going to mess with this a lot").
+6. ROTUNDAS (replaces "sky courts", Steven 12-10): 15 giant round courts, one at every other lift core, ~110 m
+   circle carved into the wall (more than a half circle, mouth ~90-100 m), floor at Edgewalk level (plaza + shops
+   ring), flat ceiling at ~80% of wall height, homes on the curved inner wall, sky streets bridge the mouth.
+   Landmarks visible from far away. Later: something interesting on/under the ceiling; carved "runes"/glyph bands
+   around the mouth or ceiling edge (Steven mentioned runes). The black top band above the homes = future high-end
+   homes. The small 3-floor plazas at each lift core are only shop placeholders.
 
 ## Dome over the rim
 - REMOVE the fins. They break the long view down the curving wall of homes; that sweep is the whole point.

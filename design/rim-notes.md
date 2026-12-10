@@ -13,6 +13,11 @@
 2. Rim Homes cleanup BEFORE balconies: head-on, the facade reads as random blue/green noise; black frames around
    windows look like they go out to the balcony but cut through the rooms (near balcony geometry vs the round-A
    window layout). Everything must make sense up close.
+3a. SEE THE EARTH from the Edgewalk (Steven 12-10: "the whole idea of this floating city is you can see the world
+   below"). Under the Edgewalk the structure sits 30 m back (industry band at RG), so the view down is open at the
+   glass; mid-walkway the deck edge hides it. Plan: outer 4-6 m of the Edgewalk = glass floor; the Veil wraps UNDER
+   that strip (no hard edge, no iron line); keep the light blue bands near the glass foot (Steven likes them); a
+   slim low glass curb marks solid-to-glass. Later maybe lookout bays poking past the Veil. Same round as item 3.
 3. Gemini (promenade/Rim Shops round): the bright white strip low on the Veil at night, and the gap at the old
    ring (dome glass R = RG+43.5 meets the Veil top at RG+45: a 1.5 m step; the rib extensions have the same kink).
 4. Rule: never too bright (Steven 12-10). Calm glows everywhere.

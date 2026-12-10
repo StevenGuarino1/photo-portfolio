@@ -1,5 +1,5 @@
 // ============================================================================
-// 33r-rim.js — Sky City v2: The Rim
+// 33r-rim.js â€” Sky City v2: The Rim
 // Wall of homes under the lip, bulging glass dome canopy with lightweight
 // tapered iron shell (64 meridian ribs + 3 compression rings + warm night
 // joint nodes), ring promenade, 32 recessed plazas & wall-sunk lift cores,
@@ -419,6 +419,12 @@ function buildRim(ctx) {
 
             vec3 em = mix(homeEm, shopEm, isShop);
             em = mix(em, skyEm, isSkyFl * 0.75);
+            // (Claude 12-09) recessed windows seen edge-on show little light: stops the far-field averaged glow
+            // turning the whole wall into a white sheet when you look along it from the promenade
+            float rimNdv = abs(dot(normalize(normal), normalize(vViewPosition)));
+            em *= mix(0.06, 1.0, smoothstep(0.03, 0.35, rimNdv));
+            // Up close the dark-adapted night exposure blows full-strength windows out to white: calm them near the eye
+            em *= mix(0.22, 1.0, smoothstep(25.0, 450.0, vHzD));
             totalEmissiveRadiance += em;
           }`);
     };
@@ -472,12 +478,12 @@ function buildRim(ctx) {
     addRim(new THREE.Mesh(b.finish(), rimWallMat), 0, midGroup);
   }
 
-  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (±80 m at each sector angle)
+  // Mid/Near bottom 3 floors with 32 real 20 m recessed plazas (Â±80 m at each sector angle)
   {
     const b = makeBuilder();
     const y0 = yProm, y1 = yProm + PLAZA_H;
     const rIn = RG - 20.0;
-    const pHalfA = 80.0 / RG; // ±80 m either side of each plaza angle
+    const pHalfA = 80.0 / RG; // Â±80 m either side of each plaza angle
     for (let i = 0; i < N_SECTORS; i++) {
       const aSec = i * SEC_STEP;
       const a0 = aSec - pHalfA;
@@ -534,110 +540,20 @@ function buildRim(ctx) {
           if (!gl_FrontFacing) N = -N;
           float ndv = clamp(dot(N, V), 0.0, 1.0);
 
-          // Panel grid locked directly to the 64 meridian ribs x 3 compression rings
-          // Each iron bay subdivides cleanly into 12 x 2 glass panes (panes grow taller toward top)
-          vec2 pUV = vec2(vCanUV.x * 12.0, vCanUV.y * 2.0);
-          vec2 paneId = floor(pUV);
-          vec2 hPane = fract(sin(vec2(
-            dot(paneId, vec2(127.1, 311.7)),
-            dot(paneId, vec2(269.5, 183.3))
-          )) * 43758.5453);
-
-          // Subtle per-pane random normal tilt so individual panes catch moving sun glints
-          vec3 T = cross(vec3(0.0, 1.0, 0.0), N);
-          float tLen = length(T);
-          T = tLen > 0.001 ? T / tLen : vec3(1.0, 0.0, 0.0);
-          vec3 B = cross(N, T);
-          vec3 Npane = normalize(N + T * (hPane.x - 0.5) * 0.064 + B * (hPane.y - 0.5) * 0.064);
-          float ndvP = clamp(dot(Npane, V), 0.0, 1.0);
-
-          // Physical Schlick Fresnel: nearly clear straight-through, strongly reflective at grazing angles
-          float fres = 0.045 + 0.955 * pow(1.0 - ndvP, 4.2);
-
-          // Analytical sky reflection + soft blurred city-light & lit-homes reflection
+          // (Claude 12-09, Steven: "same glass as the rest") plain clear glass matching the city dome (33d-dome.js):
+          // Fresnel sheen + sun glint only, no pane grid, grime or fake reflections
+          float fres = pow(1.0 - ndv, 3.2);
           vec3 sunD = normalize(uSunDir);
-          vec3 R = reflect(-V, Npane);
-          float skyT = smoothstep(-0.12, 0.68, R.y);
-          vec3 daySky = mix(vec3(0.78, 0.89, 0.97), vec3(0.30, 0.55, 0.86), skyT);
-          daySky += vec3(1.0, 0.93, 0.80) * pow(max(dot(R, sunD), 0.0), 10.0) * 0.24;
-          vec3 nightSky = mix(vec3(0.07, 0.12, 0.21), vec3(0.02, 0.04, 0.09), skyT);
-          vec3 skyRefl = mix(daySky, nightSky, uNight);
-
-          // Soft blur of lit rim homes & warm promenade bounce reflected on the glass
-          float homeBand = smoothstep(-0.56, -0.04, R.y) * (1.0 - smoothstep(0.18, 0.54, R.y));
-          float reflAz = atan(-R.z, R.x);
-          float wRow = 0.5 + 0.5 * sin(R.y * 54.0 + vCanL.y * 0.20);
-          float wCol = 0.5 + 0.5 * sin(reflAz * 170.0 + sin(R.y * 21.0) * 1.8);
-          float wCluster = smoothstep(0.24, 0.86, wRow * 0.62 + wCol * 0.52);
-          float promGlow = smoothstep(-0.08, -0.44, R.y) * (1.0 - smoothstep(-0.44, -0.86, R.y));
-          float insideView = gl_FrontFacing ? 0.40 : 1.0;
-          vec3 cityBlur = vec3(1.00, 0.78, 0.46) * (homeBand * (0.28 + 0.72 * wCluster) + promGlow * 0.68);
-          vec3 cityRefl = cityBlur * mix(0.06, 0.92, uNight) * insideView;
-
-          vec3 reflCol = skyRefl + cityRefl;
-          #ifdef USE_ENVMAP
-            float stdF = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-            vec3 envLin = reflectedLight.indirectSpecular / max(stdF, 0.045);
-            vec3 envRefl = pow(envLin / (envLin + vec3(1.0)), vec3(0.4545));
-            reflCol = mix(reflCol, envRefl + cityRefl, 0.55);
-          #endif
-
-          // Faint green-blue architectural glass tint that thickens at grazing angles
-          float edgeThick = pow(1.0 - ndvP, 1.85);
-          vec3 tintDay = mix(vec3(0.68, 0.88, 0.86), vec3(0.32, 0.66, 0.64), edgeThick);
-          vec3 tintNight = mix(vec3(0.10, 0.20, 0.26), vec3(0.05, 0.14, 0.20), edgeThick);
-          vec3 glassTint = mix(tintDay, tintNight, uNight);
-
-          // Panel seams / mullions + thin slightly bright bevelled edge on each pane
-          vec2 pF = fract(pUV);
-          vec2 pAA = max(fwidth(pUV), vec2(0.0005));
-          vec2 pDist = min(pF, 1.0 - pF);
-          float paneFade = 1.0 - clamp(max(pAA.x, pAA.y) * 2.4, 0.0, 1.0);
-          float seamU = 1.0 - smoothstep(0.008, 0.018 + pAA.x * 1.3, pDist.x);
-          float seamV = 1.0 - smoothstep(0.008, 0.018 + pAA.y * 1.3, pDist.y);
-          float seam = max(seamU, seamV) * paneFade;
-          float edgeU = smoothstep(0.010, 0.022 + pAA.x, pDist.x) * (1.0 - smoothstep(0.024 + pAA.x, 0.054 + pAA.x * 1.8, pDist.x));
-          float edgeV = smoothstep(0.010, 0.022 + pAA.y, pDist.y) * (1.0 - smoothstep(0.024 + pAA.y, 0.054 + pAA.y * 1.8, pDist.y));
-          float paneEdge = max(edgeU, edgeV) * paneFade;
-
-          // Subtle procedural grime & rain streaks gathered just below each ring and along ribs
-          float onCanopy = step(0.0, vCanUV.y);
-          float belowRing = fract(vCanUV.y);
-          float ribDist = min(fract(vCanUV.x), 1.0 - fract(vCanUV.x));
-          float stX = vCanUV.x * 64.0;
-          float streak = 0.5 + 0.30 * sin(stX * 3.7 + sin(stX * 1.3)) + 0.20 * sin(stX * 11.3 + vCanUV.y * 0.65);
-          float streakDrip = smoothstep(0.30, 0.88, streak);
-          float ringDrip = step(0.98, vCanUV.y) * exp(-belowRing * mix(16.0, 4.2, streakDrip));
-          float ribGrime = exp(-ribDist * 18.0) * (0.48 + 0.52 * streakDrip);
-          float grime = clamp((ringDrip * 0.62 + ribGrime * 0.42) * paneFade * onCanopy, 0.0, 0.42);
-
-          // Crisp per-pane sun glint as camera moves
-          vec3 H = normalize(V + sunD);
-          float ndh = max(dot(Npane, H), 0.0);
-          float dayK = 1.0 - uNight * 0.92;
-          float broadSpec = pow(ndh, 64.0) * 0.32 * dayK;
-          float sharpGlint = pow(ndh, 360.0) * (1.1 + 1.9 * step(0.52, hPane.x)) * (1.0 - grime * 0.75) * dayK;
-
-          // Compose glass colour & transparency
-          vec3 grimeCol = mix(vec3(0.42, 0.46, 0.44), vec3(0.11, 0.13, 0.16), uNight);
-          vec3 edgeCol = mix(vec3(0.84, 0.95, 0.96), vec3(0.34, 0.48, 0.58), uNight);
-          vec3 glassCol = mix(glassTint, reflCol, clamp(fres * 1.15, 0.08, 0.94));
-          glassCol = mix(glassCol, grimeCol, grime * 0.52);
-          glassCol = mix(glassCol, vec3(0.08, 0.11, 0.14), seam * 0.70);
-          glassCol += edgeCol * paneEdge * mix(0.28, 0.15, uNight);
-          glassCol += vec3(1.0, 0.98, 0.92) * (broadSpec + sharpGlint);
-
-          float alpha = clamp(
-            mix(0.055, 0.09, uNight)
-            + fres * mix(0.62, 0.68, uNight)
-            + seam * 0.24
-            + paneEdge * 0.08
-            + grime * 0.10
-            + broadSpec * 0.32 + sharpGlint * 0.62,
-            0.045,
-            0.84
-          );
-          // Distance atmospheric soften beyond 15 km
+          vec3 refl = reflect(-V, N);
+          float specSharp = pow(max(dot(refl, sunD), 0.0), 96.0);
+          float specBroad = pow(max(dot(refl, sunD), 0.0), 16.0);
+          float transSheen = gl_FrontFacing ? 0.0 : pow(max(dot(-V, sunD), 0.0), 22.0) * 0.22;
+          float sunHit = (specSharp * (gl_FrontFacing ? 1.15 : 0.72) + specBroad * 0.14 + transSheen) * (1.0 - uNight * 0.92);
+          vec3 glassDay = vec3(0.76, 0.86, 0.96);
+          vec3 glassNight = vec3(0.14, 0.19, 0.27);
+          vec3 sunTint = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 0.86, 0.68), smoothstep(0.4, 0.0, sunD.y));
+          vec3 glassCol = mix(glassDay, glassNight, uNight) * (0.55 - 0.18 * uNight) + sunTint * sunHit * 2.15;
+          float alpha = clamp(mix(0.016, 0.010, uNight) + fres * mix(0.24, 0.12, uNight) + sunHit * 0.65, 0.0, 0.92);          // Distance atmospheric soften beyond 15 km
           alpha *= 1.0 - smoothstep(14000.0, 28000.0, vHzD);
           gl_FragColor = vec4(glassCol, alpha);
           #include <dithering_fragment>`);
@@ -1746,7 +1662,7 @@ function buildRim(ctx) {
 
   const COL_W = 11.0; // ~11 m per near detail column
   const TOTAL_COLS = Math.round((PI2 * RG) / COL_W);
-  const HALF_SPAN_COLS = 50; // ±550 m = 1100 m arc around camera
+  const HALF_SPAN_COLS = 50; // Â±550 m = 1100 m arc around camera
   const N_WALL_FLOORS = Math.floor(wallH / FLOOR_H);
 
   const pool = {

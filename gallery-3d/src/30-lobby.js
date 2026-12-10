@@ -3894,10 +3894,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
           c.next = t0 + c.rate + Math.random() * 0.2;
         }
         const gk = glow * (0.25 + outK * 0.75) * (1 - Math.min(1, rn) * 0.6);
-        if (now > nextChime && gk > 0.05) { ping(PENTA[Math.floor(Math.random() * PENTA.length)], now + 0.02, 0.022 * gk); nextChime = now + 2.2 + Math.random() * 5.5; }
+        // (Claude 12-09, Steven: "these chimes are annoying") random wind chimes + glow-wave chord muted; wind stays
+        if (false && now > nextChime && gk > 0.05) { ping(PENTA[Math.floor(Math.random() * PENTA.length)], now + 0.02, 0.022 * gk); nextChime = now + 2.2 + Math.random() * 5.5; }
         const tt = WX.U.time.value, r = (tt * 9) % 150, you = R.player, dHall = Math.hypot(you.x, you.z - 24);
         if (r < waveR) waveR = 0;
-        if (waveR <= dHall && r > dHall && gk > 0.05) [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => ping(f, now + 0.02 + i * 0.07, 0.018 * gk, 4));
+        if (false && waveR <= dHall && r > dHall && gk > 0.05) [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => ping(f, now + 0.02 + i * 0.07, 0.018 * gk, 4));
         waveR = r;
       },
     };

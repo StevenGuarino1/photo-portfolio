@@ -446,6 +446,7 @@ function buildRim(ctx) {
   // ============================================================================
   // 2. SECOND GLASS CANOPY + GLOWING SEAM OUTLINE LINES
   // ============================================================================
+  const RGLASS = (() => { try { const v = new URLSearchParams(location.search).get("rglass"); return v === null ? 0 : (parseInt(v, 10) || 0); } catch (e) { return 0; } })();
   const canopyMat = farLayer(new THREE.MeshBasicMaterial({
     color: 0xaad4ff, transparent: true, opacity: 1.0,
     depthWrite: false, fog: false, side: THREE.DoubleSide,
@@ -470,10 +471,12 @@ function buildRim(ctx) {
           varying vec2 vCanUV;
           uniform float uNight;
           uniform vec3 uSunDir;`)
+        .replace("#include <common>", "#define RGLASS " + RGLASS + "\n#include <common>")
         .replace("#include <dithering_fragment>", `
           vec3 V = normalize(cameraPosition - vCanW);
           vec3 N = normalize(vCanN);
           float ndv = abs(dot(N, V));
+          #if RGLASS == 0
           float fres = pow(1.0 - ndv, 2.8);
           // Faint ~10 m glass pane grid, anti-aliased cleanly at distance
           vec2 pF = fract(vCanUV);
@@ -494,6 +497,39 @@ function buildRim(ctx) {
           glassCol += vec3(0.95, 0.97, 1.0) * spec + vec3(0.55, 0.78, 0.98) * pane * 0.35;
 
           float alpha = clamp(0.07 + fres * 0.44 + pane * 0.14 + spec * 0.35, 0.05, 0.62);
+          #else
+          // (Claude 12-09) ?rglass=1..3 test options. 1 = clear glass like the city dome (no grid),
+          // 2 = 1 + slim dark frames like a real curtain wall, 3 = 2 + soft sky reflection at grazing angles.
+          float fres = pow(1.0 - ndv, 3.2);
+          vec3 sunD = normalize(uSunDir);
+          vec3 refl = reflect(-V, N);
+          float specSharp = pow(max(dot(refl, sunD), 0.0), 96.0);
+          float specBroad = pow(max(dot(refl, sunD), 0.0), 16.0);
+          float transSheen = gl_FrontFacing ? 0.0 : pow(max(dot(-V, sunD), 0.0), 22.0) * 0.22;
+          float sunHit = (specSharp * (gl_FrontFacing ? 1.15 : 0.72) + specBroad * 0.14 + transSheen) * (1.0 - uNight * 0.92);
+          vec3 glassDay = vec3(0.76, 0.86, 0.96);
+          vec3 glassNight = vec3(0.14, 0.19, 0.27);
+          vec3 sunTint = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 0.86, 0.68), smoothstep(0.4, 0.0, sunD.y));
+          vec3 glassCol = mix(glassDay, glassNight, uNight) * (0.55 - 0.18 * uNight) + sunTint * sunHit * 2.15;
+          float alpha = clamp(mix(0.016, 0.010, uNight) + fres * mix(0.24, 0.12, uNight) + sunHit * 0.65, 0.0, 0.92);
+          #if RGLASS >= 2
+          vec2 mF = fract(vCanUV);
+          vec2 mAA = fwidth(vCanUV);
+          vec2 mDist = min(mF, 1.0 - mF);
+          float mU = 1.0 - smoothstep(0.006, 0.006 + mAA.x * 1.5, mDist.x);
+          float mV = 1.0 - smoothstep(0.006, 0.006 + mAA.y * 1.5, mDist.y);
+          float mFade = 1.0 - clamp(max(mAA.x, mAA.y) * 5.0, 0.0, 1.0);
+          float mull = max(mU, mV) * mFade;
+          glassCol = mix(glassCol, mix(vec3(0.20, 0.23, 0.27), vec3(0.04, 0.05, 0.07), uNight), mull);
+          alpha = max(alpha, mull * 0.6);
+          #endif
+          #if RGLASS >= 3
+          float skyUp = clamp(refl.y * 0.5 + 0.5, 0.0, 1.0);
+          vec3 skyR = mix(vec3(0.84, 0.90, 0.97), vec3(0.42, 0.60, 0.86), skyUp) * (1.0 - uNight * 0.85);
+          glassCol = mix(glassCol, skyR, fres * 0.65);
+          alpha = clamp(alpha + fres * 0.14 * (1.0 - uNight), 0.0, 0.92);
+          #endif
+          #endif
           // Distance atmospheric soften beyond 15 km
           alpha *= 1.0 - smoothstep(14000.0, 28000.0, vHzD);
           gl_FragColor = vec4(glassCol, alpha);

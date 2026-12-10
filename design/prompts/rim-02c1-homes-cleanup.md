@@ -39,6 +39,9 @@ A. ONE SHARED LAYOUT TABLE (decided, do it this way):
      ivec2(bay, floor) instead of its own unit-type hash. Room cell, light colour and blind style may stay
      shader-side (they don't affect geometry).
    - The near balcony code (including its rebuild-around-the-camera pool) reads the SAME JS table.
+   - Real balcony geometry only exists near the camera; further out the wall shader paints balcony hints (slab
+     lines, shadows). Those painted hints must also come from the table's balcony cells, so the near geometry
+     and the far painting agree and nothing jumps when the near pool rebuilds as you move.
 B. UNITS. A unit's window, frame, balcony and planter all match that unit's width exactly. Wide = 2 bays,
    double-height = 2 floors (balcony on the lower floor only). Keep the bottom 3 shop floors and the sky streets
    (floors 11, 21, 31) out of the table's home logic, exactly as they are now.

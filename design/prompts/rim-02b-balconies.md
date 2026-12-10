@@ -112,9 +112,18 @@ PERFORMANCE
 - Everything instanced or done in the shader. Balcony kits only on the near/mid group.
 - Report draw calls, triangles and GPU ms on High and Ultra, before and after. It must hold frame rate.
 
-OUTPUT
-- Return the COMPLETE 33r-rim.js only. Keep the existing comments and line layout; do not pack code onto
-  fewer lines, and keep every GLSL #include / #define on its own line.
+OUTPUT (important, keeps your reply short)
+- Return ONLY the balcony section, complete: from the line "// Deterministic hash for near balcony column"
+  down to just before the "PER-FRAME UPDATE" banner. I splice it back in. Put new kits, people, the breeze
+  uniform, the calm control and the ?balc switch inside it.
+- If the per-frame update must change (for example to drive the breeze), give that as a short separate
+  find/replace on the PER-FRAME UPDATE section. Nothing else outside the balcony section.
+- Section 1 (the wall/room shader, about 2,000 lines) is left out of the paste below to keep it short; it is
+  unchanged this round. Keep the existing comments and line layout; do not pack code onto fewer lines, and
+  keep every GLSL #include / #define on its own line.
+
+REFERENCE PICTURE
+- Attached: the wall as it is now, old wall on the left, the new rooms on the right, day and night.
 
 CHECKS
 - Screenshots from the promenade looking up and along the curve: day, dusk and night.

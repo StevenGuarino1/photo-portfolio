@@ -14,8 +14,9 @@ THE ROTUNDA (decided)
   i * FIN_STEP): use i = 2, 4, ..., 30, so 15 rotundas, about 980 m apart, skipping the airlock at angle 0.
   Centre each one on its lift core's angle, so the lift core stands inside the rotunda's mouth as a feature.
 - Shape in plan (seen from above): a CIRCLE carved into the wall, bigger than its opening. The circle's
-  diameter is about 110 m; its centre sits about 35 m behind the facade, so the facade opening (the chord where
-  the circle meets the wall line) is about 90-100 m wide and the circle bulges further back than a half circle.
+  diameter is about 110 m (radius 55 m); its centre sits 35 m behind the facade (at radius RG - 35), so the facade
+  opening (the chord where the circle meets the wall line) is about 85 m wide and the circle reaches 90 m back,
+  well past a half circle. The small part of the circle that falls outside the facade is just open Edgewalk.
   The curved inner wall wraps more than 180 degrees around you, like standing inside a giant drum.
 - Height: floor at Edgewalk level (yProm, open to the walkway like a plaza), flat ceiling at about 80% of the
   wall height (about 100 m up, on a floor line). Flat floor, flat ceiling, curved walls. Above the ceiling the
@@ -43,7 +44,14 @@ HOW TO BUILD IT (decided)
   instead, leaving a gap over each rotunda's opening span for the rotunda's floor range; the rotunda's curved
   wall, floor and ceiling fill the gap. The bottom 3 floors' plaza mesh also gets the gap.
 - The existing small 20 m shop plazas at those lift cores go away inside a rotunda (the rotunda replaces them).
-- Keep clear of the lift core geometry (outside this paste; it stands at the rotunda's centre angle, about
+- IMPORTANT, the inner wall's rooms: the facade shader finds its unit by ring angle + height in the layout
+  table, but the rotunda's inner wall sits inside claimed cells (A != 0), so that lookup can't be used there.
+  Give the rotunda wall vertices their own addressing (e.g. a uv or attribute = facet index + floor, and a
+  rotunda flag) and let the shader pick room cell, light and blinds from that with the same per-unit logic, so
+  the inner wall gets the same calm lived-in rooms. About 45 facets per rotunda.
+- WALKING IN: the player must be able to walk from the Edgewalk into the plaza. Expose a small helper on the
+  returned rim api, e.g. rotundaFloorAt(x, z) -> plaza floor height or null (world coords, same space as the
+  rim's other api), and list in your notes where the walking/floor code should call it; I'll wire it in.- Keep clear of the lift core geometry (outside this paste; it stands at the rotunda's centre angle, about
   0-10 m out from the facade), so leave a clear zone of about 12 m around that angle at the mouth.
 
 DON'T TOUCH: the dome, the Veil glass, the Edgewalk deck, the top band above yTop, the airlock. Keep the

@@ -748,6 +748,8 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide,
   });
   const MIST_DAY = new THREE.Color(0xeef5ff), MIST_NIGHT = new THREE.Color(0xffd6a0);
+  // (Claude 12-10) Steven: fan spray plumes removed. ?mist=1 brings them back.
+  const SHOW_MIST = typeof location !== 'undefined' && new URLSearchParams(location.search).get('mist') === '1';
 
   // Far-LOD shared material (opaque vertex-colored)
   const matFar = new THREE.MeshStandardMaterial({
@@ -3037,7 +3039,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
     group.add(podInst);
     group.add(fanInst);
     group.add(pulseInst);
-    addMeshFromBucket(group, mist, matMist, false, false);
+    if (SHOW_MIST) addMeshFromBucket(group, mist, matMist, false, false);
 
     // =========================================================================
     // 9. FAR LOD (<= 3k tris, 2 draw calls: silhouette + night heartbeat glow)
@@ -3137,7 +3139,7 @@ export function makeCrownKit(THREE, { seed = 1 } = {}) {
 
     addMeshFromBucket(farGroup, farB, matFar);
     addMeshFromBucket(farGroup, farG, matSpineGlow, false, false);
-    addMeshFromBucket(farGroup, farMist, matMist, false, false);
+    if (SHOW_MIST) addMeshFromBucket(farGroup, farMist, matMist, false, false);
 
     return finalizeBuilding(
       group, farGroup,

@@ -16,6 +16,12 @@
 3. Gemini (promenade/Rim Shops round): the bright white strip low on the Veil at night, and the gap at the old
    ring (dome glass R = RG+43.5 meets the Veil top at RG+45: a 1.5 m step; the rib extensions have the same kink).
 4. Rule: never too bright (Steven 12-10). Calm glows everywhere.
+5. LIFE (Steven 12-10): a good amount of people bustling; simplified figures are fine. Edgewalk = real two-way flow,
+   groups, window-shopping, busier evenings; sky streets/courts lighter; balconies 3-15%. Up close readable figures,
+   far = moving dots. No loose dogs on the street. Own "life" round after balconies. Existing system: rim walkers
+   (420 walking + 600 standing, vertex-shader) in 33r-rim.js.
+6. Sky courts (in round 02c): big and airy, 10-20 floors, sky streets bridge across. Steven may want them wider /
+   rounder later ("I'm going to mess with this a lot").
 
 ## Dome over the rim
 - REMOVE the fins. They break the long view down the curving wall of homes; that sweep is the whole point.

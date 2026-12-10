@@ -23,8 +23,12 @@ SKY COURTS. Carve real pockets into the wall:
    - Far LOD: the far wall shows each court as a darker recess with a soft warm glow at night (shader only).
    - Budget: courts share the wall's material and meshes where possible; at most a few extra draw calls total.
 
-- Claim the courts' units through the existing layout table (so the shader and the balconies skip them).
-- Never too bright (standing rule). Don't touch the shop floors, the dome, the Veil, the Edgewalk, lift cores.
+- Claim the courts' units through the existing layout table: set the reserved A channel (A = court id + 1, or
+  just a flag) on every cell a court covers, so the shader and the balcony pool skip those cells.
+- How to cut the hole (decided): the mid/near wall is a revolved band (addBand over 0..2PI, 384 segments). Build
+  it as arcs instead, leaving a gap over each court's angle span for the court's floor range; the court's
+  back/side walls, floor and ceiling fill the gap. The far wall cylinder (farGroup) stays whole: the shader
+  paints courts there as darker recesses (calm warm glow at night) from the same table.- Never too bright (standing rule). Don't touch the shop floors, the dome, the Veil, the Edgewalk, lift cores.
 
 PERFORMANCE
 - At most a few extra draw calls. Report draw calls, triangles and GPU ms on Ultra and High, before and after.

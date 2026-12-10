@@ -17,7 +17,7 @@ Three things are placed by three unrelated random hashes, so nothing lines up:
 Result: head-on it looks like randomly generated noise; from 120 m+ it is grey/black/green static.
 Also: "FOR RENT" signs look far too common in the close-up.
 
-THE GOAL
+THE GOAL (two parts: clean it up, and give it depth with sky courts, rule K)
 A facade an architect would draw, with life layered on top. Everything must make physical sense up close:
 every balcony belongs to the unit behind it, every planter sits on something, nothing crosses a window that
 shouldn't. From far away: calm, clear rhythm, variety of light, no speckle.
@@ -50,6 +50,21 @@ I. Don't touch: the bottom 3 shop floors, the sky streets (floors 11, 21, 31), t
 J. Keep ?homes=0 giving the old wall exactly. Add ?tidy=0 to show last round's version for comparison if
    that is cheap; skip it if it would double the code.
 
+K. SKY COURTS (new: the owner wants DEPTH, the wall is too flat). Carve real pockets into the wall:
+   - Each court is 4-8 floors tall, 2-4 bays wide, 10-15 m deep. Place them through the shared layout table,
+     roughly one every 200-300 m around the ring, sizes varied, never touching the shop floors or the sky
+     streets (so they sit in the bands between floors 3-10, 12-20, 22-30, 32-37), and clear of the lift cores.
+   - Real geometry, not paint: cut the opening out of the mid/near wall mesh and build the pocket: back wall,
+     two side walls, a floor and a ceiling.
+   - The back and side walls are homes too: the same interior-mapped rooms and window boxes, facing into the
+     court (make the room mapping work on the side walls' orientation). Rooms turn the corners cleanly; nothing
+     clips. A few small balconies on the back wall are welcome if they follow the same layout rules.
+   - The court floor is a little garden: a few small trees, grass and paving, a bench or two (simple
+     instanced shapes, in section 1). A slim footbridge or open stair crosses the opening at mid height.
+   - Night: a calm warm glow from the lit windows inside and a couple of garden lamps. Never too bright.
+   - Far LOD: the far wall shows each court as a darker recess with a soft warm glow at night (shader only).
+   - Budget: courts share the wall's material and meshes where possible; at most a few extra draw calls total.
+
 THE PASTE
 - The paste below leaves out the parts this round doesn't touch (dome glass, Edgewalk, fins/lift cores,
   industry band) to keep it short; a marked comment shows where. Don't recreate them.
@@ -73,6 +88,7 @@ OUTPUT (important)
 CHECKS
 - Head-on at 25, 120 and 320 m, day and night: up close nothing crosses a window and every balcony matches
   its unit; far away it reads calm.
+- A shot looking into one sky court from the Edgewalk, day and night, and one from 300 m showing several.
 - Confirm the same layout table drives both the shader and the balconies.
 
 REFERENCE PICTURES (attached)

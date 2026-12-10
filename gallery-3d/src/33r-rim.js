@@ -512,7 +512,7 @@ function buildRim(ctx) {
           vec3 sunTint = mix(vec3(1.0, 0.97, 0.90), vec3(1.0, 0.86, 0.68), smoothstep(0.4, 0.0, sunD.y));
           vec3 glassCol = mix(glassDay, glassNight, uNight) * (0.55 - 0.18 * uNight) + sunTint * sunHit * 2.15;
           float alpha = clamp(mix(0.016, 0.010, uNight) + fres * mix(0.24, 0.12, uNight) + sunHit * 0.65, 0.0, 0.92);
-          #if RGLASS >= 2
+          #if RGLASS == 2 || RGLASS == 3
           vec2 mF = fract(vCanUV);
           vec2 mAA = fwidth(vCanUV);
           vec2 mDist = min(mF, 1.0 - mF);
@@ -523,11 +523,37 @@ function buildRim(ctx) {
           glassCol = mix(glassCol, mix(vec3(0.20, 0.23, 0.27), vec3(0.04, 0.05, 0.07), uNight), mull);
           alpha = max(alpha, mull * 0.6);
           #endif
-          #if RGLASS >= 3
           float skyUp = clamp(refl.y * 0.5 + 0.5, 0.0, 1.0);
           vec3 skyR = mix(vec3(0.84, 0.90, 0.97), vec3(0.42, 0.60, 0.86), skyUp) * (1.0 - uNight * 0.85);
+          #if RGLASS == 3
           glassCol = mix(glassCol, skyR, fres * 0.65);
           alpha = clamp(alpha + fres * 0.14 * (1.0 - uNight), 0.0, 0.92);
+          #endif
+          #if RGLASS == 4
+          // 4 = thick sea-green glass: clear head-on, a deep teal body tint that builds toward grazing, like a glass edge
+          vec3 teal = mix(vec3(0.36, 0.66, 0.66), vec3(0.06, 0.16, 0.18), uNight);
+          glassCol = mix(glassCol, teal, 0.55 + fres * 0.35);
+          alpha = clamp(alpha + 0.035 + fres * 0.30, 0.0, 0.92);
+          #endif
+          #if RGLASS == 5
+          // 5 = clear with a ceramic dot frit that thickens toward the promenade (like modern glass buildings)
+          vec2 fC = vCanUV * 18.0;                       // ~0.55 m dot pitch
+          vec2 fAA = fwidth(fC);
+          float fDot = length(fract(fC) - 0.5);
+          float fK = smoothstep(4.0, 12.5, vCanUV.y);    // denser low down
+          float fR = mix(0.05, 0.36, fK);
+          float fCov = 1.0 - smoothstep(fR - max(fAA.x, fAA.y), fR + max(fAA.x, fAA.y), fDot);
+          float fFar = clamp(max(fAA.x, fAA.y) * 1.2, 0.0, 1.0);
+          fCov = mix(fCov, 3.14 * fR * fR, fFar);        // far away: average coverage, no shimmer
+          vec3 fritCol = mix(vec3(0.86, 0.88, 0.90), vec3(0.10, 0.11, 0.13), uNight);
+          glassCol = mix(glassCol, fritCol, fCov * 0.8);
+          alpha = max(alpha, fCov * 0.55);
+          #endif
+          #if RGLASS == 6
+          // 6 = low-e coated: clear head-on, a soft silvery sky mirror at angles
+          vec3 mirror = mix(skyR, vec3(0.70, 0.74, 0.80) * (1.0 - uNight * 0.85), 0.35);
+          glassCol = mix(glassCol, mirror, 0.25 + fres * 0.65);
+          alpha = clamp(alpha + 0.05 + fres * 0.38 * (1.0 - uNight * 0.6), 0.0, 0.92);
           #endif
           #endif
           // Distance atmospheric soften beyond 15 km
@@ -551,6 +577,67 @@ function buildRim(ctx) {
   addRim(new THREE.Mesh(buildCanopyGeo(CANOPY_FAR, 128), canopyMat), 1, farGroup);
   addRim(new THREE.Mesh(buildCanopyGeo(CANOPY_MID, 320), canopyMat), 1, midGroup);
 
+  // (Claude 12-09, Steven: "have the spokes coming down from the top go all the way down to the walkway")
+  // The city dome's 10 meridian ribs (33d-dome.js, same I-beam) continue down the lower glass to the promenade,
+  // ending in a small foot shoe. Dome rib i sits at world angle gateAz + (i+0.5)*2PI/10 = rim angle -(i+0.5)*2PI/10.
+  {
+    const prof = [
+      [-1.15, -4.15], [1.15, -4.15], [1.15, -3.35], [0.58, -3.20], [0.58, -0.20], [1.25, -0.10],
+      [1.25, 0.85], [-1.25, 0.85], [-1.25, -0.10], [-0.58, -0.20], [-0.58, -3.20], [-1.15, -3.35],
+    ].map(([z, d]) => [z * 2, d * 2]);
+    const IRON = [0x2f353d, 0x454c56, 0x2f353d, 0x3a4048, 0x2f353d, 0x454c56, 0x454c56, 0x454c56, 0x2f353d, 0x3a4048, 0x2f353d, 0x454c56];
+    const cRGB = IRON.map((h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; });
+    const SEG = 40, N = 10;
+    const pos = [], nrm = [], col = [];
+    // Curve samples with outward normal (r, y) per sample
+    const cs = [];
+    for (let k = 0; k <= SEG; k++) {
+      const s = k / SEG, e = 1e-3;
+      const [r, y] = evalCanopy(s);
+      const [ra, ya] = evalCanopy(Math.max(0, s - e)), [rb, yb] = evalCanopy(Math.min(1, s + e));
+      let tr = rb - ra, ty = yb - ya; const tl = Math.hypot(tr, ty) || 1; tr /= tl; ty /= tl;
+      cs.push([r, y, -ty, tr]); // outward normal = (-ty, tr): +r at the equator, out-and-down at the foot
+    }
+    const put = (p, n, c) => { pos.push(p[0], p[1], p[2]); nrm.push(n[0], n[1], n[2]); col.push(c[0], c[1], c[2]); };
+    for (let i = 0; i < N; i++) {
+      const a = -((i + 0.5) * PI2) / N;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const P3 = (r, y, z) => [r * ca - z * sa, y, -r * sa - z * ca];
+      const N3 = (nr, ny, nz) => [nr * ca - nz * sa, ny, -nr * sa - nz * ca];
+      for (let k = 0; k < SEG; k++) {
+        const [r0, y0, nr0, ny0] = cs[k], [r1, y1, nr1, ny1] = cs[k + 1];
+        for (let j = 0; j < prof.length; j++) {
+          const [zA, dA] = prof[j], [zB, dB] = prof[(j + 1) % prof.length];
+          const dz = zB - zA, dd = dB - dA, l = Math.hypot(dz, dd) || 1;
+          const fz = dd / l, fd = -dz / l; // face normal in (tan, out) space
+          const pA0 = P3(r0 + nr0 * dA, y0 + ny0 * dA, zA), pB0 = P3(r0 + nr0 * dB, y0 + ny0 * dB, zB);
+          const pA1 = P3(r1 + nr1 * dA, y1 + ny1 * dA, zA), pB1 = P3(r1 + nr1 * dB, y1 + ny1 * dB, zB);
+          const n0 = N3(nr0 * fd, ny0 * fd, fz), n1 = N3(nr1 * fd, ny1 * fd, fz);
+          const c = cRGB[j];
+          put(pA0, n0, c); put(pA1, n1, c); put(pB0, n0, c);
+          put(pB0, n0, c); put(pA1, n1, c); put(pB1, n1, c);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const ribMat = farLayer(new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.55, metalness: 0.7, side: THREE.DoubleSide,
+    }), "rimRibExt", kU);
+    addRim(new THREE.Mesh(g, ribMat), 0, sharedGroup);
+    // Foot shoes on the promenade edge where each rib lands
+    const bShoe = makeBuilder();
+    const [rF] = evalCanopy(1);
+    for (let i = 0; i < N; i++) {
+      const a = -((i + 0.5) * PI2) / N;
+      const p = ptAt(rF - 3.0, yProm + 1.2, a, 0);
+      bShoe.addBox(p[0], p[1], p[2], 9.0, 2.4, 7.0, a);
+    }
+    addRim(new THREE.Mesh(bShoe.finish(), ribMat), 0, sharedGroup);
+  }
+
   // Canopy thin glowing outline lines (top seam + foot seam)
   const canopyGlowMat = farLayer(new THREE.MeshBasicMaterial({
     color: 0x9ad8ff, transparent: true, opacity: 0.9,
@@ -564,8 +651,11 @@ function buildRim(ctx) {
       b.addBand(rC + halfH, yC, rC - halfH, yC, 160, AIR_GAP_A, PI2 - AIR_GAP_A, false);
     };
     // (Round 32) equator glow joins the main dome bottom and the lower sheet; promenade foot seam
-    b.addBand(RG + 44.6, yEq - 0.65, RG + 44.6, yEq + 0.65, 224, 0, PI2, false);
-    b.addBand(RG + 45.2, yEq, RG + 43.3, yEq, 224, 0, PI2, false);
+    // (Claude 12-09, Steven: no divider between the two glass halves) equator glow only with ?basering=1
+    if (/[?&]basering=1/.test(location.search)) {
+      b.addBand(RG + 44.6, yEq - 0.65, RG + 44.6, yEq + 0.65, 224, 0, PI2, false);
+      b.addBand(RG + 45.2, yEq, RG + 43.3, yEq, 224, 0, PI2, false);
+    }
     addSeamTube(RG + PROM_W + 0.15, yProm + 0.45, 0.45); // foot canopy seam
     addRim(new THREE.Mesh(b.finish(), canopyGlowMat), 1, sharedGroup);
   }

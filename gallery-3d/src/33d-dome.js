@@ -10,6 +10,7 @@ function buildSkyDome(opts) {
   const { C, add, farLayer, kU, cityU, toXZ, D, P } = opts;
   const R_GLASS = C.R - 1.5; // 1498.5 m — clear glazing hemisphere
   const RIB_COUNT = 10;
+  const BASE_RING = /[?&]basering=1/.test(location.search);
   const gateAz = Math.atan2(D.y, D.x);
 
   const Z1 = new THREE.Vector3(0, 0, 1);
@@ -188,7 +189,9 @@ function buildSkyDome(opts) {
   const lightPositions = []; // Soft warm night lights on bands, crown ring & gate arch
 
   // 2a. Continuous Base Ring Beam (interrupted cleanly at the Gate Portal opening)
-  {
+  // (Claude 12-09, Steven: hide the horizontal ring in front of the rim homes; the ribs now run on down
+  // to the promenade in 33r-rim.js). ?basering=1 brings it back.
+  if (BASE_RING) {
     const gapHalf = Math.atan2(19.5, R_GLASS);
     const ringProfile = [
       [R_GLASS + (1494.2 - 1498.5), -2.5],
@@ -506,7 +509,7 @@ function buildSkyDome(opts) {
     });
 
     const SEGS = 48;
-    const lat0 = 0.0055; // anchored into base ring beam (~8 m)
+    const lat0 = BASE_RING ? 0.0055 : 0.0; // anchored into base ring beam (~8 m); without it, meets the rim rib at the equator
     const lat1 = Math.acos((CROWN_R_OUT - 1.5) / R_GLASS); // anchored cleanly into crown ring
 
     const pos = [];

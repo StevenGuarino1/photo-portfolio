@@ -10,9 +10,9 @@ say so at the top of your reply instead of working around it.
 - ~300,000 people (self-sustaining, simulation-believable). ~75,000 wealthy live on the SURFACE (relaxed, secure,
   a real-city feel, not crammed). ~225,000 live in the RIM homes hung UNDER the surface lip (facing out) and in the
   floors underneath. The class split is the heart of the story. Room comes from height and depth, not more land.
-- THE CORE RULE (Steven 12-09): grounded, as realistic as possible. Nothing is decoration: every square metre keeps
-  people alive or houses them, because space, food, air, water and power are all limited. No cute one-off places
-  (no lone cabins, no follies). Forest = the city's lungs, water store and memorial ground (composted dead), parks
+- THE CORE RULE (Steven 12-09): grounded, as realistic as possible. Space, food, air, water and power are limited,
+  so the big numbers must add up. But people need beauty: decoration, art, fun places and vibes are welcome and
+  are part of what keeps people well (Steven 12-10 dropped the old "nothing is decoration" rule). Forest = the city's lungs, water store and memorial ground (composted dead), parks
   also do a job. The numbers live in design/space-budget.md (run design/space_budget.py); do not contradict them:
   food = 15 km2 of lit growing floor (mostly underground farm halls + ~30 glass grow towers), ~4 GW of power.
 - WHO LIVES WHERE, like a ship: the UPPER CITY (surface) = the founders' families, owners and senior staff; mostly

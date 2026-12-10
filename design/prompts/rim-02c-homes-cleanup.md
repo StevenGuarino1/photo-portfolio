@@ -8,7 +8,7 @@ comes next and will build on this.
 
 WHAT IS WRONG (see the attached pictures: head-on at 25 m, 120 m and 320 m)
 Three things are placed by three unrelated random hashes, so nothing lines up:
-1. The near balcony geometry (from "Deterministic hash for near balcony column" down to the PER-FRAME UPDATE
+1. The near balcony geometry (from "// Compact reusable geometries for near wall detail" down to the PER-FRAME UPDATE
    banner) puts slabs, BLACK U-SHAPED FRAMES / DARK POSTS and green planter boxes at random bays. The black
    frames sit in front of windows and look like they reach out to a balcony, but they cut straight across
    the rooms behind. Slabs have random widths and offsets that ignore the unit behind them; planters float.
@@ -50,6 +50,10 @@ I. Don't touch: the bottom 3 shop floors, the sky streets (floors 11, 21, 31), t
 J. Keep ?homes=0 giving the old wall exactly. Add ?tidy=0 to show last round's version for comparison if
    that is cheap; skip it if it would double the code.
 
+THE PASTE
+- The paste below leaves out the parts this round doesn't touch (dome glass, Edgewalk, fins/lift cores,
+  industry band) to keep it short; a marked comment shows where. Don't recreate them.
+
 PERFORMANCE
 - Same or fewer draw calls than now; everything instanced or in the shader. The layout texture is tiny.
 - Report draw calls, triangles and GPU ms on Ultra and High, before and after.
@@ -58,7 +62,7 @@ OUTPUT (important)
 - Return TWO blocks, each complete:
   1. Section 1: from the "// 1. RIM-HOME WALL SHADER + GEOMETRY" banner block down to just before the
      "// 2. SECOND GLASS CANOPY" banner.
-  2. The balcony section: from the line "// Deterministic hash for near balcony column" down to just before
+  2. The balcony section: from the line "// Compact reusable geometries for near wall detail" down to just before
      the "PER-FRAME UPDATE" banner.
   I splice both back in. Put the shared layout table in section 1 (it runs first) so the balcony section
   can use it.

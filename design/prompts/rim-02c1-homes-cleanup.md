@@ -1,66 +1,70 @@
 You are working on gallery-3d/src/33r-rim.js (Three.js 0.187, WebGL2), the RIM of "Sky City": a ring-shaped
-wall of homes ("Rim Homes") under a glass dome, with a walkway ("Edgewalk") at its base.
+wall of homes ("Rim Homes", radius RG = 2500 m) under a glass dome, with a walkway ("Edgewalk") at its base.
 
 Last round put interior-mapped rooms behind every window (section 1, "RIM-HOME WALL SHADER + GEOMETRY": home
 atlas, screens, unit types, blinds, window clutter). Those rooms are good: KEEP them. This round is a CLEANUP so
-the whole facade makes sense up close and reads calm from a distance. It is not the balcony-props round; that
-comes next and will build on this.
+the facade makes sense up close and reads calm from a distance. No new features beyond the rules below: build
+the simplest version that satisfies them. Balcony props come in a later round.
 
-WHAT IS WRONG (see the attached pictures: head-on at 25 m, 120 m and 320 m)
+WHAT IS WRONG (attached pictures: head-on at 25 m, 120 m and 320 m)
 Three things are placed by three unrelated random hashes, so nothing lines up:
-1. The near balcony geometry (from "// Compact reusable geometries for near wall detail" down to the PER-FRAME UPDATE
-   banner) puts slabs, BLACK U-SHAPED FRAMES / DARK POSTS and green planter boxes at random bays. The black
-   frames sit in front of windows and look like they reach out to a balcony, but they cut straight across
-   the rooms behind. Slabs have random widths and offsets that ignore the unit behind them; planters float.
-2. The wall shader picks unit types and windows with its own GLSL hash, unrelated to the balconies.
+1. The near balcony geometry (from "// Compact reusable geometries for near wall detail" to the PER-FRAME UPDATE
+   banner) puts slabs, BLACK U-SHAPED FRAMES / DARK POSTS and big green planter blocks at random bays. The black
+   frames sit in front of windows and look like they reach out to a balcony, but they cut straight across the
+   rooms behind. Slabs have random widths and offsets that ignore the unit behind them; planters float.
+2. The wall shader picks unit types with its own GLSL hash, unrelated to the balconies.
 3. Vertical green "vine" streaks are painted at random and read as smears.
-Result: head-on it looks like randomly generated noise; from 120 m+ it is grey/black/green static.
-Also: "FOR RENT" signs look far too common in the close-up.
+4. "FOR RENT" signs are far too common.
+5. At night the window colours are too much of a party (saturated pink, neon green, cyan).
+Result: head-on it looks like random noise; from 120 m+ it is grey/black/green static.
 
 THE GOAL
-A facade an architect would draw, with life layered on top. Everything must make physical sense up close:
-every balcony belongs to the unit behind it, every planter sits on something, nothing crosses a window that
-shouldn't. From far away: calm, clear rhythm, variety of light, no speckle.
+A facade an architect would draw, with life layered on top. Up close everything makes physical sense: every
+balcony belongs to the unit behind it, every planter sits on something, nothing crosses a window. Far away:
+calm, clear rhythm, variety of light, no speckle. At night: a cozy city of warm windows, not a nightclub.
+
+PRIORITIES if you must trade off: (1) nothing crosses a window, (2) one shared layout, (3) calm night lights,
+(4) calm far view, (5) greenery.
 
 RULES
-A. ONE SHARED LAYOUT. Build one per-unit layout table in JS, per bay (5.5 m) x per floor: unit type (standard,
-   double-height, wide, greenhouse, empty/for-rent, renovation, workshop, same shares as last round), balcony
-   type (none, standard, deep, recessed loggia), and anything else both sides need (room cell, light colour,
-   blind style can stay in the shader if they don't affect geometry). Store it in a small DataTexture
-   (bays x floors, nearest filtering) that the wall shader reads, and build the near balcony geometry from the
-   SAME table. No separate JS and GLSL hashes for anything that has to line up.
-B. UNITS. A unit's window, frame, balcony and planters all match that unit's width exactly. Wide units span
-   2 bays; double-height units span 2 floors (balcony only on the lower floor, or one tall loggia).
-C. BALCONIES. Aligned to unit edges: full unit width, or clearly centred. Arranged in a deliberate pattern
-   (vertical stacks with some skipped, or a gentle checkerboard per column), never scattered. Each balcony =
-   slab + railing (glass or slim metal) + its planter sitting ON the slab at the rail. About 55-65% of units
-   get one. Leave each balcony empty of other props: next round fills them.
-D. NO DARK FRAME MAY CROSS A WINDOW. Remove the black U frames and loose dark posts. If you want vertical fins
-   or party walls between units, put them exactly on unit boundaries, slim, wall-coloured (not black).
-E. GREENERY. Window boxes sit under windows (in the shader is fine), planters on balconies. Replace the random
-   vertical vine smears with a few deliberate green columns: climbing plants on a trellis along a party wall,
-   one every ~6-10 bays, running a stretch of floors. Up close they should look like plants on a trellis.
-F. "FOR RENT" on about 2% of units, never two neighbours.
-G. FAR VIEW (120 m and beyond). Calm: clear horizontal floor bands, readable bay rhythm, window variety by
-   colour and lit/unlit. Fade small high-contrast detail (frames, rails, signs) to an even average with
-   distance so there is no black/white speckle or shimmer.
-H. NEVER TOO BRIGHT. The owner's standing rule: glows, lit windows and highlights stay calm.
-H2. NIGHT LIGHTS ARE TOO MUCH OF A PARTY (the owner, after seeing last round at night). Calm the colours:
-   - Most lit homes: warm white (2700-3000 K), with a few neutral and cool whites. That's the base.
-   - Screen rooms: keep them, but the TV light is a soft, low tint on the room, not a saturated wash. Drop the
-     hot pink/magenta and neon green/cyan screen colours to gentle, desaturated ones; fewer obvious screen rooms
-     lit at once (about 1 in 8 lit windows).
+A. ONE SHARED LAYOUT TABLE (decided, do it this way):
+   - Build it once in JS at the top of section 1. Grid = NB bays x NF floors, NB = round(2*PI*RG / 5.5),
+     NF = the number of home floors the wall has (count from yProm with FLOOR_H).
+   - Fill it with a deterministic integer hash (no Math.random, no floats-from-sin). Per cell, RGBA8:
+     R = unit type (0 standard, 1 double-height, 2 wide, 3 greenhouse, 4 empty/for-rent, 5 renovation,
+     6 workshop; same shares as last round), G = balcony type (0 none, 1 standard, 2 deep),
+     B = anchor flags (which cell is the unit's origin for wide/double units), A = 0 (reserved: the next round
+     uses it to mark sky-court cells).
+   - Upload it as a DataTexture (NearestFilter, no mipmaps). The wall shader reads it with texelFetch at
+     ivec2(bay, floor) instead of its own unit-type hash. Room cell, light colour and blind style may stay
+     shader-side (they don't affect geometry).
+   - The near balcony code (including its rebuild-around-the-camera pool) reads the SAME JS table.
+B. UNITS. A unit's window, frame, balcony and planter all match that unit's width exactly. Wide = 2 bays,
+   double-height = 2 floors (balcony on the lower floor only). Keep the bottom 3 shop floors and the sky streets
+   (floors 11, 21, 31) out of the table's home logic, exactly as they are now.
+C. BALCONIES. Full unit width, aligned to unit edges. Pattern: each bay column gets runs of balconies stacked
+   2-6 floors high with 1-3 floor gaps between runs; neighbouring columns are offset so it reads as a gentle
+   stagger, never scattered. About 55-65% of home units get one. Standard = 1.6 m deep, deep = 2.4 m.
+   Each balcony = slab + slim railing (glass with a thin top rail) + a low planter (about 0.4 m tall) sitting on
+   the slab along the rail. Nothing else on it this round.
+D. NO DARK FRAME MAY CROSS A WINDOW. Delete the black U frames and the loose dark posts and their geometry.
+   No fins or party walls this round.
+E. GREENERY. Window boxes under some windows (shader) and the balcony planters. Delete the random vertical vine
+   streaks. Instead: green columns, one every 6-10 bays, on the line between two units, running 6-15 floors:
+   a slim trellis with climbing plants (shader on the wall is fine), clearly plants on a trellis up close.
+F. "FOR RENT": about 2% of units, never two neighbours.
+G. FAR VIEW (120 m and beyond): clear horizontal floor bands, readable bay rhythm, window variety by colour and
+   lit/unlit. Fade small high-contrast detail (rails, signs, frames) to an even average with distance: no
+   black/white speckle or shimmer.
+H. NIGHT LIGHTS, CALM (owner's standing rule: never too bright):
+   - Most lit homes warm white (2700-3000 K), a few neutral and cool whites.
+   - Screen rooms stay, but the TV light is a soft, desaturated tint on the room, not a wash. Replace the hot
+     pink/magenta and neon green/cyan screen colours with gentle ones. About 1 in 8 lit windows shows a screen.
    - RGB/LED strips (gaming den, PC desk, VR room): subtle and rare, never the whole window's colour.
-   - Greenhouse grow-light green: soft and dim.
-   - Goal: from the Edgewalk at night the wall reads like a calm, cozy city of warm windows with an occasional
-     cool or coloured one, not a nightclub.I. Don't touch: the bottom 3 shop floors, the sky streets (floors 11, 21, 31), the dome, the Veil glass, the
-   Edgewalk, the lift cores. Keep the "(Claude 12-09) kill the night white wall" lines in the wall emissive.
-J. Keep ?homes=0 giving the old wall exactly. Add ?tidy=0 to show last round's version for comparison if
-   that is cheap; skip it if it would double the code.
-
-K. LEAVE ROOM FOR SKY COURTS. The next round carves big sky courts (10-20 floors tall, 4-8 bays wide,
-   15-25 m deep pockets with gardens) into the wall. Design the layout table so a court can later claim a
-   block of units (e.g. a per-unit 'court' flag) without restructuring. Don't build courts now.
+   - Greenhouse grow light: soft and dim.
+I. DON'T TOUCH: the bottom 3 shop floors, the sky streets, the dome, the Veil glass, the Edgewalk, the lift
+   cores. Keep the "(Claude 12-09) kill the night white wall" lines in the wall emissive. Keep ?homes=0 giving
+   the old wall exactly.
 
 THE PASTE
 - The paste below leaves out the parts this round doesn't touch (dome glass, Edgewalk, fins/lift cores,
@@ -68,25 +72,20 @@ THE PASTE
 
 PERFORMANCE
 - Same or fewer draw calls than now; everything instanced or in the shader. The layout texture is tiny.
-- Report draw calls, triangles and GPU ms on Ultra and High, before and after.
+- Report draw calls, triangles and GPU ms on Ultra and High, before and after (estimates are fine).
 
 OUTPUT (important)
 - Return TWO blocks, each complete:
   1. Section 1: from the "// 1. RIM-HOME WALL SHADER + GEOMETRY" banner block down to just before the
-     "// 2. SECOND GLASS CANOPY" banner.
-  2. The balcony section: from the line "// Compact reusable geometries for near wall detail" down to just before
+     "// 2. SECOND GLASS CANOPY" banner (the layout table goes at its top).
+  2. The balcony block: from the line "// Compact reusable geometries for near wall detail" down to just before
      the "PER-FRAME UPDATE" banner.
-  I splice both back in. Put the shared layout table in section 1 (it runs first) so the balcony section
-  can use it.
+  I splice both back in.
 - If anything else must change (for example the per-frame update), give it as a short separate find/replace.
 - Keep the existing comments and line layout; do not pack code onto fewer lines; keep every GLSL #include /
-  #define on its own line.
-
-CHECKS
-- Head-on at 25, 120 and 320 m, day and night: up close nothing crosses a window and every balcony matches
-  its unit; far away it reads calm.
-- Confirm the same layout table drives both the shader and the balconies.
+  #define on its own line. Use texelFetch (WebGL2) for the table.
+- After the code, 5-10 lines: what changed and anything you could not do.
 
 REFERENCE PICTURES (attached)
-- head-25-day, head-25-night: close-up, showing the black frames across rooms and the random slabs.
+- head-25-day, head-25-night: close-up, showing the black frames across rooms, the random slabs, the night colours.
 - head-120-day, head-320-day: the noise from a distance.

@@ -38,7 +38,8 @@ A. ONE SHARED LAYOUT TABLE (decided, do it this way):
    - Upload it as a DataTexture (NearestFilter, no mipmaps). The wall shader reads it with texelFetch at
      ivec2(bay, floor) instead of its own unit-type hash. Room cell, light colour and blind style may stay
      shader-side (they don't affect geometry).
-   - The near balcony code (including its rebuild-around-the-camera pool) reads the SAME JS table.
+   - The near balcony code (including its rebuild-around-the-camera pool) reads the SAME JS table. Today that
+     pool walks 11 m columns (COL_W, 2 bays) with its own colHash; make it walk bays/units from the table.
    - Real balcony geometry only exists near the camera; further out the wall shader paints balcony hints (slab
      lines, shadows). Those painted hints must also come from the table's balcony cells, so the near geometry
      and the far painting agree and nothing jumps when the near pool rebuilds as you move.
@@ -50,8 +51,8 @@ C. BALCONIES. Full unit width, aligned to unit edges. Pattern: each bay column g
    stagger, never scattered. About 55-65% of home units get one. Standard = 1.6 m deep, deep = 2.4 m.
    Each balcony = slab + slim railing (glass with a thin top rail) + a low planter (about 0.4 m tall) sitting on
    the slab along the rail. Nothing else on it this round.
-D. NO DARK FRAME MAY CROSS A WINDOW. Delete the black U frames and the loose dark posts and their geometry.
-   No fins or party walls this round.
+D. NO DARK FRAME MAY CROSS A WINDOW. The black U frames are frameGeo / winFrameIM ("Window frame on almost
+   every bay" in the near pool): delete them, their material and MAX_FRAME. No fins or party walls this round.
 E. GREENERY. Window boxes under some windows (shader) and the balcony planters. Delete the random vertical vine
    streaks. Instead: green columns, one every 6-10 bays, on the line between two units, running 6-15 floors:
    a slim trellis with climbing plants (shader on the wall is fine), clearly plants on a trellis up close.

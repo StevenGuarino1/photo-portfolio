@@ -3774,16 +3774,23 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         on: () => Q.shadow >= 2048,
         tune(p) {
           p.bloom.enabled = skyCity.near;
-          p.ao.enabled = skyCity.near && (Q.ultra || /[?&]ao=1/.test(location.search));
+          const aoQ = new URLSearchParams(location.search);
+          p.ao.enabled = skyCity.near && aoQ.get("ao") !== "0" && (Q.ultra || aoQ.get("ao") === "1");
           const n = skyCity.C.cityU.uNight.value;
           p.bloom.strength = 0.12 + 0.55 * n; p.bloom.radius = 0.55; p.bloom.threshold = 1.1 - 0.2 * n;
           if (!p.tuned) {
             p.tuned = true;
-            if (Q.ultra) {
-              p.ao.updateGtaoMaterial({ radius: 24, distanceExponent: 2, thickness: 24, scale: 2, distanceFallOff: 1, samples: 12 });
+            // (12-10) radius was 24 m: it smeared big grainy dark halos round every person and tree.
+            // 3 m = a small clean contact shade. ?aor=N tests another radius, ?ao=0 turns it off.
+            if (aoQ.get("aor")) {
+              const r = +aoQ.get("aor");
+              p.ao.updateGtaoMaterial({ radius: r, distanceExponent: 2, thickness: r, scale: 2, distanceFallOff: 1, samples: 12 });
+              p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+            } else if (Q.ultra) {
+              p.ao.updateGtaoMaterial({ radius: 3, distanceExponent: 2, thickness: 3, scale: 2, distanceFallOff: 1, samples: 12 });
               p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
             } else {
-              p.ao.updateGtaoMaterial({ radius: 22, distanceExponent: 2, thickness: 22, scale: 2, distanceFallOff: 1, samples: 8 });
+              p.ao.updateGtaoMaterial({ radius: 3, distanceExponent: 2, thickness: 3, scale: 2, distanceFallOff: 1, samples: 8 });
               p.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 8 });
             }
           }

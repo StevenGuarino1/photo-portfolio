@@ -1,4 +1,4 @@
-﻿"""Rim look check (Claude 12-09): promenade-eye shots along the curve, up into the dome, and from outside,
+"""Rim look check (Claude 12-09): promenade-eye shots along the curve, up into the dome, and from outside,
 by day and night. Run from this folder with the local server on :8000 (python build.py --test first).
   python rim_shots.py TAG [ultra|high]   -> shots/rim/TAG/*.png"""
 import math
@@ -54,7 +54,7 @@ page.eval("window.__app.WX.setTime(15.5)")
 page.eval(f"window.__look({','.join(str(v) for v in SPOTS['prom-along'])})")
 time.sleep(3)
 for _ in range(12):
-    m = re.search(r"GPU ([\d.]+)ms", page.eval("(document.getElementById('fpsHud') || {}).textContent || ''"))
+    m = re.search(r"GPU ([\d.]+)ms", page.eval("(document.getElementById('fpsHud') || {dataset:{}}).dataset.full || ''"))
     if m: gpu.append(float(m.group(1)))
     time.sleep(0.5)
 print("GPU median on promenade:", statistics.median(gpu) if gpu else None, "ms")

@@ -43,10 +43,10 @@ page.eval(f"window.__look({SPOTS['mid'][0]}, {SPOTS['mid'][1]}, {SPOTS['mid'][2]
 time.sleep(4)
 gpu = []
 for _ in range(16):
-    m = re.search(r"GPU ([\d.]+)ms", page.eval("(document.getElementById('fpsHud') || {}).textContent || ''"))
+    m = re.search(r"GPU ([\d.]+)ms", page.eval("(document.getElementById('fpsHud') || {dataset:{}}).dataset.full || ''"))
     if m: gpu.append(float(m.group(1)))
     time.sleep(0.6)
-hud = page.eval("(document.getElementById('fpsHud') || {}).textContent || ''").replace(chr(10), ' | ')
+hud = page.eval("(document.getElementById('fpsHud') || {dataset:{}}).dataset.full || ''").replace(chr(10), ' | ')
 print("hud", hud.encode('ascii', 'replace').decode(), "| GPU median at mid:", statistics.median(gpu) if gpu else None, "ms")
 print("errors", [e for e in page.console_errors() if "THREE" not in e and "performance warning" not in e][-6:])
 page.close()

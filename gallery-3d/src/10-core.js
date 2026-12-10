@@ -83,7 +83,9 @@
   const AAURL = (k) => { const v = new URLSearchParams(location.search).get(k); return v === null || v === "" ? null : +v; };
   // (Claude 12-07, Steven: "always have it start on high") every visit starts on High; ?quality= or the settings
   // menu can still change it for that visit.
-  settings.quality = urlQ && (urlQ === "auto" || TIERS[urlQ]) ? urlQ : "high";
+  // (Claude 12-10, Steven: "start on ultra") on this PC (localhost) it starts on Ultra; the public site stays on High.
+  settings.quality = urlQ && (urlQ === "auto" || TIERS[urlQ]) ? urlQ
+    : /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? "ultra" : "high";
   let tierName = settings.quality === "auto" ? autoQuality() : TIERS[settings.quality] ? settings.quality : autoQuality();
   let Q = { ...TIERS[tierName] };
   const motion = () => (settings.reduceMotion ? 0.2 : 1);
@@ -1058,12 +1060,20 @@
   // captured (a page shown inside another page often can't), just moving it looks
   // around: freeLook, with the view turning on by itself while the cursor is at an edge.
   let freeLook = false, cursorX = 0.5;
+  // (Claude 12-10, Steven: "mouse off the screen spins the camera forever") Leaving the window stops edge-turning and
+  // holds the view where it was. Coming back, the first move is ignored (no jump) and edge-turning stays off until the
+  // cursor has been back in the middle of the screen, so you can return from an edge without the view spinning.
+  // (A browser page can't move your mouse to the centre; one click captures it instead, which keeps it centred.)
+  let cursorIn = true, edgeArmed = true, skipMove = false;
+  document.addEventListener("mouseleave", () => { cursorIn = false; edgeArmed = false; });
+  addEventListener("mouseout", (e) => { if (!e.relatedTarget) { cursorIn = false; edgeArmed = false; } });
+  addEventListener("mouseover", () => { if (!cursorIn) { cursorIn = true; skipMove = true; } });
   function capture() {
     try { canvas.requestPointerLock?.()?.catch?.(() => { freeLook = true; }); } catch { freeLook = true; }
   }
   document.addEventListener("pointerlockerror", () => { freeLook = true; });
   (function edgeTurn(now) {
-    if (freeLook && !locked && running && !menuOpen && !viewerOpen && !TOUCH) {
+    if (freeLook && cursorIn && edgeArmed && !locked && running && !menuOpen && !viewerOpen && !TOUCH) {
       const e = cursorX < 0.06 ? -1 : cursorX > 0.94 ? 1 : 0;
       if (e) me.yaw -= e * 0.02 * settings.sensitivity;
     }
@@ -1086,8 +1096,11 @@
   const release = () => { if (locked) { releasing = true; document.exitPointerLock(); } };
   addEventListener("mousemove", (e) => {
     cursorX = e.clientX / innerWidth;
+    if (!cursorIn) { cursorIn = true; skipMove = true; }
+    if (!edgeArmed && cursorX > 0.2 && cursorX < 0.8) edgeArmed = true;
     const free = freeLook && running && !menuOpen && !viewerOpen && !TOUCH && !look;
     if (!locked && !free) return;
+    if (skipMove && !locked) { skipMove = false; return; } // re-entering: no jump from the big first delta
     const k = (0.0022 * settings.sensitivity) / zoomNow;
     me.yaw -= e.movementX * k;
     me.pitch = clamp(me.pitch - e.movementY * k, -1.35, 1.35);
@@ -1899,6 +1912,7 @@
   const fpsToggle = $("fpsToggle");
 
   const fpsStat = { emaMs: 16.67, lastDraw: 0 };
+  const FULL_STATS = /[?&]stats=1/.test(location.search);
   function syncFpsHud() {
     if (fpsHud) fpsHud.hidden = !settings.showFps;
     if (fpsToggle) fpsToggle.checked = !!settings.showFps;
@@ -1921,7 +1935,10 @@
     const calls = renderer.info.render.calls;
     const tris = renderer.info.render.triangles;
     const triStr = tris >= 1e6 ? `${(tris / 1e6).toFixed(2)}M` : tris >= 1e3 ? `${(tris / 1e3).toFixed(0)}k` : `${tris}`;
-    fpsHud.textContent = `${fps} FPS · ${ms.toFixed(1)}ms${gpuPart}\n${tierTag} · ${sc}% · ${calls} dc · ${triStr} tri`;
+    // (Claude 12-10, Steven) only the FPS on screen; the full line stays in data-full for test scripts, or ?stats=1
+    const full = `${fps} FPS · ${ms.toFixed(1)}ms${gpuPart}\n${tierTag} · ${sc}% · ${calls} dc · ${triStr} tri`;
+    fpsHud.dataset.full = full;
+    fpsHud.textContent = FULL_STATS ? full : `${fps} FPS`;
   }
 
   let toastTimer = 0;
@@ -1990,6 +2007,22 @@
     else {
       hint.hidden = false;
       hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · F to interact · Esc for settings";
+    }
+    // (Claude 12-10, Steven: "start down on the rim") start on the Edgewalk, the walkway at the foot of the Rim Homes,
+    // looking along the curve. ?start=lobby = the old start in the lobby.
+    if (here === regions.lobby && !/[?&]start=lobby/.test(location.search)) {
+      const C = here.api?.city;
+      if (C?.RG && C.D && C.P) {
+        const ring = (a, r) => { const u = r * Math.cos(a), v = r * Math.sin(a); return [C.x + C.D.x * u + C.P.x * v, C.z + C.D.y * u + C.P.y * v]; };
+        const [x0, z0] = ring(0.30, C.RG + 12), [x1, z1] = ring(0.36, C.RG + 8);
+        me.x = x0; me.z = z0;
+        me.yaw = Math.atan2(-(x1 - x0), -(z1 - z0));
+        me.pitch = 0.08;
+        const l = here.toLocal ? here.toLocal(me.x, me.z) : { x: me.x, z: me.z };
+        const yHint = (C.y ?? 0) + C.lipY - 150 + 2;
+        me.y = here.api.floor ? here.api.floor(l.x, l.z, yHint) : yHint;
+        me.vy = 0;
+      }
     }
     running = true;
     startAudio();

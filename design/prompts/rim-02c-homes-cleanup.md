@@ -45,7 +45,15 @@ G. FAR VIEW (120 m and beyond). Calm: clear horizontal floor bands, readable bay
    colour and lit/unlit. Fade small high-contrast detail (frames, rails, signs) to an even average with
    distance so there is no black/white speckle or shimmer.
 H. NEVER TOO BRIGHT. The owner's standing rule: glows, lit windows and highlights stay calm.
-I. Don't touch: the bottom 3 shop floors, the sky streets (floors 11, 21, 31), the dome, the Veil glass, the
+H2. NIGHT LIGHTS ARE TOO MUCH OF A PARTY (the owner, after seeing last round at night). Calm the colours:
+   - Most lit homes: warm white (2700-3000 K), with a few neutral and cool whites. That's the base.
+   - Screen rooms: keep them, but the TV light is a soft, low tint on the room, not a saturated wash. Drop the
+     hot pink/magenta and neon green/cyan screen colours to gentle, desaturated ones; fewer obvious screen rooms
+     lit at once (about 1 in 8 lit windows).
+   - RGB/LED strips (gaming den, PC desk, VR room): subtle and rare, never the whole window's colour.
+   - Greenhouse grow-light green: soft and dim.
+   - Goal: from the Edgewalk at night the wall reads like a calm, cozy city of warm windows with an occasional
+     cool or coloured one, not a nightclub.I. Don't touch: the bottom 3 shop floors, the sky streets (floors 11, 21, 31), the dome, the Veil glass, the
    Edgewalk, the lift cores. Keep the "(Claude 12-09) kill the night white wall" lines in the wall emissive.
 J. Keep ?homes=0 giving the old wall exactly. Add ?tidy=0 to show last round's version for comparison if
    that is cheap; skip it if it would double the code.

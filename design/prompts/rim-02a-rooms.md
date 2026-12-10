@@ -80,9 +80,17 @@ PERFORMANCE
   it should hint at the new variety (warmer/cooler/TV-blue windows, some dark).
 - Report draw calls, triangles and GPU ms on High and Ultra, before and after. It must hold frame rate.
 
-OUTPUT
-- Return the COMPLETE 33r-rim.js only. Keep the existing comments and line layout; do not pack code onto
-  fewer lines, and keep every GLSL #include / #define on its own line.
+OUTPUT (important, keeps your reply short)
+- Return ONLY section 1, complete: from the "// 1. RIM-HOME WALL SHADER + GEOMETRY" banner block down to
+  just before the "// 2. SECOND GLASS CANOPY" banner. I splice it back in. Put any new helpers, textures,
+  constants and the ?homes switch inside it. Do not return the rest of the file.
+- If you truly must change something outside section 1, give it as a short separate find/replace.
+- Keep the existing comments and line layout; do not pack code onto fewer lines, and keep every GLSL
+  #include / #define on its own line.
+
+REFERENCE PICTURES
+- Two screenshots are attached: the wall as it is now from the promenade, by day and by night. The night
+  one shows the bottom shop floors as flat beige panes; leave those, they're a later round.
 
 CHECKS
 - Screenshots from the promenade looking up at the wall: day, dusk and night.

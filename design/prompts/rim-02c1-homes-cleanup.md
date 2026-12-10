@@ -83,7 +83,8 @@ OUTPUT (important)
   1. Section 1: from the "// 1. RIM-HOME WALL SHADER + GEOMETRY" banner block down to just before the
      "// 2. SECOND GLASS CANOPY" banner (the layout table goes at its top). The room-picture atlas function is
      left out of the paste: keep the "// [[KEEP buildHomeAtlases]]" marker line exactly where it is in your output
-     and don't rewrite that function; I put it back. Its cell list is in the comment under the marker.
+     and don't rewrite that function; I put it back. Its cell list is in the comment under the marker. Same for the
+     "// [[KEEP legacy wall shader]]" marker (the ?homes=0 old wall): keep the marker line, don't rewrite it.
   2. The balcony block: from the line "// Compact reusable geometries for near wall detail" down to just before
      the "PER-FRAME UPDATE" banner.
   I splice both back in.

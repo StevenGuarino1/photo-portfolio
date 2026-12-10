@@ -1,7 +1,9 @@
 You are working on gallery-3d/src/33r-rim.js (Three.js, WebGL2), the RIM of "Sky City": a ring-shaped
-wall of homes under a glass dome, with a promenade at its base. The previous round removed the 32 fins and
-rebuilt the dome. This round is ONLY the wall of homes: the shader in section 1 ("RIM-HOME WALL SHADER")
-and the near balcony column (~line 1546 on). Do not touch the dome, the promenade deck or the shop
+wall of homes under a glass dome, with a promenade at its base. Fins 2-32 were removed (only the airlock fin at
+angle 0 stays; the lift cores at each old fin position stay). This round is ONLY the wall of homes: the
+shader in section 1 ("RIM-HOME WALL SHADER") and the near balcony column (~line 1549 on). The balcony
+skip around old fin positions can shrink to just clear the lift cores. Keep the "(Claude 12-09) kill
+the night white wall" lines in the wall emissive: they stop the windows blowing out to white up close. Do not touch the dome, the promenade deck or the shop
 interiors (the bottom 3 floors stay as shop shells).
 
 THE GUIDING IDEA

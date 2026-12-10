@@ -42,6 +42,13 @@ say so at the top of your reply instead of working around it.
 - REALITY CHECK (Steven's rule, 2026-12-08): every new piece must pass "would this work in real life?" before it
   is built. If not, either FIX it and log the fix below, or Steven accepts it as a LIE and it goes on the lie list.
   Nothing unreal gets in silently. If your task adds something that fails the check, say so at the top of your reply.
+- PROXIMITY RULE (Steven's rule, 2026-12-10): anything built must make sense for what is around it. Before placing
+  it, ask: who uses it, how often, and how do they get there? Everyday things (schools, daycares, parks, clinics,
+  gyms, canteens) sit within a short walk of the homes they serve; work places sit next to the people who work there
+  (crew homes beside farm halls, plants, engines, docks); noisy or dirty things are kept from homes and quiet places;
+  things that need a feature go where it is (the Earth view, height, darkness, the airlock). Once-a-week and city-wide
+  things (offices, government, malls, the hospital) go to the centre or the service deck. If a placement has no
+  reason from its neighbours, move it. Say the reason for each placement in the reply.
 - LIE LIST (suspended disbelief; everything NOT on it follows real numbers, needs sheet: design/city-v2.md):
   (1) whatever holds the city up; (2) the dome's strength: it stays clear glass as built, NO cable net or heavy
   ring, nothing that blocks the view.

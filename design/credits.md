@@ -8,6 +8,7 @@
 - Steven: council as amphitheatre with a small circular glowing lantern landmark.
 - Steven: patios with grill, tables, shade; furniture in every room; trees must never clip.
 - Steven: core rule (nothing is decoration, space budget sets numbers); rich/poor as a ship (founders on top, crew below); future look, no Earth replicas; no fire escapes; slender cabled towers (no wind).
+- Steven: proximity rule (12-10): everything placed must make sense for its neighbours (who uses it, how often, how they get there).
 - Claude: space budget math (300k people, 15 km2 food, ~4 GW); light/glass/air crown language; sky bridges.
 - Gemini: built every crown building's geometry from the prompts (rounds 36-41).
 

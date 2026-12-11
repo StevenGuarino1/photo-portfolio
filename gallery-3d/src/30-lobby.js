@@ -1700,6 +1700,12 @@ void main() {
 
     }
 
+    // ---------- Stanford Torus Orbital Habitat (Pass 2, 38-torus.js) ----------
+    // Parked in view of Sky City; ?torus=0 hides it, ?skycity=1 spawns in Sky City instead.
+    const torus = !/[?&]torus=0/.test(location.search) && typeof buildTorus === "function"
+      ? buildTorus({ R, farLayer, C: skyCity.C, me, toast })
+      : null;
+
     // ---------- Floating Gallery Rock Island (?island=1) ----------
     // Procedural grass/earth/stratified-rock material shared by the main island
     // and its 6 sculpted satellite rocks, plus the SW spring pond & waterfall.
@@ -2851,6 +2857,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     const WAYPOINTS = [
       { id: "gallery", name: ISLAND ? "Gallery Island" : "Gallery", x: 6, y: 0, z: -15, yaw: 0.35, color: "#ffd58a", hex: 0xffd58a, far: false },
       { id: "skycity", name: "Sky City · Gate Pad", x: PAD.x, y: PAD.y, z: PAD.z, yaw: null, color: "#8fe2ff", hex: 0x8fe2ff, ownBeam: true },
+      ...(torus ? [{ id: "torus", name: "Stanford Torus · Meridian", x: torus.spawn.x, y: torus.spawn.y, z: torus.spawn.z, yaw: torus.spawn.yaw, color: "#ffd29e", hex: 0xffd29e, far: true }] : []),
       ...(ISLAND ? [{ id: "valley", name: "Valley Base", x: VALLEY_SPOT.x, y: VALLEY_SPOT.y, z: VALLEY_SPOT.z, yaw: 0.35, color: "#8affb8", hex: 0x8affb8, far: true }] : []),
     ];
     let wpIdx = 1; // default autopilot destination: Sky City · Gate Pad
@@ -3462,7 +3469,9 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     const wedge = (() => {
       if (!/[?&]wedge=1/.test(location.search)) return null;
       try {
-        const world = makeWedgeWorld({ C: skyCity.C, floor });
+        const baseWorld = makeWedgeWorld({ C: skyCity.C, floor });
+        const startAtTorus = !!torus && !/[?&](skycity=1|torus=0|island=1|spawn=)/.test(location.search);
+        const world = startAtTorus ? { ...baseWorld, pad: () => torus.pad(), cityTop: torus.center.y + 3000 } : baseWorld;
         const w = makeWedge({ R, me, toast, world, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
         for (const l of [landerOurs, landerGemini]) if (l.root) l.root.visible = false;
         return w;
@@ -3507,6 +3516,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       const base = ISLAND ? (onIsl && y > -120 ? islTop : groundBelow) : (inBuilding(x, z) || onDeck(x, z) ? 0 : TER.height(x, z));
       let best = base <= y + 0.7 ? base : -Infinity;
       for (const s of SURF) { const h = s(x, z); if (h !== null && h > best && h <= y + 0.7) best = h; }
+      if (torus) { const th = torus.floor(x, z, y); if (th !== null && th > best && th <= y + 2.5) best = th; }
       return best === -Infinity ? base : best;
     }
     const barriers = () => doors.filter((door) => !regions[door.room].loaded || (door.slot.main && MAIN_DOOR.open < 0.6)).map((door) => {
@@ -3672,10 +3682,11 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       }
       lightDirV.copy(sun.position).sub(CENTER).normalize();
       skyCity.update(t, lampK, lightDirV);
+      torus?.update(t, dt, lampK, lightDirV);
       updateWaypoints(t, lampK, !!isHere && running && !menuOpen);
 
       if (Q.shadow) {
-        const inCity = skyCity.near;
+        const inCity = skyCity.near || !!torus?.near;
         if (inCity !== sunCity) {
           sunCity = inCity;
           const s = inCity ? (Q.ultra ? 520 : 380) : (Q.ultra ? 92 : 64);
@@ -3686,7 +3697,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
           shadowDirty = true;
         }
         if (inCity) {
-          const p = camera.position, ty = Math.min(p.y, skyCity.C.y + 60);
+          const p = camera.position, ty = torus?.near ? p.y : Math.min(p.y, skyCity.C.y + 60);
           sun.target.position.set(Math.round(p.x / 8) * 8, Math.round(ty / 8) * 8, Math.round(p.z / 8) * 8);
           sun.position.copy(sun.target.position).addScaledVector(lightDirV, 1800);
         }
@@ -3751,7 +3762,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
 
     return {
       walls, blockers, barriers, floor, wallTop: 3.6, wallBottom: -2.5,
-      outdoors: api_outdoors, lightning, refl, fire: FIRE, lander, pad: PAD, city: skyCity.C, waypoints: WAYPOINTS,
+      outdoors: api_outdoors, lightning, refl, fire: FIRE, lander, pad: PAD, city: skyCity.C, torus, waypoints: WAYPOINTS,
       shadowDue(now) {
         if (!Q.shadow) return false;
         const movingDynamic = lander.st.flying || lander.st.climb > 0 || car.st.driving || (MAIN_DOOR.open > 0.01 && MAIN_DOOR.open < 0.99);
@@ -3773,9 +3784,10 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       post: {
         on: () => Q.shadow >= 2048,
         tune(p) {
-          p.bloom.enabled = skyCity.near;
+          const nearHab = skyCity.near || !!torus?.near;
+          p.bloom.enabled = nearHab;
           const aoQ = new URLSearchParams(location.search);
-          p.ao.enabled = skyCity.near && aoQ.get("ao") !== "0" && (Q.ultra || aoQ.get("ao") === "1");
+          p.ao.enabled = nearHab && aoQ.get("ao") !== "0" && (Q.ultra || aoQ.get("ao") === "1");
           const n = skyCity.C.cityU.uNight.value;
           p.bloom.strength = 0.12 + 0.55 * n; p.bloom.radius = 0.55; p.bloom.threshold = 1.1 - 0.2 * n;
           if (!p.tuned) {
@@ -3798,6 +3810,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         },
       },
       cityStart: PAD.start,
+      torusStart: torus?.spawn ?? null,
       update,
       action: { label: "Climb in", run: () => (car.st.driving || car.st.near ? car.board() : lander.board()) },
       onKey(code) {
@@ -3809,6 +3822,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         if (code === "KeyC" && lander.st.flying && lander.st.climb <= 0) lander.engage("cruise");
         if (code === "KeyP" && lander.st.flying && lander.st.climb <= 0) lander.engage("auto");
         if (code === "KeyX" && lander.st.flying && lander.toggleSeat) lander.toggleSeat();
+        if (code === "KeyH" && torus && !lander.st.flying && !car.st.driving) torus.toggleSpaceMode();
         if (code === "KeyM") { wpOn = !wpOn; toast(wpOn ? "Waypoints on" : "Waypoints hidden", "M toggles markers · N cycles autopilot target"); }
         if (code === "KeyN") {
           wpIdx = (wpIdx + 1) % WAYPOINTS.length;
@@ -3818,8 +3832,8 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         }
       },
       onFire() { if (TOUCH && lander.st.flying && lander.st.seated && lander.st.climb <= 0) lander.st.view = 1 - lander.st.view; },
-      drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input),
-      view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : car.st.driving ? car.view() : null),
+      drive: (dt, input) => lander.drive(dt, input) || car.drive(dt, input) || (torus ? torus.drive(dt, input) : false),
+      view: () => (lander.st.flying || lander.st.climb > 0 ? lander.view() : car.st.driving ? car.view() : torus ? torus.view() : null),
       car,
     };
   },

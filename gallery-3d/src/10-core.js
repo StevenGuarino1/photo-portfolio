@@ -1273,6 +1273,7 @@
           const v = dx * C.P.x + dz * C.P.y;
           const du = u < C.RG ? C.RG - u : u > C.RG + 260 ? u - (C.RG + 260) : 0;
           clear = Math.min(clear, Math.max(0, Math.hypot(du, v, dy - (lipY - 8)) - 20));
+          if (here.api?.torus?.clearDist) clear = Math.min(clear, here.api.torus.clearDist(cx, cy, cz));
         }
         if (clear > 10) want = clamp(0.05 + (clear - 10) * 0.02, 0.05, 20);
       } else if (me.flying && !nearLobby() && here.api?.floor) {
@@ -1300,7 +1301,8 @@
     if (v) {
       const w = here.toWorld(v.x, v.z);
       camera.position.set(w.x, v.y, w.z);
-      camera.rotation.set(v.pitch, v.yaw + here.rot, v.roll ?? 0);
+      if (v.quat) camera.quaternion.copy(v.quat);
+      else camera.rotation.set(v.pitch, v.yaw + here.rot, v.roll ?? 0);
       const fov = baseFov * (v.fov ?? 1);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
       viewFov = true;
@@ -2050,9 +2052,21 @@
       hint.hidden = false;
       hint.textContent = "Move the mouse to look around · W A S D to walk · Shift to hurry · G to fly · F to interact · Esc for settings";
     }
-    // (12-10) Start deep inside Hero Mall Canyon #1 (just in front of the Arched Rim Tram Station),
-    // looking straight out down the curving terraced mall street toward Earth. ?start=lobby = old lobby start.
+    // Spawn inside the Stanford Torus by default; ?skycity=1 / ?torus=0 / ?spawn=* starts in Sky City (South Market).
+    const wantSkyStart = /[?&](skycity=1|torus=0|spawn=|island=1)/.test(location.search);
     if (here === regions.lobby && !/[?&]start=lobby/.test(location.search)) {
+      const ts = !wantSkyStart ? here.api?.torusStart : null;
+      if (ts) {
+        if (here.api?.torus?.enterNav) {
+          here.api.torus.enterNav(me, true);
+        } else {
+          me.x = ts.x; me.z = ts.z;
+          me.yaw = ts.yaw; me.pitch = ts.pitch ?? 0.16;
+          const l = here.toLocal ? here.toLocal(me.x, me.z) : { x: me.x, z: me.z };
+          me.y = here.api.floor ? here.api.floor(l.x, l.z, ts.y + 1.5) : ts.y;
+        }
+        me.vy = 0;
+      } else {
       const C = here.api?.city;
       if (C?.RG && C.D && C.P) {
         const cut = C.rim?.cutouts?.[0];
@@ -2080,6 +2094,7 @@
         const yHint = (C.y ?? 0) + C.lipY - 150 + 2;
         me.y = here.api.floor ? here.api.floor(l.x, l.z, yHint) : yHint;
         me.vy = 0;
+      }
       }
     }
     running = true;

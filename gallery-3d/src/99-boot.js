@@ -25,8 +25,12 @@
     // 2026-12-03: "start me over there so I can see it"; before that by the
     // lander, the lookout, outside by the truck, the lobby, the lighthouse).
     const lob = regions.lobby;
-    // ?island=1 starts on the gallery deck of the floating rock
-    const sp = /[?&]island=1/.test(location.search) ? lob.def.spots.deck : (lob.api.cityStart ?? lob.def.spots.lander);
+    // ?island=1 starts on the gallery deck; ?skycity=1 / ?torus=0 / ?spawn=* starts in Sky City;
+    // otherwise spawn inside the Stanford Torus (Meridian Town Waterfront).
+    const wantSkyCity = /[?&](skycity=1|torus=0|spawn=)/.test(location.search);
+    const sp = /[?&]island=1/.test(location.search)
+      ? lob.def.spots.deck
+      : (!wantSkyCity && lob.api.torusStart) ? lob.api.torusStart : (lob.api.cityStart ?? lob.def.spots.lander);
     const w = lob.toWorld(sp.x, sp.z);
     me.x = w.x;
     me.z = w.z;

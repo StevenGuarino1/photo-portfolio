@@ -39,8 +39,9 @@
 
     const shared = { trees, greenRoofs, windows, lamps, pools, pick };
 
-    // 1. Build Deep Hero Meridian Core (District 0)
+    // 1. Build Deep Hero Meridian Core (District 0) & Bespoke Hanging Terraces (District 1)
     const meridian = TORUS_BUILD_MERIDIAN(ctx, shared);
+    const terraces = (typeof TORUS_BUILD_TERRACES === "function") ? TORUS_BUILD_TERRACES(ctx, shared) : null;
 
     // 2. Build Districts 1..7 around the 13.8 km Scenic Driveable Highway!
     const pushArcology = (th, z, sx, sy, sz, yaw, col, opts = {}) => {
@@ -82,7 +83,7 @@
       }
     };
 
-    for (let d = 1; d < N_DIST; d++) {
+    for (let d = 2; d < N_DIST; d++) {
       const dist = CFG.DISTRICTS[d];
       const thC = d * (360 / N_DIST) * DEG;
       const thMin = thC - 21.8 * DEG, thMax = thC + 21.8 * DEG, thSpan = thMax - thMin;
@@ -194,7 +195,7 @@
       const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, arr.length);
       inst.castShadow = shadow; inst.receiveShadow = shadow;
       arr.forEach((b, i) => {
-        makeRingMatrix(b.th, b.z, b.h, b.sx, b.sy, b.sz, b.yaw || 0, _m4);
+        makeRingMatrix(b.th, b.z, b.h, b.sx ?? 1, b.sy ?? 1, b.sz ?? 1, b.yaw || 0, _m4);
         inst.setMatrixAt(i, _m4);
         if (b.col !== undefined) inst.setColorAt(i, tmpColor.setHex(b.col));
       });
@@ -293,10 +294,14 @@
     const worldToLocal = (wx, wy, wz) => { const dx = wx - cx, dy = wy - cy, dz = wz - cz; return { x: dx * cosY - dz * sinY, y: dy, z: dx * sinY + dz * cosY }; };
 
     function walkFloorAt(th, latZ, curH = 0) {
-      // 0) Meridian Core v4 custom multi-level roads, roundabouts, hairpins, Belvedere & Grand Valley Arch Bridge!
+      // 0) Bespoke multi-level roads & bridges in Meridian Core (D0) and Hanging Terraces (D1)!
       if (meridian.walkFloorAt) {
         const mh = meridian.walkFloorAt(th, latZ, curH);
         if (mh !== null) return mh;
+      }
+      if (terraces && terraces.walkFloorAt) {
+        const thH = terraces.walkFloorAt(th, latZ, curH);
+        if (thH !== null) return thH;
       }
       // 1) Spoke Circular Ground Plazas & Roundabout Ring (R = 61 m)
       for (const sa of spokeAngles) {
@@ -513,6 +518,7 @@
         }
         shuttleInst.instanceMatrix.needsUpdate = true;
         meridian.updatePedestrians(t);
+        if (terraces) terraces.updatePedestrians(t);
       }
     };
 

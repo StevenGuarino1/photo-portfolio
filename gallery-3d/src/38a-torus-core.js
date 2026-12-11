@@ -226,10 +226,17 @@
       return out.compose(_vPos, _q, _vScale);
     };
 
-    // Geometry merging helpers (shared with 38b-torus-meridian.js & 38c-torus-ring.js)
+    // Geometry merging helpers (shared with 38b-torus-meridian.js, 38c-torus-ring.js & 38d-torus-terraces.js)
     const cleanGeo = (g) => {
       const ng = g.index ? g.toNonIndexed() : g;
       if (!ng.attributes.normal) ng.computeVertexNormals();
+      // Guard against zero-length normals (normalize(0) -> NaN -> black bloom tiles!)
+      const na = ng.attributes.normal.array;
+      for (let i = 0; i < na.length; i += 3) {
+        if (!Number.isFinite(na[i]) || !Number.isFinite(na[i + 1]) || !Number.isFinite(na[i + 2]) || (na[i] * na[i] + na[i + 1] * na[i + 1] + na[i + 2] * na[i + 2] < 1e-6)) {
+          na[i] = 0; na[i + 1] = 1; na[i + 2] = 0;
+        }
+      }
       if (!ng.attributes.uv) ng.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2));
       return ng;
     };
@@ -754,11 +761,10 @@
     const deckMesh = regMesh(new THREE.Mesh(deckGeo, mats.deck), 0, innerGrp);
     deckMesh.receiveShadow = true;
 
-    // --- DISTRICTS 1..7 GRAND SCENIC DRIVEABLE HIGHWAY (stops cleanly at ±22.5 deg for Meridian Core v4!) ---
+    // --- DISTRICTS 2..7 GRAND SCENIC DRIVEABLE HIGHWAY (D0 Meridian & D1 Hanging Terraces have bespoke road networks!) ---
     {
-      const MER_HALF = 22.4 * DEG;
-      const thStart = MER_HALF, thEnd = TWO_PI - MER_HALF;
-      const SEGS = 315;
+      const thStart = 67.4 * DEG, thEnd = TWO_PI - 22.4 * DEG;
+      const SEGS = 270;
       for (const side of [-1, 1]) {
         // Driveable smooth dark-basalt carriageway following roadProfile(th) elevation, bridges, viaducts & roundabouts!
         const roadG = makeDynamicRibbon(thStart, thEnd, SEGS, (th) => {

@@ -14,6 +14,7 @@ try:
     while time.time() - t0 < 150 and not page.eval("document.getElementById('loadbar')?.firstElementChild?.style.width === '100%' && !document.getElementById('enter').disabled"):
         time.sleep(0.5)
     page.eval("document.getElementById('enter').click()"); time.sleep(4)
+    page.eval("(() => { const t = window.__app.regions.lobby.api.torus; if (t && t.nav) t.nav.active = false; window.__app.me.flying = true; return 1; })()")
     P = lambda: page.eval("window.__app.renderer.info.programs.length")
     p0 = P()
     page.eval("window.__app.WX.setTime(15.5)")
@@ -23,9 +24,14 @@ try:
              (0, 3000, 0, 0, 2000, 4000), (0, 3000, 0, 0, 2000, -4000), (0, 120, 0, 600, 60, 300), (0, 120, 0, -600, 80, -300)]
     page.eval("""window.__look = (x, y, z, tx, ty, tz) => { const m = window.__app.me; m.x = x; m.y = y; m.z = z; m.flying = true;
       const dx = tx - x, dy = ty - y, dz = tz - z; window.__app.cam = { x, y, z, yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) }; }; 1""")
-    for v in views:
+    T = page.eval("(() => { const t = window.__app.regions.lobby.api.torus; return t ? [t.center.x, t.center.y, t.center.z] : null; })()")
+    if T: views = [(0, 3000, 0, T[0], T[1], T[2]), (0, 400, 0, T[0], T[1], T[2]), (0, 400, 0, C[0], C[1], C[2])] + views
+    os.makedirs(os.path.join(HERE, "shots", "descend"), exist_ok=True)
+    tag = (sys.argv[1] if len(sys.argv) > 1 else "").replace("=", "").replace("&", "_") or "default"
+    for i, v in enumerate(views):
         page.eval(f"window.__look({','.join(str(a) for a in v)})"); time.sleep(2.5)
-        print(f"  view {v[:3]} -> programs {P()}")
+        if i < 3: page.shot(os.path.join(HERE, "shots", "descend", f"{tag}-{i}.png"))
+        print(f"  view {v[:3]} -> programs {P()}  lights on: {page.eval('window.__app.me.y < 5000')}")
     page.eval("window.__look(%f, %f, %f, %f, %f, %f)" % (C[0] + 3000, C[1] + 200, C[2], C[0], C[1], C[2])); time.sleep(3)
     print(f"  back up near the sky city -> programs {P()}")
     fr = [e for e in page.console_errors() if "FREEZE" in e and "[play]" in e]

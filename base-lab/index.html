@@ -68,7 +68,9 @@ const builders = {
     for (let i = 0; i < p.n; i++) {
       const a = (i / p.n) * Math.PI * 2 + (p.phase || 0);
       const s = new THREE.Shape();
-      s.moveTo(p.r0, p.y0); s.lineTo(p.r1Top, p.y0); s.lineTo(p.r1Bot, p.y1); s.lineTo(p.r0, p.y1); s.closePath();
+      // optional "shape": [[r, y], ...] = any side outline (e.g. a stepped buttress that wraps under the drum)
+      const pts = p.shape || [[p.r0, p.y0], [p.r1Top, p.y0], [p.r1Bot, p.y1], [p.r0, p.y1]];
+      s.moveTo(...pts[0]); for (const q of pts.slice(1)) s.lineTo(...q); s.closePath();
       const geo = new THREE.ExtrudeGeometry(s, { depth: p.t, bevelEnabled: false });
       geo.translate(0, 0, -p.t / 2);
       const m = new THREE.Mesh(geo, mat(p.color)); m.rotation.y = -a; g.add(m);
@@ -91,10 +93,11 @@ const builders = {
       if (hh > 0) b.add(new THREE.Mesh(new THREE.BoxGeometry(p.d * 1.12, hh, p.w * 1.12).translate(0, -hh / 2, 0), mat(p.housing || "#5a6168")));
       const noz = new THREE.Mesh(sq(p.w, p.d, p.flare ?? 1.35, p.h).translate(0, -hh, 0), mat(p.color));
       b.add(noz);
-      const throat = new THREE.Mesh(new THREE.BoxGeometry(p.d * 0.9, 4, p.w * 0.9).translate(0, -hh - 2, 0), mat("#15181b"));
+      const fl = p.flare ?? 1.35;   // dark mouth just inside the nozzle exit, so from below it reads as a hole
+      const throat = new THREE.Mesh(new THREE.BoxGeometry(p.d * fl * 0.9, 4, p.w * fl * 0.9).translate(0, -hh - p.h * 0.92, 0), mat("#101214"));
       b.add(throat);
       b.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
-      b.rotation.y = -a;
+      b.rotation.y = p.align ? 0 : -a;   // align: all face the same way (a grid cluster) instead of outward
       if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -p.tiltOut);
       g.add(b);
     }

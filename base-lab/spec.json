@@ -1,38 +1,38 @@
 {
-  "_note": "Sky City base v3 (Claude 12-11): 'overbuilt booster'. Uniform 24-way rhythm, faceted (24-sided) bodies, no round lips. Heavy deck overhang -> armoured drum -> 24 buttresses flaring out to the foot -> 12 thruster pods between buttress pairs -> stepped underside -> central engine cluster. Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
+  "_note": "Sky City base v4 (Claude 12-11): overbuilt booster, flange pulled in so the Edgewalk (lip, r 2500) still sees Earth below (foot r ~2950, ~17 deg off straight down from the lip). No round boosters: all square / rectangular (boxboost). Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
   "city": {
     "domeR": 2500, "domeH": 1300, "lipY": -320,
     "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
   },
   "parts": [
     { "name": "deck slab", "type": "lathe", "color": "#5d646c", "seg": 24,
-      "pts": [[2480, -270], [3300, -270], [3300, -400], [3050, -440], [0, -440]] },
+      "pts": [[2480, -300], [2720, -300], [2720, -400], [2600, -440], [0, -440]] },
     { "name": "drum", "type": "lathe", "color": "#6f767e", "seg": 24,
-      "pts": [[3050, -440], [3080, -1050], [2950, -1110], [0, -1110]] },
+      "pts": [[2600, -440], [2620, -1050], [2480, -1110], [0, -1110]] },
     { "name": "tier 1", "type": "lathe", "color": "#555c63", "seg": 24,
-      "pts": [[2950, -1110], [2950, -1240], [2550, -1280], [0, -1280]] },
+      "pts": [[2480, -1110], [2480, -1240], [2250, -1280], [0, -1280]] },
     { "name": "tier 2", "type": "lathe", "color": "#4a5057", "seg": 24,
-      "pts": [[2350, -1280], [2350, -1400], [1900, -1440], [0, -1440]] },
+      "pts": [[2100, -1280], [2100, -1400], [1750, -1440], [0, -1440]] },
     { "name": "tier 3", "type": "lathe", "color": "#40464c", "seg": 24,
-      "pts": [[1500, -1440], [1500, -1560], [0, -1560]] },
+      "pts": [[1400, -1440], [1400, -1560], [0, -1560]] },
 
     { "name": "buttresses", "type": "fins", "color": "#868d95", "n": 24, "phase": 0,
-      "r0": 2980, "r1Top": 3300, "r1Bot": 3700, "y0": -400, "y1": -1300, "t": 110 },
+      "r0": 2560, "r1Top": 2720, "r1Bot": 2950, "y0": -400, "y1": -1280, "t": 110 },
     { "name": "drum armour plates", "type": "ring", "color": "#646b73", "n": 24, "phase": 0.1309,
-      "rr": 3090, "y": -700, "w": 560, "h": 380, "d": 60 },
-    { "name": "deck machinery", "type": "ring", "off": true, "color": "#4f565d", "n": 48, "phase": 0.0654,
-      "rr": 3150, "y": -240, "w": 160, "h": 70, "d": 220 },
+      "rr": 2640, "y": -700, "w": 480, "h": 380, "d": 60 },
 
-    { "name": "pod housings", "type": "ring", "color": "#575e66", "n": 12, "phase": 0.1309,
-      "rr": 3320, "y": -1080, "w": 520, "h": 380, "d": 520 },
-    { "name": "pod caps", "type": "ring", "color": "#7b828a", "n": 12, "phase": 0.1309,
-      "rr": 3300, "y": -860, "w": 400, "h": 70, "d": 420 },
-    { "name": "pod bells", "type": "bells", "color": "#2a2e33", "n": 12, "phase": 0.1309, "seg": 8,
-      "rr": 3360, "y": -1270, "rTop": 150, "rBot": 240, "h": 300, "tiltOut": 0.18, "flame": 0 },
+    { "name": "rim boosters (rectangular)", "type": "boxboost", "color": "#2c3035", "housing": "#575e66",
+      "n": 12, "phase": 0.1309, "rr": 2760, "y": -920,
+      "w": 520, "d": 300, "housingH": 300, "h": 300, "flare": 1.3, "tiltOut": 0.12 },
 
-    { "name": "core bells", "type": "bells", "color": "#24282d", "n": 6, "phase": 0.5236, "seg": 8,
-      "rr": 900, "y": -1560, "rTop": 230, "rBot": 380, "h": 460, "flame": 0 },
-    { "name": "centre bell", "type": "bells", "color": "#1f2327", "n": 1, "seg": 8,
-      "rr": 0, "y": -1560, "rTop": 320, "rBot": 520, "h": 600, "flame": 0 }
+    { "name": "ring boosters (square)", "type": "boxboost", "color": "#2a2e33", "housing": "#50575e",
+      "n": 12, "phase": 0, "rr": 1900, "y": -1440,
+      "w": 280, "d": 280, "housingH": 120, "h": 260, "flare": 1.35 },
+    { "name": "core boosters (rectangular)", "type": "boxboost", "color": "#24282d", "housing": "#4a5057",
+      "n": 6, "phase": 0.5236, "rr": 950, "y": -1560,
+      "w": 620, "d": 340, "housingH": 160, "h": 480, "flare": 1.3 },
+    { "name": "centre booster (square)", "type": "boxboost", "color": "#1f2327", "housing": "#40464c",
+      "n": 1, "rr": 0, "y": -1560,
+      "w": 620, "d": 620, "housingH": 200, "h": 640, "flare": 1.4 }
   ]
 }

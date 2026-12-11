@@ -75,6 +75,31 @@ const builders = {
     }
     return g;
   },
+  // (12-11, Steven: "square boosters, large rectangular and square") n square/rectangular boosters in a ring at
+  // radius rr. Each = a block housing (w along the ring x d radial x housingH tall, top at y) + a flared square
+  // nozzle under it (top w x d, bottom grown by "flare", height h), tilted outward by tiltOut radians.
+  boxboost(p) {
+    const g = new THREE.Group();
+    const sq = (w, d, f, h) => {          // open square frustum, top w x d at y=0, bottom (w*f) x (d*f) at y=-h
+      const geo = new THREE.CylinderGeometry(Math.SQRT1_2 * f, Math.SQRT1_2, h, 4, 1, true).rotateY(Math.PI / 4).translate(0, -h / 2, 0);
+      geo.scale(d, 1, w); return geo;
+    };
+    for (let i = 0; i < p.n; i++) {
+      const a = (i / p.n) * Math.PI * 2 + (p.phase || 0);
+      const b = new THREE.Group();
+      const hh = p.housingH ?? p.h * 0.5;
+      if (hh > 0) b.add(new THREE.Mesh(new THREE.BoxGeometry(p.d * 1.12, hh, p.w * 1.12).translate(0, -hh / 2, 0), mat(p.housing || "#5a6168")));
+      const noz = new THREE.Mesh(sq(p.w, p.d, p.flare ?? 1.35, p.h).translate(0, -hh, 0), mat(p.color));
+      b.add(noz);
+      const throat = new THREE.Mesh(new THREE.BoxGeometry(p.d * 0.9, 4, p.w * 0.9).translate(0, -hh - 2, 0), mat("#15181b"));
+      b.add(throat);
+      b.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
+      b.rotation.y = -a;
+      if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -p.tiltOut);
+      g.add(b);
+    }
+    return g;
+  },
   // n engine bells in a ring at radius rr: frustum from rTop (at y) down to rBot (y - h), plus a flame
   bells(p) {
     const g = new THREE.Group();

@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dart Wedge — Pass 2 Sculpt, Cleanup &amp; Booster Animations</title>
+  <style>
+    :root {
+      --bg-panel: rgba(18, 21, 28, 0.86);
+      --border: rgba(235, 220, 195, 0.20);
+      --cream: #efe6d4;
+      --muted: #b3a998;
+      --accent: #c85c38;
+      --accent-hi: #f28c58;
+      --gold: #d6a958;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #141923; color: var(--cream);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    #host { position: fixed; inset: 0; }
+    .hud {
+      position: fixed; top: 16px; left: 16px; width: 312px;
+      padding: 14px 16px; background: var(--bg-panel);
+      backdrop-filter: blur(12px); border: 1px solid var(--border);
+      border-radius: 12px; box-shadow: 0 14px 36px rgba(0,0,0,0.45);
+      display: flex; flex-direction: column; gap: 11px;
+      max-height: calc(100vh - 32px); overflow-y: auto;
+    }
+    .hdr { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .hdr h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+    .hdr span { font-size: 11px; color: var(--accent-hi); letter-spacing: 0.08em; text-transform: uppercase; }
+    .sec { display: flex; flex-direction: column; gap: 5px; }
+    .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.07em; display: flex; justify-content: space-between; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; }
+    button {
+      flex: 1 1 auto; padding: 6px 8px; font-size: 12px; color: var(--cream);
+      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      border-radius: 7px; cursor: pointer; transition: 0.14s;
+    }
+    button:hover { background: rgba(255,255,255,0.13); }
+    button.active { background: var(--accent); border-color: var(--accent-hi); font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--accent-hi); cursor: pointer; }
+    .tog { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+    .tog input { accent-color: var(--accent-hi); }
+    .status {
+      font-size: 11px; color: var(--gold); padding-top: 6px;
+      border-top: 1px solid var(--border); line-height: 1.4;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="host"></div>
+
+  <div class="hud">
+    <div class="hdr">
+      <h1>Dart Wedge</h1>
+      <span>Pass 2 · Boosters</span>
+    </div>
+
+    <div class="sec">
+      <div class="lbl"><span>Dock &amp; Seal Rig</span><span id="dockPct">100%</span></div>
+      <input id="dockSlider" type="range" min="0" max="100" value="100" />
+      <div class="row">
+        <button id="bOpen">Open Moto</button>
+        <button id="bFlyIn">Fly-In</button>
+        <button id="bSeal" class="active">Space Rig</button>
+        <button id="bAnim">Auto-Dock</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl"><span>Booster Throttle &amp; Plumes</span><span id="thrPct">72%</span></div>
+      <input id="thrSlider" type="range" min="0" max="100" value="72" />
+      <div class="row">
+        <button id="tIdle">Idle</button>
+        <button id="tCruise" class="active">Cruise</button>
+        <button id="tBurn">Max Burn</button>
+        <button id="tVecDemo">Vector Sweep</button>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl"><span>Camera Angles</span></div>
+      <div class="row">
+        <button class="vbtn active" data-v="iso">3/4 Front</button>
+        <button class="vbtn" data-v="rear">Rear Burn</button>
+        <button class="vbtn" data-v="side">Side</button>
+        <button class="vbtn" data-v="top">Top</button>
+        <button class="vbtn" data-v="cockpit">Cockpit</button>
+      </div>
+    </div>
+
+    <div class="row" style="gap:10px;">
+      <label class="tog"><input id="tRider" type="checkbox" checked />1.8m Rider</label>
+      <label class="tog"><input id="tNight" type="checkbox" />Night</label>
+      <label class="tog"><input id="tSpin" type="checkbox" />Spin</label>
+    </div>
+
+    <div id="status" class="status">Sealed Space Rig · Live 2D Vectoring Nozzles &amp; Spinning Turbines</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { buildDartWedge } from './dart-wedge-model.js';
+
+    const host = document.getElementById('host');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.14;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    host.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x182130);
+    scene.fog = new THREE.Fog(0x182130, 18, 48);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.78;
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.08, 120);
+    camera.position.set(4.5, 2.25, 4.3);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.76, -0.05);
+    controls.minDistance = 1.2;
+    controls.maxDistance = 18;
+
+    const hemi = new THREE.HemisphereLight(0xa8c8ea, 0x3b342e, 0.78);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.7);
+    sun.position.set(6, 9, 5);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 24;
+    const sB = 5.5;
+    sun.shadow.camera.left = -sB; sun.shadow.camera.right = sB;
+    sun.shadow.camera.top = sB; sun.shadow.camera.bottom = -sB;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(0x7cb8ff, 0.95);
+    rim.position.set(-6, 4, -7);
+    scene.add(rim);
+
+    // Subtle reflective hangar floor + 1m reference grid
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(24, 48).rotateX(-Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.62, metalness: 0.24 })
+    );
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(12, 24, 0x4b5c74, 0x2a3444);
+    grid.position.y = 0.004;
+    scene.add(grid);
+
+    const craft = buildDartWedge();
+    scene.add(craft.root);
+
+    // UI elements
+    const dockSlider = document.getElementById('dockSlider');
+    const dockPct = document.getElementById('dockPct');
+    const thrSlider = document.getElementById('thrSlider');
+    const thrPct = document.getElementById('thrPct');
+    const statusEl = document.getElementById('status');
+    const bOpen = document.getElementById('bOpen'), bFlyIn = document.getElementById('bFlyIn'), bSeal = document.getElementById('bSeal'), bAnim = document.getElementById('bAnim');
+    const tIdle = document.getElementById('tIdle'), tCruise = document.getElementById('tCruise'), tBurn = document.getElementById('tBurn'), tVecDemo = document.getElementById('tVecDemo');
+    const tRider = document.getElementById('tRider'), tNight = document.getElementById('tNight'), tSpin = document.getElementById('tSpin');
+
+    let animating = false, animDir = -1, vecDemo = false;
+
+    function applyDock(v) {
+      dockSlider.value = Math.round(v * 100);
+      dockPct.textContent = Math.round(v * 100) + '%';
+      craft.setDock(v);
+      bOpen.classList.toggle('active', v <= 0.02);
+      bFlyIn.classList.toggle('active', v > 0.02 && v < 0.95);
+      bSeal.classList.toggle('active', v >= 0.95);
+      if (v <= 0.02) statusEl.textContent = 'Open-Air Moto · Spinning X-34 Turbines · Cyan Cruise Plumes';
+      else if (v < 0.65) statusEl.textContent = 'Fly-In Approach · Sliding Under Lifted Rear Half-Dome';
+      else if (v < 0.97) statusEl.textContent = 'Locked · Clamshell Canopy Sealing Pressurized Cabin';
+      else statusEl.textContent = 'Sealed Space Rig · Live 2D Vectoring Nozzles & Afterburners';
+    }
+
+    function applyThrottle(v) {
+      thrSlider.value = Math.round(v * 100);
+      thrPct.textContent = Math.round(v * 100) + '%';
+      craft.setThrottle(v);
+      tIdle.classList.toggle('active', v < 0.12);
+      tCruise.classList.toggle('active', v >= 0.12 && v < 0.88);
+      tBurn.classList.toggle('active', v >= 0.88);
+    }
+
+    dockSlider.addEventListener('input', () => { animating = false; bAnim.classList.remove('active'); applyDock(dockSlider.value / 100); });
+    bOpen.addEventListener('click', () => { animating = false; bAnim.classList.remove('active'); applyDock(0); });
+    bFlyIn.addEventListener('click', () => { animating = false; bAnim.classList.remove('active'); applyDock(0.45); });
+    bSeal.addEventListener('click', () => { animating = false; bAnim.classList.remove('active'); applyDock(1); });
+    bAnim.addEventListener('click', () => { animating = !animating; bAnim.classList.toggle('active', animating); });
+
+    thrSlider.addEventListener('input', () => applyThrottle(thrSlider.value / 100));
+    tIdle.addEventListener('click', () => applyThrottle(0.0));
+    tCruise.addEventListener('click', () => applyThrottle(0.65));
+    tBurn.addEventListener('click', () => applyThrottle(1.0));
+    tVecDemo.addEventListener('click', () => {
+      vecDemo = !vecDemo;
+      tVecDemo.classList.toggle('active', vecDemo);
+      if (!vecDemo) craft.setVector(0, 0);
+    });
+
+    tRider.addEventListener('change', () => craft.setRiderVisible(tRider.checked));
+    tNight.addEventListener('change', () => {
+      const n = tNight.checked;
+      scene.background.setHex(n ? 0x070b14 : 0x182130);
+      scene.fog.color.setHex(n ? 0x070b14 : 0x182130);
+      sun.intensity = n ? 0.25 : 2.7;
+      hemi.intensity = n ? 0.22 : 0.78;
+      scene.environmentIntensity = n ? 0.28 : 0.78;
+    });
+
+    const VIEWS = {
+      iso:     [[4.5, 2.25, 4.3],   [0, 0.76, -0.05]],
+      rear:    [[1.4, 1.45, -5.8],  [0, 0.70, -0.55]],
+      side:    [[5.8, 1.10, -0.15], [0, 0.72, -0.15]],
+      top:     [[0.01, 7.2, 0.01],  [0, 0.45, -0.15]],
+      cockpit: [[0.0, 1.37, 0.04],  [0, 0.90, 2.8]],
+    };
+    function setView(name) {
+      const v = VIEWS[name];
+      if (!v) return;
+      camera.position.set(...v[0]);
+      controls.target.set(...v[1]);
+      controls.update();
+      document.querySelectorAll('.vbtn').forEach(b => b.classList.toggle('active', b.dataset.v === name));
+    }
+    document.querySelectorAll('.vbtn').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
+
+    window.__dartLab = {
+      applyDock, applyThrottle, setView,
+      setNight: (n) => { tNight.checked = n; tNight.dispatchEvent(new Event('change')); },
+      setVector: (p, r) => craft.setVector(p, r),
+      setRider: (r) => { tRider.checked = r; craft.setRiderVisible(r); },
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let lastT = performance.now();
+    renderer.setAnimationLoop((now) => {
+      const dt = Math.min(0.05, (now - lastT) * 0.001);
+      lastT = now;
+      const t = now * 0.001;
+      if (animating) {
+        let cur = Number(dockSlider.value) / 100 + animDir * dt * 0.34;
+        if (cur <= 0.04) { cur = 0.04; animDir = 1; }
+        if (cur >= 1.0)  { cur = 1.0;  animDir = -1; }
+        applyDock(cur);
+      }
+      if (vecDemo) {
+        craft.setVector(Math.sin(t * 2.2) * 0.85, Math.cos(t * 1.5) * 0.65);
+      }
+      if (tSpin.checked) craft.root.rotation.y += dt * 0.32;
+      craft.update(t, dt);
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  </script>
+</body>
+</html>

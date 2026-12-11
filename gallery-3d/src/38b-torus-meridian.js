@@ -530,21 +530,17 @@
       trees.push({ th: xToTh(px + pw * 0.42), z: pz + pd * 0.36, h: 0.2, s: 1.0, col: pick(palTree) });
     }
 
-    // P3 Living-Roof Market Parking Pergola (x = 588..920, z = +208 — shaded green garden roof overhead!)
-    {
-      const pg = placeGroup(754, 208, 0.14, 0);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(324, 0.24, 34).translate(0, 0.12, 0), mats.road);
-      base.receiveShadow = true; regMesh(base, 0, pg);
-      // 3 Landscaped Living-Roof Pergola Roof Bays with open green courtyard lightwells lining up with Market passages!
-      for (const [bx, bw] of [[-110, 92], [0, 96], [110, 92]]) {
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.65, 30).translate(bx, 4.4, 0), mats.oak);
-        const green = new THREE.Mesh(new THREE.BoxGeometry(bw - 3, 0.55, 27).translate(bx, 4.95, 0), mats.heroGreen);
-        roof.castShadow = roof.receiveShadow = green.receiveShadow = true;
-        regMesh(roof, 0, pg); regMesh(green, 0, pg);
-        for (const cx of [-bw * 0.42, 0, bw * 0.42]) {
-          for (const cz of [-12, 12]) {
-            regMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.4, 6).translate(bx + cx, 2.2, cz), mats.travertine), 0, pg);
-          }
+    // P3 Living-Roof Market Parking Pergola (3 independent ring-aligned bays at x = 644, 754, 864 -> zero ring-curvature drop!)
+    for (const [bayX, bw] of [[644, 92], [754, 96], [864, 92]]) {
+      const pg = placeGroup(bayX, 208, 0.16, 0);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(bw + 16, 0.24, 34).translate(0, 0.12, 0), mats.road);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.65, 30).translate(0, 4.4, 0), mats.oak);
+      const green = new THREE.Mesh(new THREE.BoxGeometry(bw - 3, 0.55, 27).translate(0, 4.95, 0), mats.heroGreen);
+      base.receiveShadow = roof.castShadow = roof.receiveShadow = green.receiveShadow = true;
+      regMesh(base, 0, pg); regMesh(roof, 0, pg); regMesh(green, 0, pg);
+      for (const cx of [-bw * 0.42, 0, bw * 0.42]) {
+        for (const cz of [-12, 12]) {
+          regMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.4, 6).translate(cx, 2.2, cz), mats.travertine), 0, pg);
         }
       }
     }
@@ -585,12 +581,15 @@
     }
 
     // ====================================================================
-    // 4. CURVED GROUND ARCHITECTURE, GATEWAYS, AMPHITHEATER PARK & CLIFF HOMES
+    // 4. SHARED COLLECTORS, GATEWAYS, AMPHITHEATER, BESPOKE HEROES & LIVED-IN FILL
     // ====================================================================
-    // 4A. Westgate Arrival Arch (x = 95, 38 m tall sculpted gateway!) + Cypress Groves + Welcome Hall
+    const awnings = [], cafeSets = [], shadeCanopies = [], flyerPads = [];
+    const tramShelters = [], routeTotems = [], bollards = [], plazaPlanters = [], plazaBenches = [];
+    const crosswalks = [], shrubs = [], cypresses = [], pedestrians = [];
+
+    // 4A. Westgate Arrival Arch (x = 95, 38 m tall sculpted gateway!) + Welcome Hall
     {
       const wg = placeGroup(95, -14, 0, 0);
-      // Twin tapered travertine pylons + soaring bronze-trimmed arrival arch spanning the road!
       for (const sz of [-18, 18]) {
         const pyl = new THREE.Mesh(new THREE.BoxGeometry(7.5, 34, 6.2).translate(0, 17, sz), mats.travertine);
         pyl.castShadow = pyl.receiveShadow = true; regMesh(pyl, 0, wg);
@@ -599,7 +598,6 @@
       const archGlow = new THREE.Mesh(new THREE.TorusGeometry(17.5, 0.35, 6, 24, Math.PI).rotateY(Math.PI * 0.5).scale(1, 0.72, 1).translate(0, 25.5, 0), mats.lampGlow);
       archTop.castShadow = true; regMesh(archTop, 0, wg); regMesh(archGlow, 0, wg);
 
-      // Welcome Hall (x = 136, z = +100)
       const wh = placeGroup(136, 100, 0.14, 0.12);
       const wBody = new THREE.Mesh(new THREE.BoxGeometry(74, 16, 36).translate(0, 8, 0), mats.travertine);
       const wRoof = new THREE.Mesh(new THREE.BoxGeometry(78, 1.4, 40).translate(0, 16.5, 0), mats.oak);
@@ -609,73 +607,7 @@
       greenRoofs.push({ th: xToTh(136), z: 100, h: 17.5, sx: 70, sy: 1.2, sz: 34, yaw: 0.12, col: pick(palTree) });
     }
 
-    // 4B. Curved Grand Civic Council Hall (sweeping crescent at x = 748, z = -182 facing Water Pavilion!)
-    {
-      const cg = placeGroup(748, -184, 0.18, -0.22);
-      const baseSteps = new THREE.Mesh(new THREE.CylinderGeometry(52, 56, 2.2, 24, 1, false, -0.9, 1.8).translate(0, 1.1, 22), mats.travertine);
-      baseSteps.receiveShadow = true; regMesh(baseSteps, 0, cg);
-      // Curved multi-tier travertine & glass crescent council building (58 m tall with terraced sunset rotunda!)
-      for (let i = -3; i <= 3; i++) {
-        const ang = i * 0.24, rC = 44;
-        const bx = Math.sin(ang) * rC * 1.9, bz = -Math.cos(ang) * rC + 28;
-        const segH = 44 + (3 - Math.abs(i)) * 7;
-        const blk = new THREE.Mesh(new THREE.BoxGeometry(27, segH, 24).rotateY(-ang * 0.7).translate(bx, segH * 0.5, bz), mats.travertine);
-        const gls = new THREE.Mesh(new THREE.BoxGeometry(27.6, segH * 0.78, 24.6).rotateY(-ang * 0.7).translate(bx, segH * 0.54, bz), mats.curtainGlass);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(28.5, 1.6, 25.5).rotateY(-ang * 0.7).translate(bx, segH + 0.8, bz), mats.oak);
-        blk.castShadow = blk.receiveShadow = true;
-        regMesh(blk, 0, cg); regMesh(gls, 0, cg); regMesh(cap, 0, cg);
-      }
-      // Curved Bronze Colonnade Pillars facing the Water Pavilion
-      for (let i = -6; i <= 6; i++) {
-        const ang = i * 0.14;
-        const px = Math.sin(ang) * 95, pz = -Math.cos(ang) * 42 + 44;
-        regMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 15, 8).translate(px, 7.5, pz), mats.travertine), 0, cg);
-      }
-    }
-
-    // 4C. Curved South Market Crescents West & East + Open Circular Café Piazza (x = 745, z = +150)!
-    const awnings = [], cafeSets = [], shadeCanopies = [];
-    {
-      const marketBays = [
-        // West Crescent hugging South Market S-curve
-        [520, 128, 0.04], [562, 128, 0.08], [604, 132, 0.14], [646, 138, 0.18], [688, 146, 0.20],
-        // East Crescent hugging South Market S-curve (leaving open Circular Café Piazza at x = 745!)
-        [802, 162, 0.08], [844, 165, 0.05], [886, 167, 0.03], [928, 168, 0.02],
-      ];
-      marketBays.forEach(([mx, mz, yaw], idx) => {
-        const mg = placeGroup(mx, mz, 0.16, yaw);
-        const h = 22 + (idx % 3) * 5;
-        const body = new THREE.Mesh(new THREE.BoxGeometry(38, h, 26).translate(0, h * 0.5, 0), mats.travertine);
-        const shop = new THREE.Mesh(new THREE.BoxGeometry(38.5, 7.2, 26.5).translate(0, 3.8, 0), mats.shopfront);
-        const gls = new THREE.Mesh(new THREE.BoxGeometry(38.4, h - 10, 26.4).translate(0, 8.5 + (h - 10) * 0.5, 0), mats.curtainGlass);
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(39.4, 1.3, 27.6).translate(0, h + 0.65, 0), mats.oak);
-        const grn = new THREE.Mesh(new THREE.BoxGeometry(36.5, 0.9, 24.5).translate(0, h + 1.5, 0), mats.heroGreen);
-        body.castShadow = body.receiveShadow = true;
-        regMesh(body, 0, mg); regMesh(shop, 0, mg); regMesh(gls, 0, mg); regMesh(roof, 0, mg); regMesh(grn, 0, mg);
-        // Arched Mediterranean colonnade columns fronting the boulevard!
-        for (let cx = -15; cx <= 15; cx += 6) {
-          regMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 7.6, 6).translate(cx, 3.8, -14.2), mats.travertine), 0, mg);
-        }
-        regMesh(new THREE.Mesh(new THREE.BoxGeometry(38, 1.1, 2.8).translate(0, 7.8, -13.8), mats.travertine), 0, mg);
-        awnings.push({ th: xToTh(mx), z: mz - 15.2, h: 4.5, yaw: 0, col: pick(palAwning) });
-        cafeSets.push({ th: xToTh(mx - 8), z: mz - 17.5, h: 0.24, yaw: 0.3 });
-        cafeSets.push({ th: xToTh(mx + 8), z: mz - 17.5, h: 0.24, yaw: -0.4 });
-      });
-
-      // Open Circular Café Piazza right at the curve apex (x = 745, z = +150)!
-      const cp = placeGroup(745, 150, 0.22, 0);
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(24, 24.8, 0.4, 28).translate(0, 0.2, 0), mats.promenade);
-      const fnt = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 6.2, 0.9, 20).translate(0, 0.55, 0), mats.travertine);
-      const fw = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 4.8, 0.85, 20).translate(0, 0.65, 0), mats.water);
-      disc.receiveShadow = true; regMesh(disc, 0, cp); regMesh(fnt, 0, cp); regMesh(fw, 1, cp);
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * TWO_PI;
-        cafeSets.push({ th: xToTh(745 + Math.cos(a) * 14), z: 150 + Math.sin(a) * 14, h: 0.42, yaw: a });
-        shadeCanopies.push({ th: xToTh(745 + Math.cos(a) * 14), z: 150 + Math.sin(a) * 14, h: 0.42, yaw: a });
-      }
-    }
-
-    // 4D. Uninterrupted South Amphitheater Park (x = 1110, z = +148 — flows straight down to East Water Rill!)
+    // 4B. Uninterrupted South Amphitheater Park (x = 1110, z = +148)
     {
       const am = placeGroup(1110, 148, 0.2, 0);
       for (let tier = 0; tier < 6; tier++) {
@@ -686,288 +618,47 @@
         );
         arc.receiveShadow = true; regMesh(arc, 0, am);
       }
-      // Acoustic stage shell at the bottom facing the terraced seats
       const stage = new THREE.Mesh(new THREE.CylinderGeometry(13.5, 14.2, 0.9, 20).translate(0, 0.45, -36), mats.oak);
       const shell = new THREE.Mesh(new THREE.TorusGeometry(13, 1.1, 6, 18, Math.PI).translate(0, 0.6, -42), mats.travertine);
       stage.receiveShadow = true; regMesh(stage, 0, am); regMesh(shell, 0, am);
     }
 
-    // 4E. East Garden School & Youth Courts (x = 1341, z = -184) + East Botanical Glass Conservatory (x = 1615, z = -82)
+    // 4C. East Garden School Pavilion (x = 1341, z = -184) + East Botanical Glass Conservatory (x = 1615, z = -82)
     {
       const sg = placeGroup(1341, -184, 0.16, 0);
       const sch = new THREE.Mesh(new THREE.BoxGeometry(92, 18, 30).translate(0, 9, 0), mats.travertine);
       const sGl = new THREE.Mesh(new THREE.BoxGeometry(92.6, 12, 30.6).translate(0, 9.5, 0), mats.curtainGlass);
       const sRf = new THREE.Mesh(new THREE.BoxGeometry(95, 1.4, 34).translate(0, 18.6, 0), mats.oak);
-      const court = new THREE.Mesh(new THREE.BoxGeometry(72, 0.24, 34).translate(0, 0.12, 34), mats.heroGreen);
-      sch.castShadow = sch.receiveShadow = court.receiveShadow = true;
-      regMesh(sch, 0, sg); regMesh(sGl, 0, sg); regMesh(sRf, 0, sg); regMesh(court, 0, sg);
+      const sGrn = new THREE.Mesh(new THREE.BoxGeometry(88, 1.0, 28).translate(0, 19.6, 0), mats.heroGreen);
+      sch.castShadow = sch.receiveShadow = true;
+      regMesh(sch, 0, sg); regMesh(sGl, 0, sg); regMesh(sRf, 0, sg); regMesh(sGrn, 0, sg);
 
-      // East Botanical Glass Conservatory Dome (welcoming East Exit!)
       const cg = placeGroup(1615, -82, 0.16, 0);
       const cBase = new THREE.Mesh(new THREE.CylinderGeometry(42, 44, 4.5, 24).scale(1.25, 1, 0.72).translate(0, 2.25, 0), mats.travertine);
       const cDome = new THREE.Mesh(new THREE.SphereGeometry(41, 24, 14, 0, TWO_PI, 0, Math.PI * 0.5).scale(1.25, 0.72, 0.72).translate(0, 4.2, 0), mats.glassVault);
       const cRib = new THREE.Mesh(new THREE.TorusGeometry(41, 0.65, 6, 28, Math.PI).scale(1.25, 0.72, 1).translate(0, 4.2, 0), mats.bronze);
-      cBase.receiveShadow = true; regMesh(cBase, 0, cg); regMesh(cDome, 1, cg); regMesh(cRib, 0, cg);
+      const cRib2 = new THREE.Mesh(new THREE.TorusGeometry(41, 0.65, 6, 28, Math.PI).scale(1.25, 0.72, 1).rotateY(Math.PI * 0.5).translate(0, 4.2, 0), mats.bronze);
+      cBase.receiveShadow = true; regMesh(cBase, 0, cg); regMesh(cDome, 1, cg); regMesh(cRib, 0, cg); regMesh(cRib2, 0, cg);
       trees.push({ th: xToTh(1600), z: -82, h: 4.2, s: 1.5, col: pick(palTree) });
       trees.push({ th: xToTh(1630), z: -82, h: 4.2, s: 1.35, col: pick(palTree) });
     }
 
-    // 4F. North Cliff Homes (+22..+62 m, 4 sunlit clusters) & Car-Free South Hillside Villas (+28..+58 m)
-    {
-      const cliffSpecs = [
-        // North Cliff Terraces (drive-up +22 m, perched on the +28 m shelf at z = -278 m)
-        [355, -278, 72, 34, 28], [445, -278, 78, 42, 28],
-        [635, -278, 86, 46, 28], [735, -278, 82, 38, 28],
-        [950, -278, 74, 40, 28], [1035, -278, 72, 34, 28],
-        [1215, -278, 80, 44, 28], [1310, -278, 76, 36, 28],
-        // Car-Free South Hillside Garden Villas (Cinque Terre terraced clusters at z = +280 m)
-        [315, 280, 68, 28, 26], [395, 280, 74, 34, 26], [485, 280, 76, 30, 26],
-        [665, 280, 70, 32, 26], [835, 280, 76, 36, 26], [925, 280, 72, 28, 26],
-      ];
-      const cStone = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mats.warmStone, cliffSpecs.length);
-      const cGlass = new THREE.InstancedMesh(new THREE.BoxGeometry(1.01, 0.80, 1.01), mats.curtainGlass, cliffSpecs.length);
-      cStone.castShadow = cStone.receiveShadow = true;
-      cliffSpecs.forEach(([cx, cz, sx, sy, sz], i) => {
-        const baseH = 28.0;
-        makeRingMatrix(xToTh(cx), cz, baseH + sy * 0.5, sx, sy, sz, 0, _m4);
-        cStone.setMatrixAt(i, _m4); cGlass.setMatrixAt(i, _m4);
-        cStone.setColorAt(i, tmpColor.setHex(pick(palWall)));
-        greenRoofs.push({ th: xToTh(cx), z: cz, h: baseH + sy + 0.7, sx: sx * 0.92, sy: 1.2, sz: sz * 0.9, yaw: 0, col: pick(palTree) });
-        windows.push({ th: xToTh(cx), z: cz, h: baseH + sy * 0.52, sx: sx + 0.6, sy: sy * 0.76, sz: sz + 0.6, yaw: 0 });
-      });
-      cStone.instanceMatrix.needsUpdate = cGlass.instanceMatrix.needsUpdate = true;
-      if (cStone.instanceColor) cStone.instanceColor.needsUpdate = true;
-      regMesh(cStone, 0, innerGrp); regMesh(cGlass, 0, innerGrp);
-    }
+    // 4D. Build Bespoke Unique Hero Landmarks (38b2) & Dense Lived-In Urban Fabric (38b3)!
+    const mCtx = {
+      TWO_PI, innerGrp, regMesh, rand,
+      xToTh, posAt, placeGroup, makeRingMatrix, sampleCatmull, pushRibbonFromSamples,
+      cleanGeo, boxPart, cylPart, mats,
+      trees, greenRoofs, windows, lamps, pick,
+      palTrav, palWall, palAwning, palTree, palFlower, palTops, palPants,
+      awnings, cafeSets, shadeCanopies, shrubs, cypresses,
+      plazaPlanters, plazaBenches, pedestrians, flyerPads,
+    };
+    if (typeof TORUS_BUILD_MERIDIAN_HERO === "function") TORUS_BUILD_MERIDIAN_HERO(mCtx);
+    if (typeof TORUS_BUILD_MERIDIAN_FILL === "function") TORUS_BUILD_MERIDIAN_FILL(mCtx);
 
     // ====================================================================
-    // 5. THE 4 HERO 380 m VERTICAL FLIGHT LANDMARKS (v4 SKY LAYER!)
-    //    80%+ of the 380 m glass dome stays open — pure sculptural drama!
+    // 5. STREETSCAPE: TRAM STOPS, LAMPS, TREES, CYPRESSES & 220 PEDESTRIANS
     // ====================================================================
-    // Helper: sleek Flyer Landing Pad (H1-H4) with calm glowing ring & bronze apron
-    function addFlyerPad(parent, x, y, z, radius = 14) {
-      const pad = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.08, 1.5, 24).translate(x, y, z), mats.travertine);
-      const apron = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.92, radius * 0.92, 0.16, 24).translate(x, y + 0.82, z), mats.road);
-      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.68, radius * 0.80, 28).rotateX(-Math.PI * 0.5).translate(x, y + 0.95, z), mats.hubGlow);
-      const hBar1 = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.16, 0.08, radius * 0.78).translate(x - radius * 0.28, y + 0.96, z), mats.lampGlow);
-      const hBar2 = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.16, 0.08, radius * 0.78).translate(x + radius * 0.28, y + 0.96, z), mats.lampGlow);
-      const hCross = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.58, 0.08, radius * 0.16).translate(x, y + 0.96, z), mats.lampGlow);
-      pad.castShadow = pad.receiveShadow = true;
-      regMesh(pad, 0, parent); regMesh(apron, 0, parent); regMesh(ring, 1, parent);
-      regMesh(hBar1, 0, parent); regMesh(hBar2, 0, parent); regMesh(hCross, 0, parent);
-    }
-
-    // LANDMARK 1 — West Sail & Med-Bay Tower (185 m tall at x = 449, z = -182, angled -12 deg + H1 Pad at +85 m!)
-    {
-      const ws = placeGroup(449, -182, 0.16, -0.21);
-      // 4 sculpted tapering curved-sail tiers rising cleanly to 185 m!
-      const tiers = [
-        [0, 52, 46, 28], [52, 106, 38, 24], [106, 152, 29, 19], [152, 185, 19, 13],
-      ];
-      tiers.forEach(([y0, y1, rx, rz], ti) => {
-        const th = y1 - y0, ym = (y0 + y1) * 0.5;
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.88, rx, th, 20).scale(1, 1, rz / rx).translate(0, ym, 0), mats.travertine);
-        const gls = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.90, rx * 1.02, th * 0.86, 20).scale(1, 1, rz / rx).translate(0, ym, 0), mats.curtainGlass);
-        const trim = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.95, rx * 0.95, 1.4, 20).scale(1, 1, rz / rx).translate(0, y1, 0), mats.bronze);
-        const grn = new THREE.Mesh(new THREE.CylinderGeometry(rx * 0.84, rx * 0.84, 1.0, 20).scale(1, 1, rz / rx).translate(0, y1 + 0.9, 0), mats.heroGreen);
-        body.castShadow = body.receiveShadow = true;
-        regMesh(body, 0, ws); regMesh(gls, 0, ws); regMesh(trim, 0, ws);
-        if (ti < 3) regMesh(grn, 0, ws);
-      });
-      // Med-Bay Podium Base & Red Beacon Fin
-      regMesh(new THREE.Mesh(new THREE.BoxGeometry(88, 12, 48).translate(0, 6, 0), mats.shopfront), 0, ws);
-      regMesh(new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6).translate(0, 187.5, 0), mats.beaconRed), 0, ws);
-      // Cantilevered H1 Med-Bay Emergency Flyer Landing Pad at +85 m facing South into the open valley!
-      regMesh(new THREE.Mesh(new THREE.BoxGeometry(16, 2.6, 28).translate(18, 84, 22), mats.bronze), 0, ws);
-      addFlyerPad(ws, 18, 85.4, 34, 14.5);
-      windows.push({ th: xToTh(449), z: -182, h: 78, sx: 68, sy: 130, sz: 42, yaw: -0.21 });
-    }
-
-    // LANDMARK 2 — Twin-Blade Needle's Eye Tower (215 m tall at x = 975, z = -186, REAL 56 x 66 m Fly-Through Void + H2 Pad at +110 m!)
-    {
-      const tb = placeGroup(975, -186, 0.16, 0.16);
-      // Shared Warm Travertine Podium (0..22 m)
-      const pod = new THREE.Mesh(new THREE.BoxGeometry(128, 22, 52).translate(0, 11, 0), mats.travertine);
-      const podShop = new THREE.Mesh(new THREE.BoxGeometry(129, 9.5, 53).translate(0, 5.2, 0), mats.shopfront);
-      pod.castShadow = pod.receiveShadow = true; regMesh(pod, 0, tb); regMesh(podShop, 0, tb);
-
-      // Left & Right Curved Tapered Blades rising to 215 m — separated by a HUGE 56 m CLEAR OPEN PORTAL!
-      for (const sgn of [-1, 1]) {
-        const bx = sgn * 44; // Inner edges at ±28 m -> 56 m WIDE CLEAR FLY-THROUGH VOID!
-        const b1 = new THREE.Mesh(new THREE.BoxGeometry(32, 95, 42).translate(bx, 22 + 47.5, 0), mats.travertine);
-        const g1 = new THREE.Mesh(new THREE.BoxGeometry(32.8, 88, 42.8).translate(bx, 22 + 47.5, 0), mats.curtainGlass);
-        const b2 = new THREE.Mesh(new THREE.BoxGeometry(27, 98, 36).translate(bx * 0.96, 117 + 49, 0), mats.travertine);
-        const g2 = new THREE.Mesh(new THREE.BoxGeometry(27.8, 92, 36.8).translate(bx * 0.96, 117 + 49, 0), mats.curtainGlass);
-        const crown = new THREE.Mesh(new THREE.BoxGeometry(22, 5.5, 30).translate(bx * 0.94, 216, 0), mats.bronze);
-        b1.castShadow = b1.receiveShadow = b2.castShadow = true;
-        regMesh(b1, 0, tb); regMesh(g1, 0, tb); regMesh(b2, 0, tb); regMesh(g2, 0, tb); regMesh(crown, 0, tb);
-        // Subtle warm architectural portal edge glow framing the Needle's Eye!
-        regMesh(new THREE.Mesh(new THREE.BoxGeometry(0.6, 66, 2.2).translate(sgn * 27.6, 130, 0), mats.lampGlow), 0, tb);
-      }
-      // Lower Garden Sky-Bridge (+95 m) & Upper Garden Sky-Bridge (+165 m) carving the 56 x 66 m Needle's Eye Portal!
-      for (const bh of [95, 165]) {
-        const br = new THREE.Mesh(new THREE.BoxGeometry(62, 4.2, 34).translate(0, bh, 0), mats.travertine);
-        const brG = new THREE.Mesh(new THREE.BoxGeometry(58, 1.4, 30).translate(0, bh + 2.6, 0), mats.heroGreen);
-        // Calm warm architectural edge accent strip (NEVER a giant glowing slab at night!)
-        for (const ez of [-17.1, 17.1]) {
-          regMesh(new THREE.Mesh(new THREE.BoxGeometry(56, 0.42, 0.45).translate(0, bh - 1.6, ez), mats.lampGlow), 0, tb);
-        }
-        br.castShadow = br.receiveShadow = true;
-        regMesh(br, 0, tb); regMesh(brG, 0, tb);
-        for (const tx of [-18, 0, 18]) {
-          trees.push({ th: xToTh(975 + tx), z: -186, h: bh + 2.8, s: 1.05, col: pick(palTree) });
-        }
-      }
-      // Cantilevered H2 Sky-Café Flyer Pad (+110 m) jutting South toward Meridian Square!
-      regMesh(new THREE.Mesh(new THREE.BoxGeometry(20, 2.6, 26).translate(-44, 108.5, 28), mats.bronze), 0, tb);
-      addFlyerPad(tb, -44, 110, 38, 14);
-      regMesh(new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6).translate(42, 220, 0), mats.beaconRed), 0, tb);
-      windows.push({ th: xToTh(975), z: -186, h: 64, sx: 118, sy: 68, sz: 44, yaw: 0.16 });
-    }
-
-    // LANDMARK 3 — South Waterfall Botanical Spire (165 m at x = 745, z = +268) + Hanging Sky-Garden Ribbon (+125 m)!
-    {
-      const sw = placeGroup(745, 268, 28.0, 0);
-      // Solid travertine cliff foundation pedestal anchoring cleanly down into the +11 m terrace (ZERO overhang gap!)
-      const found = new THREE.Mesh(new THREE.CylinderGeometry(34.5, 36.5, 18.5, 18).translate(0, -9.2, 0), mats.travertine);
-      found.castShadow = found.receiveShadow = true; regMesh(found, 0, sw);
-      // 5 stepped vertical-forest spiral tiers rising +137 m above the +28 m terrace -> +165 m total!
-      const spireTiers = [
-        [0, 32, 34], [32, 62, 27], [62, 90, 21], [90, 116, 15], [116, 137, 9],
-      ];
-      spireTiers.forEach(([y0, y1, rad]) => {
-        const th = y1 - y0, ym = (y0 + y1) * 0.5;
-        const core = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.84, rad, th, 16).translate(0, ym, 0), mats.travertine);
-        const gls = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.88, rad * 1.01, th * 0.72, 16).translate(0, ym, 0), mats.curtainGlass);
-        const terr = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.08, rad * 1.04, 1.8, 16).translate(0, y1, 0), mats.oak);
-        const lush = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.02, rad * 1.02, 1.4, 16).translate(0, y1 + 1.3, 0), mats.heroGreen);
-        core.castShadow = core.receiveShadow = true;
-        regMesh(core, 0, sw); regMesh(gls, 0, sw); regMesh(terr, 0, sw); regMesh(lush, 0, sw);
-      });
-      // Shimmering vertical Waterfall Cascade flowing down the north valley-facing side of the spire!
-      regMesh(new THREE.Mesh(new THREE.BoxGeometry(6.8, 128, 1.6).translate(0, 58, -26), mats.water), 1, sw);
-      regMesh(new THREE.Mesh(new THREE.BoxGeometry(7.2, 128, 0.4).translate(0, 58, -26.8), mats.stationGlow), 1, sw);
-
-      // Gossamer Hanging Botanical Sky-Garden Ribbon (+125 m) with REAL 3D structural soffit & bronze rails (visible from below AND above!)
-      const ribSamples = sampleCatmull([
-        [745, 250, 128], [815, 115, 120], [895, -35, 118], [965, -162, 126],
-      ], 16, false);
-      const ribTop = [], ribGreen = [];
-      pushRibbonFromSamples(ribSamples, 5.2, ribTop, 14, 0.0, false);
-      pushRibbonFromSamples(ribSamples, 3.8, ribGreen, 14, 0.25, false);
-      // Build full closed 3D underside soffit box + bronze side rails directly into a dedicated mesh!
-      const ribSoffit = [], ribRails = [];
-      {
-        const n = ribSamples.length, vTmp = new THREE.Vector3(), verts = [], uvs = [], idx = [];
-        for (let i = 0; i < n; i++) {
-          const prev = ribSamples[Math.max(0, i - 1)], curr = ribSamples[i], next = ribSamples[Math.min(n - 1, i + 1)];
-          const tx = next[0] - prev[0], tz = next[1] - prev[1], tLen = Math.hypot(tx, tz) || 1;
-          const nx = -tz / tLen, nz = tx / tLen;
-          const w = 5.4, hTop = curr[2], hBot = curr[2] - 2.6;
-          posAt(xToTh(curr[0] - nx * w), curr[1] - nz * w, hTop, vTmp); verts.push(vTmp.x, vTmp.y, vTmp.z);
-          posAt(xToTh(curr[0] + nx * w), curr[1] + nz * w, hTop, vTmp); verts.push(vTmp.x, vTmp.y, vTmp.z);
-          posAt(xToTh(curr[0] + nx * (w * 0.72)), curr[1] + nz * (w * 0.72), hBot, vTmp); verts.push(vTmp.x, vTmp.y, vTmp.z);
-          posAt(xToTh(curr[0] - nx * (w * 0.72)), curr[1] - nz * (w * 0.72), hBot, vTmp); verts.push(vTmp.x, vTmp.y, vTmp.z);
-          for (let k = 0; k < 4; k++) uvs.push(k * 0.25, i * 0.2);
-        }
-        for (let i = 0; i < n - 1; i++) {
-          const a = i * 4, b = (i + 1) * 4;
-          idx.push(a + 1, a + 2, b + 2, a + 1, b + 2, b + 1);
-          idx.push(a + 2, a + 3, b + 3, a + 2, b + 3, b + 2);
-          idx.push(a + 3, a + 0, b + 0, a + 3, b + 0, b + 3);
-        }
-        const sg = new THREE.BufferGeometry();
-        sg.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
-        sg.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-        sg.setIndex(idx); sg.computeVertexNormals();
-        ribSoffit.push(cleanGeo(sg));
-      }
-      regMesh(new THREE.Mesh(mergeGeometries([...ribTop, ...ribSoffit]), mats.bronze), 0, innerGrp);
-      regMesh(new THREE.Mesh(mergeGeometries(ribGreen), mats.heroGreen), 0, innerGrp);
-      // Planted garden trees nestled cleanly on top of the solid skywalk trough!
-      for (let i = 4; i < ribSamples.length - 4; i += 7) {
-        const [rx, rz, rh] = ribSamples[i];
-        trees.push({ th: xToTh(rx), z: rz, h: rh + 0.1, s: 0.65, col: pick(palTree) });
-      }
-    }
-
-    // LANDMARK 4 — East Aerial Gate Spires (195 m & 225 m at x = 1335) + Soaring +140 m Sky-Arch + H4 Pad!
-    {
-      const eg = placeGroup(1335, 0, 0.16, 0);
-      // North Gate Spire (195 m tall at z = -88)
-      const n1 = new THREE.Mesh(new THREE.CylinderGeometry(17, 25, 120, 16).scale(1.2, 1, 0.85).translate(0, 60, -88), mats.travertine);
-      const ng1 = new THREE.Mesh(new THREE.CylinderGeometry(17.5, 25.5, 112, 16).scale(1.2, 1, 0.85).translate(0, 60, -88), mats.curtainGlass);
-      const n2 = new THREE.Mesh(new THREE.CylinderGeometry(9, 17, 75, 16).scale(1.2, 1, 0.85).translate(0, 157.5, -88), mats.travertine);
-      const ng2 = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 17.5, 68, 16).scale(1.2, 1, 0.85).translate(0, 157.5, -88), mats.curtainGlass);
-      n1.castShadow = n1.receiveShadow = n2.castShadow = true;
-      regMesh(n1, 0, eg); regMesh(ng1, 0, eg); regMesh(n2, 0, eg); regMesh(ng2, 0, eg);
-
-      // South Oval East Sail Spire (225 m tall at z = +88 — taller asymmetrical crown!)
-      const s1 = new THREE.Mesh(new THREE.CylinderGeometry(20, 30, 135, 18).scale(1.25, 1, 0.82).translate(0, 67.5, 88), mats.travertine);
-      const sg1 = new THREE.Mesh(new THREE.CylinderGeometry(20.6, 30.6, 128, 18).scale(1.25, 1, 0.82).translate(0, 67.5, 88), mats.curtainGlass);
-      const s2 = new THREE.Mesh(new THREE.CylinderGeometry(8, 20, 90, 18).scale(1.25, 1, 0.82).translate(0, 180, 88), mats.travertine);
-      const sg2 = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 20.6, 82, 18).scale(1.25, 1, 0.82).translate(0, 180, 88), mats.curtainGlass);
-      s1.castShadow = s1.receiveShadow = s2.castShadow = true;
-      regMesh(s1, 0, eg); regMesh(sg1, 0, eg); regMesh(s2, 0, eg); regMesh(sg2, 0, eg);
-      regMesh(new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 6).translate(0, 227, 88), mats.beaconRed), 0, eg);
-      regMesh(new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6).translate(0, 197, -88), mats.beaconRed), 0, eg);
-
-      // Soaring +140 m Bronze & Travertine Aerial Sky-Arch spanning 176 m between the Twin Gate Spires!
-      const gateArch = new THREE.Mesh(new THREE.TorusGeometry(88, 3.8, 10, 40, Math.PI).rotateY(Math.PI * 0.5).scale(1, 0.36, 1).translate(0, 114, 0), mats.travertine);
-      const gateBronze = new THREE.Mesh(new THREE.TorusGeometry(88, 1.5, 8, 40, Math.PI).rotateY(Math.PI * 0.5).scale(1, 0.38, 1).translate(0, 117.2, 0), mats.bronze);
-      const gateGlow = new THREE.Mesh(new THREE.TorusGeometry(87.2, 0.55, 6, 40, Math.PI).rotateY(Math.PI * 0.5).scale(1, 0.35, 1).translate(0, 111.5, 0), mats.lampGlow);
-      gateArch.castShadow = true;
-      regMesh(gateArch, 0, eg); regMesh(gateBronze, 0, eg); regMesh(gateGlow, 0, eg);
-
-      // H4 Observatory Flyer Landing Pad perched right atop the crown of the +146 m East Sky-Arch!
-      addFlyerPad(eg, 0, 146.5, 0, 15);
-      windows.push({ th: xToTh(1335), z: -88, h: 95, sx: 48, sy: 165, sz: 38, yaw: 0 });
-      windows.push({ th: xToTh(1335), z: 88, h: 110, sx: 56, sy: 190, sz: 44, yaw: 0 });
-    }
-
-    // CROWN JEWEL — SUSPENDED MERIDIAN SKY-OCULUS HALO DOCK (+215 m right above Water Pavilion!)
-    // 140 m outer diameter, 85 m CLEAR OPEN VERTICAL DIVE BORE, 4 radial H3 Flyer Pads + 8 slender dome tension cables!
-    {
-      const hg = placeGroup(864, 0, 215, 0);
-      // Sculpted bronze-and-travertine annular ring (radius 56 m, tube radius 13 m -> outer ~69 m, inner bore ~43 m -> 86 m CLEAR HOLE!)
-      const ringBody = new THREE.Mesh(new THREE.TorusGeometry(56, 7.2, 12, 56).rotateX(Math.PI * 0.5).scale(1, 0.52, 1), mats.travertine);
-      const ringBronze = new THREE.Mesh(new THREE.TorusGeometry(63.4, 1.4, 8, 56).rotateX(Math.PI * 0.5), mats.bronze);
-      const ringInner = new THREE.Mesh(new THREE.TorusGeometry(48.6, 1.2, 8, 56).rotateX(Math.PI * 0.5), mats.bronze);
-      const ringGlass = new THREE.Mesh(new THREE.TorusGeometry(56, 5.4, 10, 56).rotateX(Math.PI * 0.5).scale(1, 0.78, 1), mats.archGlass);
-      const ringGlow = new THREE.Mesh(new THREE.TorusGeometry(49.2, 0.52, 6, 56).rotateX(Math.PI * 0.5).translate(0, -2.6, 0), mats.hubGlow);
-      ringBody.castShadow = true;
-      regMesh(ringBody, 0, hg); regMesh(ringBronze, 0, hg); regMesh(ringInner, 0, hg);
-      regMesh(ringGlass, 1, hg); regMesh(ringGlow, 1, hg);
-
-      // 4 Radial Cantilevered H3 Public Flyer Landing Pads around the Halo!
-      for (let k = 0; k < 4; k++) {
-        const a = (k / 4) * TWO_PI + Math.PI * 0.25;
-        const px = Math.cos(a) * 76, pz = Math.sin(a) * 76;
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(20, 2.2, 8).rotateY(-a).translate(Math.cos(a) * 66, -0.4, Math.sin(a) * 66), mats.bronze);
-        regMesh(arm, 0, hg);
-        addFlyerPad(hg, px, 0.2, pz, 13.5);
-      }
-
-      // 8 Razor-Thin Tension Suspension Cables anchoring cleanly up into the 380 m vaulted glass dome!
-      for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * TWO_PI;
-        const x0 = Math.cos(a) * 61, z0 = Math.sin(a) * 61;
-        const x1 = Math.cos(a) * 110, z1 = Math.sin(a) * 110;
-        const hCeil = 152; // +215 + 152 = 367 m (right onto the dome rib curve!)
-        const p0 = new THREE.Vector3(x0, 2.5, z0), p1 = new THREE.Vector3(x1, hCeil, z1);
-        const dir = p1.clone().sub(p0), len = dir.length();
-        const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, len, 5), mats.paleSteel);
-        cable.position.copy(p0).add(p1).multiplyScalar(0.5);
-        cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-        regMesh(cable, 0, hg);
-      }
-    }
-
-    // ====================================================================
-    // 6. STREETSCAPE: TRAM STOPS, LAMPS, TREES, CYPRESSES & 140 PEDESTRIANS
-    // ====================================================================
-    const tramShelters = [], routeTotems = [], bollards = [], plazaPlanters = [], plazaBenches = [];
-    const crosswalks = [], shrubs = [], cypresses = [], pedestrians = [];
 
     // 3 Paired Glass & Bronze Light-Electric Tram Stops along the Car-Free Promenade
     for (const tx of [500, 864, 1180]) {

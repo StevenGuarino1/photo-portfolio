@@ -52,24 +52,32 @@
         uniform sampler2D tMain, tFar, tEarth;
         uniform float hasFar, hasEarth, cN, cF, pN, pF, kFar, kEarth;
         varying vec2 vUv;
+        // Inputs follow the renderer (reversed: far = 0). Output is ALWAYS standard depth (far = 1),
+        // because Takram uses raw shaders that know nothing about reversed depth.
+        #ifdef USE_REVERSED_DEPTH_BUFFER
+          #define HIT(d) ((d) > 0.0)
+        #else
+          #define HIT(d) ((d) < 1.0)
+        #endif
+        float stdDepth(float vz, float n, float f) { return ((n + vz) * f) / ((f - n) * vz); }
         void main() {
           float dm = texture2D(tMain, vUv).r;
           float z;
-          if (dm < 1.0) {
+          if (HIT(dm)) {
             z = perspectiveDepthToViewZ(dm, cN, cF);
             // Things closer than the proxy's near plane still fully occlude clouds
             if (-z <= pN) { gl_FragDepth = 0.0; return; }
           } else {
             float df = hasFar > 0.5 ? texture2D(tFar, vUv).r : 1.0;
-            if (df < 1.0) {
+            if (hasFar > 0.5 && HIT(df)) {
               z = perspectiveDepthToViewZ(df, cN, cF) * kFar;
             } else {
               float de = hasEarth > 0.5 ? texture2D(tEarth, vUv).r : 1.0;
-              if (de >= 1.0) { gl_FragDepth = 1.0; return; }
+              if (!(hasEarth > 0.5 && HIT(de))) { gl_FragDepth = 1.0; return; }
               z = perspectiveDepthToViewZ(de, cN, cF) * kEarth;
             }
           }
-          gl_FragDepth = clamp(viewZToPerspectiveDepth(z, pN, pF), 0.0, 1.0);
+          gl_FragDepth = clamp(stdDepth(z, pN, pF), 0.0, 1.0);
         }`,
       depthFunc: THREE.AlwaysDepth,
       depthWrite: true,
@@ -144,8 +152,10 @@
           farRT?.dispose();
           earthRT?.dispose();
           combRT = depthRT(w, h, THREE.FloatType, THREE.DepthFormat);
-          farRT = depthRT(w, h, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
-          earthRT = depthRT(w, h, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
+          // blitFramebuffer needs the same depth format as the main buffer (float when ?rz=1)
+          const dT = r.capabilities.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedInt248Type;
+          farRT = depthRT(w, h, dT, THREE.DepthStencilFormat);
+          earthRT = depthRT(w, h, dT, THREE.DepthStencilFormat);
           r.setRenderTarget(farRT);
           r.setRenderTarget(earthRT);
           farOK = earthOK = false;
@@ -298,8 +308,8 @@
             const rw = rb ? rb.width : 64, rh = rb ? rb.height : 64;
             combRT?.dispose(); farRT?.dispose(); earthRT?.dispose();
             combRT = depthRT(rw, rh, THREE.FloatType, THREE.DepthFormat);
-            farRT = depthRT(rw, rh, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
-            earthRT = depthRT(rw, rh, THREE.UnsignedInt248Type, THREE.DepthStencilFormat);
+            farRT = depthRT(rw, rh, (renderer.capabilities.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedInt248Type), THREE.DepthStencilFormat);
+            earthRT = depthRT(rw, rh, (renderer.capabilities.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedInt248Type), THREE.DepthStencilFormat);
             renderer.setRenderTarget(farRT);
             renderer.setRenderTarget(earthRT);
             renderer.setRenderTarget(combRT);

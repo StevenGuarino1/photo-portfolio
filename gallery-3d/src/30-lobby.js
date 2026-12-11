@@ -2034,9 +2034,17 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       reflPlane.setFromNormalAndCoplanarPoint(reflN, reflP).applyMatrix4(vc.matrixWorldInverse);
       reflClip.set(reflPlane.normal.x, reflPlane.normal.y, reflPlane.normal.z, reflPlane.constant);
       const pm = vc.projectionMatrix.elements;
-      reflQ.set((Math.sign(reflClip.x) + pm[8]) / pm[0], (Math.sign(reflClip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
-      reflClip.multiplyScalar(2 / reflClip.dot(reflQ));
-      pm[2] = reflClip.x; pm[6] = reflClip.y; pm[10] = reflClip.z + 1; pm[14] = reflClip.w;
+      if (renderer.capabilities.reversedDepthBuffer) {
+        // (Claude 12-10, ?rz=1) oblique near plane for reversed [0,1] depth: the near plane (depth 1) becomes the
+        // lake plane; the far plane passes through the far frustum corner q on the clip plane's side.
+        reflQ.set(Math.sign(reflClip.x), Math.sign(reflClip.y), 0, 1).applyMatrix4(camera.projectionMatrixInverse);
+        const a = -reflQ.z / reflClip.dot(reflQ);
+        pm[2] = -a * reflClip.x; pm[6] = -a * reflClip.y; pm[10] = -1 - a * reflClip.z; pm[14] = -a * reflClip.w;
+      } else {
+        reflQ.set((Math.sign(reflClip.x) + pm[8]) / pm[0], (Math.sign(reflClip.y) + pm[9]) / pm[5], -1, (1 + pm[10]) / pm[14]);
+        reflClip.multiplyScalar(2 / reflClip.dot(reflQ));
+        pm[2] = reflClip.x; pm[6] = reflClip.y; pm[10] = reflClip.z + 1; pm[14] = reflClip.w;
+      }
       vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
       refl.mat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
       reflHidden.length = 0;

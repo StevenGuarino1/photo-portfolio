@@ -135,6 +135,9 @@
       vColor = aColor * bright * vis * limFade * tw * extCol;
       vec4 p = projectionMatrix * modelViewMatrix * vec4(wDir * 99.0, 1.0);
       gl_Position = p.xyww; // far plane, like the sky dome: anything in front hides the star
+      #ifdef USE_REVERSED_DEPTH_BUFFER
+      gl_Position.z = 0.0; // reversed depth: far = 0
+      #endif
       gl_PointSize = pixSize;
     }`;
   const STAR_FRAG = `

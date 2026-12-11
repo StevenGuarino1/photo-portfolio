@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Prop multi-view (vision loop)</title>
+<!-- (Claude 12-11) Renders one parts list from four fixed angles for the vision critique loop
+     (llm/props/vision_loop.py). The script calls window.renderViews(spec) and gets four JPEG data URLs. -->
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
+</script>
+<script src="builder.js"></script>
+</head>
+<body style="margin:0;background:#222">
+<script type="module">
+import * as THREE from "three";
+const W = 640, H = 480;
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(W, H);
+r.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(r.domElement);
+function person() {
+  const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0xd04a3a, roughness: 0.8 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.17, 1.45, 10), m); body.position.y = 0.72; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), m); head.position.y = 1.65; g.add(head);
+  return g;
+}
+window.renderViews = (spec) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xb8c6d4);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 1.5));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(20, 30, 15); scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x8a8d88 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  const g = window.buildProp(THREE, spec);
+  scene.add(g);
+  const box = new THREE.Box3().setFromObject(g), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const man = person(); man.position.set(box.min.x - 1.2, 0, c.z - size.z * 0.3); scene.add(man);
+  const R = Math.max(size.x, size.y, size.z, 2) * 1.35 + 2;
+  const cam = new THREE.PerspectiveCamera(40, W / H, 0.05, 2000);
+  // front is +z (doors/benches face +z in this format); "below" sits just above the ground looking up
+  const views = [
+    ["three-quarter", [c.x + R * 0.75, c.y + R * 0.55, c.z + R * 0.85], c],
+    ["side", [c.x + R * 1.15, c.y + size.y * 0.1, c.z], c],
+    ["front, low", [c.x + R * 0.15, Math.max(0.6, c.y * 0.4), c.z + R * 1.1], new THREE.Vector3(c.x, c.y + size.y * 0.25, c.z)],
+    ["from below", [c.x + R * 0.35, 0.15, c.z + R * 0.55], new THREE.Vector3(c.x, box.max.y * 0.6, c.z)],
+  ];
+  ground.visible = true;
+  return views.map(([name, p, t]) => {
+    ground.visible = name !== "from below";
+    cam.position.set(...p); cam.lookAt(t); cam.updateProjectionMatrix();
+    r.render(scene, cam);
+    return [name, r.domElement.toDataURL("image/jpeg", 0.9)];
+  });
+};
+window.__ready = true;
+</script>
+</body>
+</html>

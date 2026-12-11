@@ -53,8 +53,52 @@
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize());
     };
 
+    // (Claude 12-11) six-sided solid from 8 corners [bl, br, fl, fr] bottom then top (b = back -z, f = front +z):
+    // flat-shaded, used by wedge and taper. Degenerate faces (a sharp wedge edge) are harmless.
+    const hexa = (grp, c, m) => {
+      const [b0, b1, f0, f1, t0, t1, u0, u1] = c; // bottom: back-left, back-right, front-left, front-right; top same order
+      // each quad wound so its normal points out: bottom -y, top +y, back -z, front +z, left -x, right +x
+      const quads = [[b0, b1, f1, f0], [t0, u0, u1, t1], [b0, t0, t1, b1], [f0, f1, u1, u0], [b0, f0, u0, t0], [b1, t1, u1, f1]];
+      const pos = [];
+      for (const [a, b, cc, d] of quads) pos.push(...a, ...b, ...cc, ...a, ...cc, ...d);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
+      return put(grp, geo, m);
+    };
     const T = {
-      box(g, p, m) { const [w, h, d] = p.size; box(g, w, h, d, m, 0, 0, 0); },
+      box(g, p, m) {
+        const [w, h, d] = p.size, b = Math.min(p.bevel || 0, w / 2.2, h / 2.2, d / 2.2);
+        if (!(b > 0.005)) { box(g, w, h, d, m, 0, 0, 0); return; }
+        // (Claude 12-11) bevel: chamfered edges (a rounded-rect slab extruded with a 1-step bevel)
+        const s = new THREE.Shape(), iw = w / 2 - b, ih = h / 2 - b;
+        s.moveTo(-iw, -ih); s.lineTo(iw, -ih); s.lineTo(iw, ih); s.lineTo(-iw, ih); s.closePath();
+        const geo = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: p.round ? 3 : 1 });
+        geo.translate(0, h / 2, -(d - 2 * b) / 2); put(g, geo, m);
+      },
+      // (Claude 12-11) doorstop: full height h at the back (-z), front*h at the front (+z) (0 = sharp edge)
+      wedge(g, p, m) {
+        const [w, h, d] = p.size, fh = Math.max(0, Math.min(1, p.front ?? 0)) * h, x = w / 2, z = d / 2;
+        hexa(g, [[-x, 0, -z], [x, 0, -z], [-x, 0, z], [x, 0, z], [-x, h, -z], [x, h, -z], [-x, fh, z], [x, fh, z]], m);
+      },
+      // (Claude 12-11) box whose top face is top:[tw, td], moved by shift:[x, z] (hulls, plinths, pyramid frusta)
+      taper(g, p, m) {
+        const [w, h, d] = p.size, [tw, td] = p.top || [w * 0.5, d * 0.5], [sx, sz] = p.shift || [0, 0];
+        const x = w / 2, z = d / 2, a = tw / 2, c = td / 2;
+        hexa(g, [[-x, 0, -z], [x, 0, -z], [-x, 0, z], [x, 0, z], [sx - a, h, sz - c], [sx + a, h, sz - c], [sx - a, h, sz + c], [sx + a, h, sz + c]], m);
+      },
+      // (Claude 12-11) the SIDE outline [[z, y], ...] (metres, z forward, y up) given width w along x
+      extrude(g, p, m) {
+        const pts = p.points, w = p.w, b = Math.min(p.bevel || 0, w / 3);
+        const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]);
+        s.closePath();
+        const geo = new THREE.ExtrudeGeometry(s, b > 0.005
+          ? { depth: w - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: 0, bevelSegments: 1 }
+          : { depth: w, bevelEnabled: false });
+        // shape plane (u = z, v = y), extruded along +z -> turn so the extrusion runs along x and u becomes z
+        geo.rotateY(-Math.PI / 2); geo.translate(b > 0.005 ? (w - 2 * b) / 2 : w / 2, 0, 0);
+        put(g, geo, m);
+      },
       cyl(g, p, m) {
         const [rt, rb] = Array.isArray(p.r) ? p.r : [p.r, p.r];
         put(g, new THREE.CylinderGeometry(rt, rb, p.h, p.seg || 20), m, 0, p.h / 2, 0);

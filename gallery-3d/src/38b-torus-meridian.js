@@ -70,7 +70,8 @@
           const t = k / stepsPerSeg, t2 = t * t, t3 = t2 * t;
           const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
           const z = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-          const h = 0.5 * ((2 * p1[2]) + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3);
+          const hRaw = 0.5 * ((2 * p1[2]) + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3);
+          const h = Math.max(Math.min(p1[2], p2[2]), Math.min(Math.max(p1[2], p2[2]), hRaw));
           out.push([x, z, h]);
         }
       }
@@ -518,6 +519,10 @@
     // ====================================================================
     // 3. PARKING COURTS (P1-P5), P3 LIVING-ROOF PERGOLA & 2 HILLSIDE GLASS LIFTS
     // ====================================================================
+    const awnings = [], cafeSets = [], shadeCanopies = [], flyerPads = [];
+    const tramShelters = [], routeTotems = [], bollards = [], plazaPlanters = [], plazaBenches = [];
+    const crosswalks = [], shrubs = [], cypresses = [], pedestrians = [];
+
     // P1 Med-Bay/Sail Courtyard Lot & P2 Twin-Blade/School Lot (Tree-shaded stone parking bays!)
     for (const [px, pz, pw, pd] of [[560, -182, 58, 34], [1102, -182, 58, 34]]) {
       const pg = placeGroup(px, pz, 0.14, 0);
@@ -538,14 +543,32 @@
     for (const [bayX, bw] of [[644, 92], [754, 96], [864, 92]]) {
       const pg = placeGroup(bayX, 208, 0.16, 0);
       const base = new THREE.Mesh(new THREE.BoxGeometry(bw + 16, 0.24, 34).translate(0, 0.12, 0), mats.road);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.65, 30).translate(0, 4.4, 0), mats.oak);
-      const green = new THREE.Mesh(new THREE.BoxGeometry(bw - 3, 0.55, 27).translate(0, 4.95, 0), mats.heroGreen);
-      base.receiveShadow = roof.castShadow = roof.receiveShadow = green.receiveShadow = true;
-      regMesh(base, 0, pg); regMesh(roof, 0, pg); regMesh(green, 0, pg);
-      for (const cx of [-bw * 0.42, 0, bw * 0.42]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(bw + 18, 0.32, 36).translate(0, 0.04, 0), mats.travertine);
+      // Slatted cedar pergola trellis + warm recessed lighting strip + raised planted garden planters on roof!
+      const pOak = [
+        boxPart(bw + 2, 0.52, 2.2, 0, 4.45, -13.5),
+        boxPart(bw + 2, 0.52, 2.2, 0, 4.45, 13.5),
+        boxPart(bw - 2, 0.36, 22, 0, 4.55, 0),
+      ];
+      for (let rx = -bw * 0.46; rx <= bw * 0.46; rx += 6.5) {
+        pOak.push(boxPart(0.45, 0.48, 30.5, rx, 4.25, 0));
+      }
+      const roof = new THREE.Mesh(mergeGeometries(pOak), mats.oak);
+      const green = new THREE.Mesh(new THREE.BoxGeometry(bw - 6, 0.42, 19).translate(0, 4.92, 0), mats.heroGreen);
+      const uGlow = new THREE.Mesh(new THREE.BoxGeometry(bw - 10, 0.16, 0.65).translate(0, 4.18, 0), mats.lampGlow);
+      base.receiveShadow = curb.receiveShadow = roof.castShadow = roof.receiveShadow = green.receiveShadow = true;
+      regMesh(curb, 0, pg); regMesh(base, 0, pg); regMesh(roof, 0, pg); regMesh(green, 0, pg); regMesh(uGlow, 0, pg);
+      const colP = [];
+      for (const cx of [-bw * 0.42, -bw * 0.14, bw * 0.14, bw * 0.42]) {
         for (const cz of [-12, 12]) {
-          regMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.4, 6).translate(cx, 2.2, cz), mats.travertine), 0, pg);
+          colP.push(cylPart(0.36, 0.44, 4.2, 6, cx, 2.1, cz));
+          colP.push(boxPart(1.1, 0.35, 1.1, cx, 4.15, cz));
         }
+      }
+      const colM = new THREE.Mesh(mergeGeometries(colP), mats.travertine);
+      colM.castShadow = true; regMesh(colM, 0, pg);
+      for (let sx = -bw * 0.36; sx <= bw * 0.36; sx += 18) {
+        shrubs.push({ th: xToTh(bayX + sx), z: 208 + (sx % 36 === 0 ? -5 : 5), h: 5.15, s: 1.15, col: pick(palFlower) });
       }
     }
 
@@ -587,9 +610,6 @@
     // ====================================================================
     // 4. SHARED COLLECTORS, GATEWAYS, AMPHITHEATER, BESPOKE HEROES & LIVED-IN FILL
     // ====================================================================
-    const awnings = [], cafeSets = [], shadeCanopies = [], flyerPads = [];
-    const tramShelters = [], routeTotems = [], bollards = [], plazaPlanters = [], plazaBenches = [];
-    const crosswalks = [], shrubs = [], cypresses = [], pedestrians = [];
 
     // 4A. Westgate Arrival Arch (x = 95, 38 m tall sculpted gateway!) + Welcome Hall
     {

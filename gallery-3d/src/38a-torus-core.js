@@ -142,22 +142,23 @@
       z *= (1 - Math.max(roundK, merK * 0.68));
 
       // Elevation profile h (smoothly drives up onto bridges, viaducts, hills & cliffside ledges!)
-      let h = 0.08;
+      // Base 0.30 m cleanly clears every district park lawn (0.14 m) & stone esplanade (0.20 m) with ZERO z-fighting!
+      let h = 0.30;
       // Cliffside cornice climb in Hanging Terraces (rises cleanly to 10.5 m!)
-      h = Math.max(h, 0.08 + kTerr * 10.4);
-      // Rolling sunlit orchard hill crests in Agri-Terraces (0 -> 8.5 m -> 2 m -> 7.5 m)
-      h = Math.max(h, 0.08 + kAgri * (4.5 + 4.0 * Math.cos((th - 90 * DEG) * 14)));
+      h = Math.max(h, 0.30 + kTerr * 10.2);
+      // Rolling sunlit orchard hill crests in Agri-Terraces (0.3 -> 8.8 m -> 2.3 m -> 7.8 m)
+      h = Math.max(h, 0.30 + kAgri * (4.5 + 4.0 * Math.cos((th - 90 * DEG) * 14)));
       // Elevated glass-canyon viaduct threading Hydro-Stacks (135 deg, 14 m above the grow floors!)
       const kHyd = bell(th, 135 * DEG, 16 * DEG);
-      h = Math.max(h, 0.08 + kHyd * 13.8);
+      h = Math.max(h, 0.30 + kHyd * 13.8);
       // Signature Reservoir Twin-Arch Bridge skimming 6.8 m above the upside-down blue water!
-      h = Math.max(h, 0.08 + kRes * 6.7);
+      h = Math.max(h, 0.30 + kRes * 6.5);
       // Foundry Industrial Overpass swooping 11 m over container yards & under gantry arches!
-      h = Math.max(h, 0.08 + kFnd * 11.2);
+      h = Math.max(h, 0.30 + kFnd * 11.0);
 
-      // Smoothly return to ground plaza level (1.45 m) right at the 6 Spoke Roundabouts & 0.08 m in Meridian Core
+      // Smoothly return to ground plaza level (1.48 m) right at the 6 Spoke Roundabouts & 0.16 m in Meridian Core
       if (roundK > 0.01) h = THREE.MathUtils.lerp(h, 1.48, sm01(0.15, 0.85, roundK));
-      if (merK > 0.01) h = THREE.MathUtils.lerp(h, 0.08, sm01(0.2, 0.9, merK));
+      if (merK > 0.01) h = THREE.MathUtils.lerp(h, 0.16, sm01(0.2, 0.9, merK));
 
       // Half-separation between Eastbound/Westbound carriageways (Districts 1..7):
       //  - Flares smoothly into 52 m circular roundabouts around every Glass Elevator Spire!
@@ -399,6 +400,23 @@
       }
     });
 
+    // Fine sunlit Mediterranean park meadow & terraced lawn texture (replaces giant tree leaves on grass & roofs!)
+    const lawnTex = mkTex(256, 256, (g) => {
+      g.fillStyle = "#5c8546"; g.fillRect(0, 0, 256, 256);
+      let s0 = 8821; const r0 = () => { s0 = (Math.imul(s0, 1664525) + 1013904223) >>> 0; return s0 / 4294967296; };
+      // Subtle sunlit park mowing bands
+      for (let y = 0; y < 256; y += 32) {
+        g.fillStyle = (y / 32) % 2 === 0 ? "rgba(148, 188, 102, 0.14)" : "rgba(44, 74, 34, 0.10)";
+        g.fillRect(0, y, 256, 32);
+      }
+      // Fine grass blades & dappled wildflower/clover grain (reads natural up close AND lush from 3 km!)
+      for (let i = 0; i < 4200; i++) {
+        const x = r0() * 256, y = r0() * 256, sh = r0();
+        g.fillStyle = sh < 0.30 ? "rgba(48, 78, 36, 0.42)" : sh < 0.72 ? "rgba(116, 156, 78, 0.38)" : sh < 0.94 ? "rgba(154, 188, 106, 0.32)" : "rgba(196, 212, 134, 0.24)";
+        g.fillRect(x, y, 2 + r0() * 3, 1.5 + r0() * 2.5);
+      }
+    }, 3, 3);
+
     const barkTex = mkTex(128, 256, (g) => {
       g.fillStyle = "#6c5642"; g.fillRect(0, 0, 128, 256);
       let s0 = 2231; const r0 = () => { s0 = (Math.imul(s0, 1664525) + 1013904223) >>> 0; return s0 / 4294967296; };
@@ -426,10 +444,10 @@
       g.fillStyle = "#000000"; g.fillRect(0, 0, 256, 128);
       let s2 = 4099; const r2 = () => { s2 = (Math.imul(s2, 1664525) + 1013904223) >>> 0; return s2 / 4294967296; };
       for (let row = 0; row < 4; row++) for (let col = 0; col < 20; col++) {
-        const p = r2(); if (p < 0.60) continue;
-        if (p < 0.90) { const lum = Math.floor(150 + r2() * 88); g.fillStyle = `rgb(${lum},${Math.floor(lum * 0.80)},${Math.floor(lum * 0.54)})`; }
-        else { const lum = Math.floor(128 + r2() * 58); g.fillStyle = `rgb(${Math.floor(lum * 0.84)},${Math.floor(lum * 0.90)},${lum})`; }
-        g.fillRect(col * 12.8 + 2, row * 32 + 7, 8.8, 16);
+        const p = r2(); if (p < 0.44) continue;
+        if (p < 0.86) { const lum = Math.floor(175 + r2() * 78); g.fillStyle = `rgb(${lum},${Math.floor(lum * 0.82)},${Math.floor(lum * 0.56)})`; }
+        else { const lum = Math.floor(148 + r2() * 64); g.fillStyle = `rgb(${Math.floor(lum * 0.84)},${Math.floor(lum * 0.92)},${lum})`; }
+        g.fillRect(col * 12.8 + 1.8, row * 32 + 6, 9.2, 18);
       }
     });
 
@@ -475,7 +493,7 @@
       shopfront: torusMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: shopfrontTex, emissive: 0xffd59c, emissiveMap: shopfrontTex, emissiveIntensity: 0.18, roughness: 0.26, metalness: 0.22 }), "torusShopfront7"),
       indBld: torusMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: indFacadeTex, roughness: 0.54, metalness: 0.42 }), "torusIndBld7"),
       foliage: torusMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: leafTex, roughness: 0.80, metalness: 0.02 }), "torusFoliage7"),
-      heroGreen: torusMat(new THREE.MeshStandardMaterial({ color: 0x628c52, map: leafTex, roughness: 0.80, metalness: 0.02 }), "torusHeroGreen7"),
+      heroGreen: torusMat(new THREE.MeshStandardMaterial({ color: 0x86ad6c, map: lawnTex, roughness: 0.84, metalness: 0.02 }), "torusHeroGreen7"),
       glassVault: torusMat(new THREE.MeshStandardMaterial({ color: 0xd8eef4, roughness: 0.12, metalness: 0.16, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide }), "torusGlassVault7", true),
       indProp: torusMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.54, metalness: 0.40 }), "torusIndProp7"),
       person: torusMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.04 }), "torusPerson7"),

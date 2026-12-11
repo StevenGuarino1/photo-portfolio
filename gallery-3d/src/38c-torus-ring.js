@@ -39,9 +39,24 @@
 
     const shared = { trees, greenRoofs, windows, lamps, pools, pick };
 
-    // 1. Build Deep Hero Meridian Core (District 0) & Bespoke Hanging Terraces (District 1)
-    const meridian = TORUS_BUILD_MERIDIAN(ctx, shared);
-    const terraces = (typeof TORUS_BUILD_TERRACES === "function") ? TORUS_BUILD_TERRACES(ctx, shared) : null;
+    // 1. Build ALL 8 Bespoke Stanford Torus Districts!
+    const meridian  = TORUS_BUILD_MERIDIAN(ctx, shared);
+    const terraces  = (typeof TORUS_BUILD_TERRACES  === "function") ? TORUS_BUILD_TERRACES(ctx, shared)  : null;
+    const agri      = (typeof TORUS_BUILD_AGRI      === "function") ? TORUS_BUILD_AGRI(ctx, shared)      : null;
+    const hydro     = (typeof TORUS_BUILD_HYDRO     === "function") ? TORUS_BUILD_HYDRO(ctx, shared)     : null;
+    const reservoir = (typeof TORUS_BUILD_RESERVOIR === "function") ? TORUS_BUILD_RESERVOIR(ctx, shared) : null;
+    const archive   = (typeof TORUS_BUILD_ARCHIVE   === "function") ? TORUS_BUILD_ARCHIVE(ctx, shared)   : null;
+    const foundry   = (typeof TORUS_BUILD_FOUNDRY   === "function") ? TORUS_BUILD_FOUNDRY(ctx, shared)   : null;
+    const westgate  = (typeof TORUS_BUILD_WESTGATE  === "function") ? TORUS_BUILD_WESTGATE(ctx, shared)  : null;
+    const fleet     = (typeof TORUS_BUILD_FLEET     === "function") ? TORUS_BUILD_FLEET(ctx, env)        : null;
+    const bespokeSet = new Set([
+      ...(agri      ? [2] : []),
+      ...(hydro     ? [3] : []),
+      ...(reservoir ? [4] : []),
+      ...(archive   ? [5] : []),
+      ...(foundry   ? [6] : []),
+      ...(westgate  ? [7] : []),
+    ]);
 
     // 2. Build Districts 1..7 around the 13.8 km Scenic Driveable Highway!
     const pushArcology = (th, z, sx, sy, sz, yaw, col, opts = {}) => {
@@ -84,6 +99,7 @@
     };
 
     for (let d = 2; d < N_DIST; d++) {
+      if (bespokeSet.has(d)) continue;
       const dist = CFG.DISTRICTS[d];
       const thC = d * (360 / N_DIST) * DEG;
       const thMin = thC - 21.8 * DEG, thMax = thC + 21.8 * DEG, thSpan = thMax - thMin;
@@ -472,7 +488,7 @@
     setMode(true);
 
     let spinAngle = 0;
-    const dayHaze = new THREE.Color(0x98b3cc), nightHaze = new THREE.Color(0x09101d);
+    const dayHaze = new THREE.Color(0x98b3cc), nightHaze = new THREE.Color(0x16243a);
     const update = (t, dt, nightK) => {
       const d = camera.position.distanceTo(root.position);
       const wantFar = !nav.active && d > Rm + 4200;
@@ -486,11 +502,13 @@
       }
 
       hazeColU.value.copy(dayHaze).lerp(nightHaze, nightK);
-      mats.lampGlow.color.setRGB(1.0, 0.86, 0.65).multiplyScalar(0.22 + nightK * 0.72);
-      mats.shopfront.emissiveIntensity = 0.18 + nightK * 0.72;
-      mats.lampPool.opacity = nightK * 0.78;
+      mats.lampGlow.color.setRGB(1.0, 0.86, 0.65).multiplyScalar(0.28 + nightK * 0.92);
+      mats.shopfront.emissiveIntensity = 0.22 + nightK * 0.96;
+      mats.lampPool.opacity = nightK * 0.90;
       if (lampPoolInst) lampPoolInst.visible = !far && nightK > 0.04;
-      mats.winGlow.opacity = 0.88 * nightK;
+      mats.winGlow.opacity = 0.94 * nightK;
+      mats.hubGlow.opacity = 0.52 + nightK * 0.34;
+      mats.stationGlow.opacity = 0.38 + nightK * 0.38;
       farGlowInst.visible = far && nightK > 0.05;
       if (winInst) winInst.visible = !far && nightK > 0.06;
       mats.beaconRed.color.setRGB(0.85, 0.18, 0.14).multiplyScalar(Math.sin(t * 2.2) > 0.5 ? 1.5 : 0.25);
@@ -508,6 +526,7 @@
         }
       }
       spokeCarBodyInst.instanceMatrix.needsUpdate = spokeCarGlowInst.instanceMatrix.needsUpdate = true;
+      if (fleet) fleet.update(t, nightK);
 
       if (!far) {
         for (let i = 0; i < SHUTTLE_COUNT; i++) {
@@ -519,11 +538,18 @@
         shuttleInst.instanceMatrix.needsUpdate = true;
         meridian.updatePedestrians(t);
         if (terraces) terraces.updatePedestrians(t);
+        if (agri) agri.update(t);
+        if (hydro) hydro.update(t);
+        if (reservoir) reservoir.update(t);
+        if (archive) archive.update(t);
+        if (foundry) foundry.update(t);
+        if (westgate) westgate.update(t);
       }
     };
 
     return {
       CFG, root, center: { x: cx, y: cy, z: cz }, spawn, pad, floor, clearDist, roadProfile,
+      localToWorld, worldToLocal, walkFloorAt, archCeilH, districtAtAngle, qRootY,
       nav, enterNav, toggleSpaceMode, drive, view, setNav,
       get near() { return !far; },
       update,

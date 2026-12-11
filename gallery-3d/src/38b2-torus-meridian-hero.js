@@ -467,6 +467,7 @@
         cafeSets.push({ th: xToTh(mx - 10), z: mz - 18.2, h: 0.24, yaw: 0.3 });
         cafeSets.push({ th: xToTh(mx), z: mz - 18.6, h: 0.24, yaw: -0.2 });
         cafeSets.push({ th: xToTh(mx + 10), z: mz - 18.2, h: 0.24, yaw: 0.5 });
+        windows.push({ th: xToTh(mx), z: mz + 1.5, h: 9.2 + (h - 12.5) * 0.5, sx: 35.0, sy: h - 12.0, sz: 22.0, yaw });
       });
 
       // Open Circular Café Piazza right at the curve apex (x = 745, z = +150)!

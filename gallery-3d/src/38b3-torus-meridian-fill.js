@@ -97,14 +97,22 @@
       regMesh(kFrameI, 0, innerGrp); regMesh(kCoreI, 0, innerGrp);
 
       // 4 Curved Oak & Bronze Pedestrian Footbridges crossing the West & East Water Rills!
-      for (const fx of [625, 720, 1015, 1110]) {
+      // Moved fx = 720 -> 755 so Frame-1 spawn (x = 710) opens cleanly onto Meridian Square without wall blocks!
+      const brRailGeo = mergeGeometries([
+        ...[-2.6, 2.6].flatMap((bx) => [
+          boxPart(0.10, 0.10, 6.8, bx, 1.48, 0),
+          boxPart(0.08, 0.06, 6.8, bx, 1.05, 0),
+          ...[-3.1, -1.0, 1.0, 3.1].map((bz) => cylPart(0.05, 0.06, 0.94, 5, bx, 1.02, bz)),
+        ]),
+      ]);
+      for (const fx of [625, 755, 1015, 1110]) {
         for (const rz of [-8.6, 8.6]) {
           const fg = placeGroup(fx, rz, 0.24, 0);
-          const dk = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.28, 6.8).translate(0, 0.56, 0), mats.oak);
-          dk.castShadow = dk.receiveShadow = true; regMesh(dk, 0, fg);
-          for (const bx of [-2.6, 2.6]) {
-            regMesh(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.92, 6.8).translate(bx, 1.05, 0), mats.bronze), 0, fg);
-          }
+          const dk = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.26, 6.8).translate(0, 0.52, 0), mats.oak);
+          const rl = new THREE.Mesh(brRailGeo, mats.bronze);
+          const ug = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.08, 0.24).translate(0, 0.38, 0), mats.lampGlow);
+          dk.castShadow = dk.receiveShadow = true;
+          regMesh(dk, 0, fg); regMesh(rl, 0, fg); regMesh(ug, 0, fg);
         }
       }
     }

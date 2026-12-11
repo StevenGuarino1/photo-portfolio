@@ -58,7 +58,8 @@
           const t = k / stepsPerSeg, t2 = t * t, t3 = t2 * t;
           const x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
           const z = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-          const h = 0.5 * ((2 * p1[2]) + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3);
+          const hRaw = 0.5 * ((2 * p1[2]) + (-p0[2] + p2[2]) * t + (2 * p0[2] - 5 * p1[2] + 4 * p2[2] - p3[2]) * t2 + (-p0[2] + 3 * p1[2] - 3 * p2[2] + p3[2]) * t3);
+          const h = Math.max(Math.min(p1[2], p2[2]), Math.min(Math.max(p1[2], p2[2]), hRaw));
           out.push([x, z, h]);
         }
       }
@@ -316,11 +317,15 @@
       }
       // 4-Story Stepped Hanging-Garden Residences built DIRECTLY ON TOP of the Arch Tunnel (+40..+84 m)!
       const upper = new THREE.Mesh(new THREE.BoxGeometry(122, 28, 30).translate(0, 30, 0), mats.warmStone);
-      const uGls = new THREE.Mesh(new THREE.BoxGeometry(122.6, 22, 30.6).translate(0, 30, 0), mats.curtainGlass);
+      // Recessed glazing bands framed by warm terracotta/travertine pilasters so the stone architecture dominates!
+      const uGls = new THREE.Mesh(new THREE.BoxGeometry(114, 18, 30.5).translate(0, 30, 0), mats.curtainGlass);
+      const uPiers = [];
+      for (let px = -56; px <= 56; px += 14) uPiers.push(boxPart(3.4, 28.4, 31.2, px, 30, 0));
       const uRoof = new THREE.Mesh(new THREE.BoxGeometry(124, 1.4, 32).translate(0, 44.6, 0), mats.oak);
       const uGrn = new THREE.Mesh(new THREE.BoxGeometry(116, 1.2, 26).translate(0, 45.8, 0), mats.heroGreen);
       upper.castShadow = upper.receiveShadow = true;
-      regMesh(upper, 0, tg); regMesh(uGls, 0, tg); regMesh(uRoof, 0, tg); regMesh(uGrn, 0, tg);
+      regMesh(upper, 0, tg); regMesh(uGls, 0, tg); regMesh(new THREE.Mesh(mergeGeometries(uPiers), mats.travertine), 0, tg);
+      regMesh(uRoof, 0, tg); regMesh(uGrn, 0, tg);
       windows.push({ th: xToTh(tx), z: -244, h: 54, sx: 118, sy: 22, sz: 31, yaw: 0 });
       for (let gx = -42; gx <= 42; gx += 21) {
         trees.push({ th: xToTh(tx + gx), z: -244, h: 70.2, s: 0.95, col: pick(palTree) });
@@ -359,14 +364,20 @@
         const sc = 1 - k * 0.11;
         const tw = t.w * sc, td = t.d * sc;
         const offZ = (t.z > 0 ? 1 : -1) * k * 2.2; // Steps gracefully AWAY from the canyon -> cascading terraced profile!
+        // Recessed glazing core inside warm sculpted travertine/terracotta corner piers & projecting spandrel bands!
         sP.push(boxPart(tw, th, td, 0, ym, offZ));
-        gP.push(boxPart(tw + 0.5, th * 0.78, td + 0.5, 0, ym, offZ));
-        // Deep overhanging warm cedar terrace slab + vertical timber vine-trellis fins!
-        oP.push(boxPart(tw + 3.6, 1.4, td + 4.2, 0, y1, offZ));
-        for (let fx = -tw * 0.42; fx <= tw * 0.42; fx += tw * 0.21) {
-          oP.push(boxPart(0.75, th * 0.92, 1.8, fx, ym, offZ + (t.z > 0 ? -td * 0.52 : td * 0.52)));
+        for (const cx of [-tw * 0.44, tw * 0.44]) for (const cz of [-td * 0.44, td * 0.44]) {
+          sP.push(boxPart(tw * 0.16, th + 0.4, td * 0.18, cx, ym, offZ + cz));
         }
-        grP.push(boxPart(tw + 1.8, 1.1, td + 2.2, 0, y1 + 1.1, offZ));
+        sP.push(boxPart(tw + 2.2, 1.8, td + 2.2, 0, y0 + th * 0.5, offZ));
+        gP.push(boxPart(tw * 0.86, th * 0.72, td + 0.55, 0, ym, offZ));
+        gP.push(boxPart(tw + 0.55, th * 0.72, td * 0.82, 0, ym, offZ));
+        // Deep overhanging warm cedar terrace slab + vertical timber vine-trellis fins!
+        oP.push(boxPart(tw + 4.0, 1.6, td + 4.4, 0, y1, offZ));
+        for (let fx = -tw * 0.40; fx <= tw * 0.40; fx += tw * 0.20) {
+          oP.push(boxPart(0.85, th * 0.92, 2.2, fx, ym, offZ + (t.z > 0 ? -td * 0.53 : td * 0.53)));
+        }
+        grP.push(boxPart(tw + 2.0, 1.1, td + 2.4, 0, y1 + 1.15, offZ));
         if (k < nTiers - 1) {
           const tz = t.z + offZ + (t.z > 0 ? -td * 0.46 : td * 0.46);
           trees.push({ th: xToTh(t.x - tw * 0.26), z: tz, h: y1 + 1.6, s: 0.78, col: pick(palTree) });
@@ -407,12 +418,19 @@
         const [rx, rz, rh] = sPts[i];
         trees.push({ th: xToTh(rx), z: rz, h: rh + 0.25, s: 0.74, col: pick(palTree) });
       }
-      // Sky-Arch 2 (+118 m): Twin Mid-Air Waterfalls pouring straight down into Cascade Lagoon + H6 Flyer Pad!
+      // Sky-Arch 2 (+118 m): Twin Mid-Air Waterfalls with sculpted spillway troughs & glowing lagoon mist plunge rings!
       if (sa.waterfall) {
         const wg = placeGroup(sa.pMid[0], sa.pMid[1], 0, 0);
         for (const wz of [-16, 16]) {
-          regMesh(new THREE.Mesh(new THREE.BoxGeometry(5.2, 124, 1.4).translate(0, 62, wz), mats.water), 1, wg);
-          regMesh(new THREE.Mesh(new THREE.BoxGeometry(5.6, 124, 0.4).translate(0, 62, wz + 0.8), mats.stationGlow), 1, wg);
+          // Cantilevered bronze/stone spillway weir at the top of the waterfall
+          regMesh(new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.2, 4.4).translate(0, sa.pMid[2] - 1.2, wz), mats.travertine), 0, wg);
+          regMesh(new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.5, 4.8).translate(0, sa.pMid[2] - 0.1, wz), mats.bronze), 0, wg);
+          // Multi-layered tapering shimmering water veil + luminous mist plume
+          regMesh(new THREE.Mesh(new THREE.CylinderGeometry(2.1, 3.8, sa.pMid[2] - 1.5, 10).scale(1.15, 1, 0.42).translate(0, sa.pMid[2] * 0.5, wz), mats.water), 1, wg);
+          regMesh(new THREE.Mesh(new THREE.CylinderGeometry(1.4, 4.6, sa.pMid[2] - 2.0, 10).scale(1.15, 1, 0.36).translate(0, sa.pMid[2] * 0.5, wz + 0.6), mats.stationGlow), 1, wg);
+          // Concentric foaming plunge-pool splash rings where the falls hit Cascade Lagoon!
+          regMesh(new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.9, 6, 20).rotateX(Math.PI * 0.5).translate(0, 0.95, wz), mats.stationGlow), 1, wg);
+          regMesh(new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.45, 6, 24).rotateX(Math.PI * 0.5).translate(0, 0.65, wz), mats.hubGlow), 1, wg);
         }
         addFlyerPad(wg, 0, sa.pMid[2] + 0.6, 0, 14.5, sa.pMid[0], sa.pMid[1], sa.pMid[2] + 0.6, 0);
       }
@@ -447,26 +465,38 @@
 
     // 5B. 44 Dense Stepped Terracotta & Cedar Canyon Courtyard Blocks packing BOTH flanks of the valley!
     {
+      // Warm Amalfi Terracotta/Sandstone masonry massing with RECESSED window bays so warm stone colors dominate!
       const blkStone = mergeGeometries([
         boxPart(34, 10, 26, 0, 5, 0),
         boxPart(28, 12, 22, -2, 16, 0),
         boxPart(22, 10, 17, -4, 27, 0),
-        boxPart(35.2, 0.8, 27.2, 0, 10.2, 0),
-        boxPart(29.5, 0.8, 23.5, -2, 22.2, 0),
+        // Projecting stone cornice bands + corner masonry piers framing recessed loggia windows
+        boxPart(35.6, 1.1, 27.6, 0, 10.3, 0),
+        boxPart(29.8, 1.1, 23.8, -2, 22.3, 0),
+        boxPart(23.6, 1.0, 18.6, -4, 32.1, 0),
+        boxPart(5.2, 12.2, 22.8, -13.6, 16, 0),
+        boxPart(5.2, 12.2, 22.8, 9.6, 16, 0),
+        boxPart(4.6, 10.2, 17.8, -12.8, 27, 0),
+        boxPart(4.6, 10.2, 17.8, 4.8, 27, 0),
       ]);
       const blkShop = boxPart(34.5, 6.2, 26.5, 0, 3.2, 0);
+      // Recessed framed window ribbons (leaves warm terracotta corners, stringcourses & top parapets proudly visible!)
       const blkGlass = mergeGeometries([
-        boxPart(28.5, 9.8, 22.5, -2, 16.0, 0),
-        boxPart(22.5, 8.0, 17.5, -4, 27.0, 0),
+        boxPart(18.5, 7.2, 22.4, -2, 16.0, 0),
+        boxPart(28.4, 7.2, 14.5, -2, 16.0, 0),
+        boxPart(13.5, 6.2, 17.4, -4, 27.0, 0),
+        boxPart(22.4, 6.2, 10.8, -4, 27.0, 0),
       ]);
       const blkOak = mergeGeometries([
-        boxPart(30, 0.45, 24, -2, 22.6, 0),
-        boxPart(23, 0.45, 18.5, -4, 32.3, 0),
-        boxPart(16, 0.35, 12, -4, 35.4, 0),
+        boxPart(30.6, 0.55, 24.4, -2, 22.8, 0),
+        boxPart(23.8, 0.55, 19.0, -4, 32.5, 0),
+        boxPart(16.5, 0.40, 12.5, -4, 35.6, 0),
+        cylPart(0.22, 0.24, 3.2, 5, -11, 34.0, -5), cylPart(0.22, 0.24, 3.2, 5, 3, 34.0, -5),
+        cylPart(0.22, 0.24, 3.2, 5, -11, 34.0, 5), cylPart(0.22, 0.24, 3.2, 5, 3, 34.0, 5),
       ]);
       const blkGreen = mergeGeometries([
-        boxPart(10, 0.9, 20, 10, 10.8, 0),
-        boxPart(20, 0.9, 15, -4, 32.9, 0),
+        boxPart(10, 0.9, 20, 10, 11.1, 0),
+        boxPart(20, 0.9, 15, -4, 33.1, 0),
       ]);
 
       const valleyBlocks = [

@@ -3475,25 +3475,28 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
     })();
 
     const landerGemini = makeGeminiLander({ R, me, toast, floor, PAD, home: { x: -5, z: -13, yaw: 0.35 }, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
-    // The Wedge (12-07): with ?wedge=1 it replaces both landers (they're hidden and never posed).
-    // If its code throws while starting, the game carries on with the landers and logs why.
+    // The Dart Wedge GT Cruiser & Space Rig (default vehicle; pass ?lander=1 for legacy landers, ?wedge=old for old wedge)
     const wedge = (() => {
-      if (!/[?&]wedge=1/.test(location.search)) return null;
+      if (/[?&]lander=1/.test(location.search)) return null;
       try {
         const baseWorld = makeWedgeWorld({ C: skyCity.C, floor });
         const startAtTorus = !!torus && !/[?&](skycity=1|torus=0|island=1|spawn=)/.test(location.search);
         const world = startAtTorus ? { ...baseWorld, pad: () => torus.pad(), cityTop: torus.center.y + 3000 } : baseWorld;
-        const w = makeWedge({ R, me, toast, world, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
+        const useOld = /[?&]wedge=old/.test(location.search);
+        const w = (!useOld && typeof makeDartWedge === 'function')
+          ? makeDartWedge({ R, me, toast, world, torus, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) })
+          : makeWedge({ R, me, toast, world, night: () => smooth(-WX.sunAt(todNow).y, -0.05, 0.15) });
         for (const l of [landerOurs, landerGemini]) if (l.root) l.root.visible = false;
         return w;
-      } catch (e) { console.error("Wedge failed to start; keeping the landers", e); return null; }
+      } catch (e) { console.error("Dart Wedge failed to start; keeping the landers", e); return null; }
     })();
     const lander = wedge ? {
       get st() { return wedge.st; }, get root() { return wedge.root; }, both: [wedge],
-      // the lobby treats "flying" as "has the camera"; for the Wedge that's whenever you're aboard
+      // the lobby treats "flying" as "has the camera"; for the Dart Wedge that's whenever you're aboard
       pose: (t, dt) => { wedge.pose(t, dt); wedge.st.flying = wedge.st.seated; },
       ladder: () => wedge.ladder(), label: () => wedge.label(),
-      hud: (show) => wedge.hud(show), board: () => wedge.board(), engage() {},
+      hud: (show) => wedge.hud(show), board: () => wedge.board(),
+      summonAndBoard: () => wedge.summonAndBoard?.(), engage() {},
       drive: (dt, input) => wedge.drive(dt, input), view: () => wedge.view(),
       toggleSeat: null, sitDown() {}, standUp() {}, onKey: (code) => wedge.onKey?.(code), isWedge: true,
     } : (() => {
@@ -3680,8 +3683,8 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       car.update(t, dt, here === R.reg);
       {
         const ls = lander.st, atLadder = lander.ladder(), was = ls.near;
-        ls.near = !ls.flying && here === R.reg && Math.hypot(me.x - atLadder.x, me.z - atLadder.z) < 3.2 && Math.abs(me.y - ls.pos.y) < 2.5;
-        if (ls.near && !was) toast("Lander", TOUCH ? "Tap Climb in" : "Press F to climb the ladder in");
+        ls.near = !ls.flying && here === R.reg && Math.hypot(me.x - atLadder.x, me.z - atLadder.z) < 4.2 && Math.abs(me.y - ls.pos.y) < 3.0;
+        if (ls.near && !was) toast(lander.isWedge ? "Dart Wedge" : "Lander", lander.isWedge ? (TOUCH ? "Tap Board Dart Wedge" : "Press F to board · J anywhere to summon") : (TOUCH ? "Tap Climb in" : "Press F to climb the ladder in"));
         const label = ls.flying || ls.near ? lander.label() : car.label;
         if (here === R.reg && (roomActionBtn.hidden !== !label || (label && roomActionBtn.textContent !== label))) { roomActionBtn.hidden = !label; if (label) roomActionBtn.textContent = label; }
         lander.hud(ls.flying && ls.climb <= 0 && ls.seated && here === R.reg && (lander.isWedge || ls.view === 1));
@@ -3826,6 +3829,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
       action: { label: "Climb in", run: () => (car.st.driving || car.st.near ? car.board() : lander.board()) },
       onKey(code) {
         if (code === "KeyF") { if (car.st.driving || car.st.near) car.board(); else lander.board(); }
+        if (code === "KeyJ" && lander.summonAndBoard && !car.st.driving) lander.summonAndBoard();
         if (code === "KeyV" && car.st.driving) car.st.view = 1 - car.st.view;
         if (code === "KeyR" && car.st.driving) car.reset(false);
         if (lander.isWedge) { if (lander.st.seated && !car.st.driving) lander.onKey(code); }   // V view, R reset, Z assist

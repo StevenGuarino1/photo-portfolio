@@ -26,7 +26,7 @@ flags = set(a for a in sys.argv[1:] if a.startswith("--"))
 TAG = args[0] if len(args) > 0 else "latest"
 TIER = args[1] if len(args) > 1 else "ultra"
 USE_RZ = "--rz" in flags
-ONLY = {f.lstrip("-") for f in flags if f in ("--meridian", "--road", "--spire", "--night", "--terraces")}
+ONLY = {f.lstrip("-") for f in flags if f in ("--meridian", "--road", "--spire", "--night", "--terraces", "--ring")}
 
 OUT = os.path.join(HERE, "shots", "torus", TAG)
 os.makedirs(OUT, exist_ok=True)
@@ -97,8 +97,8 @@ try:
         page.eval("window.__app.WX.setTime(15.6)")
         d1c = 45.0 * math.pi / 180.0
         # 08: High Aerial Overview of District 1 Hanging Terraces (Spoke 1 -> Cascade Gorge -> 3 Sky-Arches!)
-        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c - 0.24}, -40, 175, -0.05, -0.18, true)")
-        time.sleep(2.5)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c - 0.22}, -35, 145, -0.05, -0.18, true)")
+        time.sleep(3.5)
         page.shot(os.path.join(OUT, "08-terraces-overview-day.png"))
 
         # 09: Mid-Canyon Flight toward the +118 m Sky-Waterfall Arch, Cascade Lagoon & Terraced Towers!
@@ -115,6 +115,39 @@ try:
         page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c + 0.03}, 78, 8, -0.45, 0.26, true)")
         time.sleep(2.5)
         page.shot(os.path.join(OUT, "11-terraces-village-lagoon.png"))
+
+    if want("ring"):
+        page.eval("window.__app.WX.setTime(15.6)")
+        deg = math.pi / 180.0
+        # 12: D2 Sunward Agri-Terraces (Conservatories, Vineyards, Canals, Spoke 2 Hub)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({78 * deg}, -35, 85, 0.0, -0.16, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "12-d2-agri-terraces.png"))
+
+        # 13: D3 Hydro-Stacks & Freight Spoke (Vertical Bio-Towers, +14m Viaduct, Elevated Pipe-Bridges)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({122 * deg}, 0, 58, 0.0, -0.06, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "13-d3-hydro-stacks.png"))
+
+        # 14: D4 Deep Reservoir & Forest Reserve (Fjord Islands, Eco-Lodge, Waterfalls, Twin-Arch Bridge)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({167 * deg}, -25, 78, 0.04, -0.16, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "14-d4-deep-reservoir.png"))
+
+        # 15: D5 North Commons & Earth Archive (Rotunda, Armillary Core, Observatory Spire, Campus Quads)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({215 * deg}, -15, 88, 0.0, -0.16, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "15-d5-earth-archive.png"))
+
+        # 16: D6 The Foundry & Hull Works (Straddling Gantry Cranes, 92m Orbital Shuttle Drydock, Cathedrals)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({256 * deg}, 20, 68, 0.06, -0.14, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "16-d6-foundry-shipworks.png"))
+
+        # 17: D7 Westgate Crew Quarter (Night-Market Arcade, Sports Commons, Warm Superblocks -> Meridian Gate)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({304 * deg}, 15, 76, 0.0, -0.16, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "17-d7-westgate-quarter.png"))
 
     if want("night"):
         page.eval("window.__app.WX.setTime(22.2)")

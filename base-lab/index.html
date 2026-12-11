@@ -121,10 +121,10 @@ function build(spec) {
 
 // Fixed views for the headless script (camera numbers in metres, target y)
 const VIEWS = {
-  "side":          { p: [15500, -600, 0], t: [0, -700, 0] },
-  "three-quarter": { p: [10000, 4000, 10000], t: [0, -700, 0] },
-  "from-below":    { p: [7500, -6500, 6500], t: [0, -1000, 0] },
-  "street-under":  { p: [3400, -350, 2400], t: [0, -1500, 0] },
+  "side":          { p: [10500, -300, 0], t: [0, -350, 0] },
+  "sketch-angle":  { p: [7200, 1800, 6200], t: [0, -400, 0] },
+  "from-below":    { p: [6200, -5200, 5200], t: [0, -900, 0] },
+  "close-wall":    { p: [5600, -250, 2600], t: [2900, -750, 0] },
 };
 window.renderViews = (spec) => {
   const info = build(spec);

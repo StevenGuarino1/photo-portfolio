@@ -1,7 +1,7 @@
 """Render the Sky City base booster (base-lab/spec.json) from four fixed views, headless.
 
 Usage:  python -I base-lab/base_lab.py [TAG]
-Writes base-lab/shots/<TAG>/{side,three-quarter,from-below,street-under}.jpg and a 2x2 sheet.jpg.
+Writes base-lab/shots/<TAG>/{side,sketch-angle,from-below,close-wall}.jpg and a 2x2 sheet.jpg.
 (Claude 12-11) Edit spec.json and rerun; ~10 s a round.
 """
 import base64

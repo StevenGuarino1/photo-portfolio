@@ -1,25 +1,30 @@
 {
-  "_note": "Sky City base booster, rough shapes v1 (Claude 12-11). Metres. y=0 is city ground; dome radius 2500. Set \"off\": true on a part to hide it.",
+  "_note": "Sky City base v2 (Claude 12-11), from Steven's sketch: the dome sits on a thick, wide industrial band that sticks out past it, with big chunky blocks bolted round the wall (some hanging below, stepped clusters). Metres; y=0 is city ground; dome radius 2500. \"off\": true hides a part.",
   "city": {
     "domeR": 2500, "domeH": 1300, "lipY": -320,
     "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
   },
   "parts": [
-    { "name": "collar", "type": "lathe", "color": "#5a626c",
-      "pts": [[0, -540], [1350, -540], [1500, -620], [1500, -780], [0, -780]] },
-    { "name": "body", "type": "lathe", "color": "#6c747d",
-      "pts": [[1500, -780], [1650, -900], [1800, -1150], [1850, -1400], [0, -1400]] },
-    { "name": "flare skirt", "type": "lathe", "color": "#4d545c",
-      "pts": [[1850, -1400], [2150, -1600], [2700, -1820], [3300, -1980], [3450, -2060], [3450, -2180], [2400, -2180], [2200, -2060], [0, -2060]] },
-    { "name": "belt", "type": "torus", "color": "#3c424a", "r": 1830, "tube": 70, "y": -1150 },
-    { "name": "rim band", "type": "torus", "color": "#2f343b", "r": 3440, "tube": 90, "y": -2120 },
-    { "name": "big fins", "type": "fins", "color": "#80878f", "n": 8, "phase": 0.39,
-      "r0": 1400, "r1Top": 1620, "r1Bot": 3500, "y0": -620, "y1": -2100, "t": 140 },
-    { "name": "skirt pods", "type": "ring", "color": "#565d66", "n": 16, "phase": 0.2,
-      "rr": 2650, "y": -1860, "w": 260, "h": 200, "d": 420 },
-    { "name": "rim bells", "type": "bells", "color": "#2a2e33", "n": 16, "phase": 0.2,
-      "rr": 2900, "y": -2180, "rTop": 170, "rBot": 300, "h": 420, "flame": 700 },
-    { "name": "main bell", "type": "bells", "color": "#24282d", "n": 1,
-      "rr": 0, "y": -2060, "rTop": 650, "rBot": 1150, "h": 650, "flame": 1400 }
+    { "name": "band", "type": "lathe", "color": "#6a7178",
+      "pts": [[2480, -280], [3150, -280], [3220, -340], [3300, -1150], [3400, -1220], [3400, -1320], [2800, -1320], [1600, -1380], [0, -1380]] },
+    { "name": "band top edge", "type": "torus", "color": "#4a5057", "r": 3160, "tube": 55, "y": -285 },
+    { "name": "band foot", "type": "torus", "color": "#3a3f45", "r": 3390, "tube": 75, "y": -1280 },
+
+    { "name": "square blocks", "type": "ring", "color": "#575e66", "n": 7, "phase": 0.0,
+      "rr": 3420, "y": -800, "w": 620, "h": 560, "d": 420 },
+    { "name": "tall slabs", "type": "ring", "color": "#7b828a", "n": 7, "phase": 0.449,
+      "rr": 3400, "y": -720, "w": 240, "h": 800, "d": 380 },
+    { "name": "hanging wedges", "type": "fins", "color": "#4c535a", "n": 4, "phase": 0.22,
+      "r0": 3100, "r1Top": 3480, "r1Bot": 3750, "y0": -560, "y1": -1550, "t": 560 },
+
+    { "name": "step cluster 1", "type": "ring", "color": "#646b73", "n": 3, "phase": 1.05,
+      "rr": 3480, "y": -820, "w": 520, "h": 820, "d": 480 },
+    { "name": "step cluster 2", "type": "ring", "color": "#5a6168", "n": 3, "phase": 1.05,
+      "rr": 3820, "y": -960, "w": 420, "h": 540, "d": 340 },
+    { "name": "step cluster 3", "type": "ring", "color": "#50575e", "n": 3, "phase": 1.05,
+      "rr": 4080, "y": -1070, "w": 320, "h": 320, "d": 280 },
+
+    { "name": "underside bells", "type": "bells", "color": "#2a2e33", "n": 8, "phase": 0.2, "off": true,
+      "rr": 2200, "y": -1380, "rTop": 160, "rBot": 260, "h": 300, "flame": 500 }
   ]
 }

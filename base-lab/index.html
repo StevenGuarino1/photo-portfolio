@@ -35,6 +35,58 @@ const mats = {};
 const mat = (c) => (mats[c] ||= new THREE.MeshStandardMaterial({ color: new THREE.Color(c), roughness: 0.6, metalness: 0.35, side: THREE.DoubleSide }));
 const glow = (c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c), transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
 
+// ---- Booster fire (12-11, Steven: "a couple simple options"). One shader, three looks (uMode):
+//  1 steady burn: long square flame, white-hot at the mouth -> orange -> clear, streaks flowing down, flicker
+//  2 pulse drive: shorter flame with bright bands (shock diamonds) + a throttle wave chasing round the ring
+//  3 idle hover:  short soft heat glow, slow breathing; keeps the view down clear
+// Palette matches the game's booster fire (33s-boosters.js fireColorFn: white-yellow core -> orange).
+const FIRE = { uTime: { value: 0 }, uMode: { value: 0 } };
+const FIRE_VS = `
+uniform float uTime; uniform float uMode; uniform float uSeed; uniform float uAng;
+varying float vV; varying vec2 vUV; varying float vK;
+void main() {
+  vUV = uv; vV = 1.0 - uv.y;                          // 0 at the nozzle mouth, 1 at the tail
+  float k = 1.0;
+  if (uMode < 1.5) k = 0.9 + 0.1 * sin(uTime * 11.0 + uSeed * 7.0) + 0.05 * sin(uTime * 23.0 + uSeed * 3.0);
+  else if (uMode < 2.5) k = 0.62 + 0.38 * (0.5 + 0.5 * sin(uTime * 2.4 - uAng * 2.0));
+  else k = 0.85 + 0.15 * sin(uTime * 1.3 + uSeed * 5.0);
+  vK = k;
+  vec3 p = position; p.y *= k;                          // flame length breathes with k (geometry hangs from y=0)
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+const FIRE_FS = `
+uniform float uTime; uniform float uMode; uniform float uSeed;
+varying float vV; varying vec2 vUV; varying float vK;
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  float v = vV;
+  vec3 hot = vec3(1.0, 0.96, 0.85), mid = vec3(1.0, 0.68, 0.23), tail = vec3(0.9, 0.25, 0.05);
+  vec3 col = v < 0.1 ? mix(hot, mid, v / 0.1) : mix(mid, tail, clamp((v - 0.1) / 0.6, 0.0, 1.0));
+  float a;
+  if (uMode < 1.5) {
+    float s = vnoise(vec2(vUV.x * 8.0 + uSeed * 13.0, v * 4.0 - uTime * 3.2)) * 0.6 + vnoise(vec2(vUV.x * 19.0, v * 9.0 - uTime * 5.0)) * 0.4;
+    a = pow(1.0 - v, 1.1) * (0.35 + 0.85 * smoothstep(0.2, 0.8, s));
+  } else if (uMode < 2.5) {
+    float bands = 0.5 + 0.5 * pow(0.5 + 0.5 * cos(v * 6.2832 * 5.0), 3.0);
+    float s = vnoise(vec2(vUV.x * 10.0 + uSeed * 9.0, v * 6.0 - uTime * 6.0));
+    a = pow(1.0 - v, 1.3) * bands * (0.7 + 0.3 * s) * (0.55 + 0.45 * vK);
+    col = mix(col, hot, 0.35 * bands * (1.0 - v));
+  } else {
+    a = pow(1.0 - v, 2.2) * (0.55 + 0.45 * vK);
+  }
+  a = clamp(a, 0.0, 1.0);
+  gl_FragColor = vec4(col * a * 1.15, a * 0.75);       // premultiplied: glows AND covers the bright sky a bit, so it stays orange
+}`;
+const fireMat = (seed, ang) => new THREE.ShaderMaterial({
+  uniforms: { uTime: FIRE.uTime, uMode: FIRE.uMode, uSeed: { value: seed }, uAng: { value: ang } },
+  vertexShader: FIRE_VS, fragmentShader: FIRE_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+});
+const FIRE_LEN = { 1: 6.0, 2: 3.6, 3: 1.1 };           // flame length x nozzle height, per mode
+const mouthGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+
 // Lathe from [[radius, y], ...] top to bottom.
 const lathe = (pts, seg = 64) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(Math.max(0.01, x), y)), seg);
 
@@ -108,7 +160,17 @@ const builders = {
         warp(thrGeo, 1e9);
       }
       b.add(new THREE.Mesh(nozGeo, mat(p.color)));
-      b.add(new THREE.Mesh(thrGeo, mat("#101214")));
+      b.add(new THREE.Mesh(thrGeo, FIRE.uMode.value ? mouthGlowMat : mat("#101214")));
+      if (FIRE.uMode.value && !p.cut) {
+        // square flame hanging from the mouth, a little wider than it and spreading out (open frustum)
+        const L = p.h * (p.fireLen ?? FIRE_LEN[FIRE.uMode.value]);
+        const plume = new THREE.CylinderGeometry(Math.SQRT1_2 * fl * 0.95, Math.SQRT1_2 * fl * 1.25, L, 4, 12, true)
+          .rotateY(Math.PI / 4).translate(0, -L / 2, 0);
+        plume.scale(p.d, 1, p.w);
+        const pm = new THREE.Mesh(plume, fireMat(i * 0.37 + p.rr * 0.001, a));
+        pm.position.y = -hh - p.h; pm.renderOrder = 10;
+        b.add(pm);
+      }
       b.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
       b.rotation.y = p.align ? 0 : -a;   // align: all face the same way (a grid cluster) instead of outward
       if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), p.tiltOut); // + = exhaust aims outward, - = inward (sign fixed 12-11)
@@ -180,12 +242,31 @@ window.renderViews = (spec) => {
   return { info, out };
 };
 
+// Fire clips for the headless script: n frames of one view, dt seconds apart.
+window.renderFrames = (spec, mode, view, n = 24, dt = 1 / 12, size = [720, 480]) => {
+  FIRE.uMode.value = mode;
+  mouthGlowMat.opacity = mode ? 0.95 : 0;
+  build(spec);
+  r.setSize(...size); cam.aspect = size[0] / size[1];
+  const v = typeof view === "string" ? VIEWS[view] : view;
+  cam.position.set(...v.p); cam.lookAt(...v.t); cam.updateProjectionMatrix();
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    FIRE.uTime.value = i * dt;
+    r.render(scene, cam);
+    out.push(r.domElement.toDataURL("image/jpeg", 0.85));
+  }
+  return out;
+};
+const FIRE_Q = /[?&]fire=(\d)/.exec(location.search);   // open index.html?fire=1..3 to watch it live
+if (FIRE_Q) { FIRE.uMode.value = +FIRE_Q[1]; mouthGlowMat.opacity = 0.95; }
+
 async function loadSpec() { return (await fetch("spec.json?" + Date.now())).json(); }
 const spec0 = await loadSpec();
 build(spec0);
-cam.position.set(...VIEWS["three-quarter"].p); ctl.target.set(0, -700, 0); ctl.update();
+cam.position.set(...VIEWS["sketch-angle"].p); ctl.target.set(0, -700, 0); ctl.update();
 addEventListener("keydown", async (e) => { if (e.key === "r" || e.key === "R") build(await loadSpec()); });
-(function loop() { requestAnimationFrame(loop); ctl.update(); r.render(scene, cam); })();
+(function loop(ms) { requestAnimationFrame(loop); FIRE.uTime.value = (ms || 0) / 1000; ctl.update(); r.render(scene, cam); })();
 window.__ready = true;
 </script>
 </body>

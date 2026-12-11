@@ -92,9 +92,12 @@
 
   // ---------- Renderer and camera ----------
 
-  // (Claude 12-10) ?rz=1: reversed-Z depth (float depth, far = 0). Fixes far black banding everywhere (inside the
-  // city and the torus too), where the adaptive near plane (zfix) can't help because things are close by.
-  const RZ = /[?&]rz=1(?:&|$)/.test(location.search);
+  // (Claude 12-10) Reversed-Z depth (float depth, far = 0), ON by default; ?rz=0 = old 24-bit depth. Fixes far black
+  // banding everywhere (inside the city and the torus too), where the adaptive near plane (zfix) can't help.
+  const RZ = !/[?&]rz=0(?:&|$)/.test(location.search);
+  // (Claude 12-10, for Gemini's torus loop) ?torusonly=1: Sky City's layout is still worked out (the torus is placed
+  // from it) but its meshes never join the scene and it never updates, so the first frame doesn't compile/upload them.
+  const TORUS_ONLY = /[?&]torusonly=1(?:&|$)/.test(location.search);
   const renderer = new THREE.WebGLRenderer({ antialias: tierName !== "low", stencil: true, powerPreference: "high-performance", reversedDepthBuffer: RZ });
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2015,7 +2018,7 @@
       if (titleEl.hidden) return;
       const kit = regions.lobby?.api?.city?.kit;
       const warmOk = WARMUP.settled;
-      const kitOk = kit?.settled ?? true;
+      const kitOk = TORUS_ONLY || (kit?.settled ?? true); // ?torusonly=1: the city kit never streams in
       const cloudsOk = CLOUDS.settled || (now - t0 > 15000);
       if (last) {
         const dt = now - last;
@@ -2035,7 +2038,10 @@
           + 0.10 * Math.min(1, good / 30),
       );
       fill.style.width = `${(shown * 100).toFixed(1)}%`;
-      if ((good >= 30 && now - t0 > 1200) || now - t0 > 40000) {
+      // ?torusonly=1 (dev): ready once shaders/clouds are in, without waiting for 30 steady frames (slow headless
+      // browsers never get them and sat out the full 40 s every check)
+      const devReady = TORUS_ONLY && warmOk && kitOk && cloudsOk && loadingEl.hidden && now - t0 > 1200;
+      if ((good >= 30 && now - t0 > 1200) || now - t0 > 40000 || devReady) {
         btn.disabled = false; btn.textContent = label;
         fill.style.width = "100%"; setTimeout(() => bar.classList.add("is-done"), 350);
         return;

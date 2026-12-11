@@ -1700,6 +1700,9 @@ void main() {
 
     }
 
+    // (Claude 12-10) ?torusonly=1: dev flag for fast torus checks; Sky City's meshes leave the scene (see 10-core).
+    if (TORUS_ONLY) { skyCity.root.removeFromParent(); cityHaze?.removeFromParent?.(); }
+
     // ---------- Stanford Torus Orbital Habitat (Pass 2, 38-torus.js) ----------
     // Parked in view of Sky City; ?torus=0 hides it, ?skycity=1 spawns in Sky City instead.
     const torus = !/[?&]torus=0/.test(location.search) && typeof buildTorus === "function"
@@ -3689,7 +3692,7 @@ roughnessFactor = mix(mix(0.94, 0.78, islRockMask), 0.22, uWet * 0.8);`)
         PAD.approach(ls.flying ? Math.max(0, Math.min(1, (650 - padD) / 450)) : 0, onPad);
       }
       lightDirV.copy(sun.position).sub(CENTER).normalize();
-      skyCity.update(t, lampK, lightDirV);
+      if (!TORUS_ONLY) skyCity.update(t, lampK, lightDirV);
       torus?.update(t, dt, lampK, lightDirV);
       updateWaypoints(t, lampK, !!isHere && running && !menuOpen);
 

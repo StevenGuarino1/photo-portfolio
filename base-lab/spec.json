@@ -1,5 +1,5 @@
 {
-  "_note": "Sky City base v7 (Claude 12-11; v7 = centre 4 lean in, outer boosters aim out; v5 + core grid spaced out, bays between fins filled with machinery): overbuilt booster. 12 heavy stepped buttresses that wrap under the drum; armour panels + a belt between them; 12 rectangular rim boosters in the bays; bottom = clean order: square engine mount + 2x2 grid of big square boosters, ring of 8 rectangular ones. No round boosters. Foot r ~2960 (Edgewalk keeps its view down). Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
+  "_note": "Sky City base v7 (Claude 12-11; v7 = centre 4 lean in, outer boosters aim out; v8 = centre 4 recessed 300 m so their mouths line up with the ring of 8; v5 + core grid spaced out, bays between fins filled with machinery): overbuilt booster. 12 heavy stepped buttresses that wrap under the drum; armour panels + a belt between them; 12 rectangular rim boosters in the bays; bottom = clean order: square engine mount + 2x2 grid of big square boosters, ring of 8 rectangular ones. No round boosters. Foot r ~2960 (Edgewalk keeps its view down). Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
   "city": {
     "domeR": 2500, "domeH": 1300, "lipY": -320,
     "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
@@ -47,7 +47,7 @@
       "n": 8, "phase": 0.3927, "rr": 1750, "y": -1440,
       "w": 640, "d": 340, "housingH": 140, "h": 420, "flare": 1.3, "tiltOut": 0.14 },
     { "name": "core grid 2x2 (square)", "type": "boxboost", "color": "#5c636b", "housing": "#454b51",
-      "n": 4, "phase": 0.7854, "rr": 760, "y": -1560, "align": true,
+      "n": 4, "phase": 0.7854, "rr": 760, "y": -1260, "align": true,
       "w": 520, "d": 520, "housingH": 140, "h": 600, "flare": 1.35, "tiltOut": -0.12 }
   ]
 }

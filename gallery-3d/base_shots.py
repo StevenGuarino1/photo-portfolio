@@ -50,6 +50,8 @@ try:
         "promenade-out-down": (*ring(a0, RG + 29.5, yProm + 1.7), *ring(a0, RG + 640, yProm - 520)),   # ~40 deg down from the railing
         "promenade-out": (*ring(a0, RG + 29.5, yProm + 1.7), *ring(a0, RG + 1500, yProm - 520)),       # ~20 deg down
         "well-glass-down": (*pt(wu, wv + 0.5, -455), *pt(wu, wv, -4000)),
+        "well-glass-out": (*pt(wu, wv, -455), *pt(wu * 2.6, wv * 2.6, -3000)),          # down and outward through the funnel
+        "well-from-below": (*pt(wu * 1.9, wv * 1.9, -4200), *pt(wu * 1.2, wv * 1.2, -1200)),
     }
     for hour, tag in ((15.5, "day"), (21.5, "night")):
         page.eval(f"window.__app.WX.setTime({hour})")

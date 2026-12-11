@@ -7,7 +7,7 @@
 // Concatenated module scope: THREE, mergeGeometries are in scope. No import/export.
 
 function buildBase(ctx) {
-  const { C, root, add, farLayer, kU, D, wellGLSL, toXZ } = ctx;
+  const { C, root, add, farLayer, kU, D, P, wellGLSL, toXZ } = ctx;
   const PI2 = Math.PI * 2;
   const ROT = Math.atan2(-D.y, D.x);                  // base-local +X = city +u, +Z = +v (same as 33s-boosters)
   const wc = C.well ? C.well.c : [-587.1, 977.2];
@@ -38,12 +38,29 @@ function buildBase(ctx) {
     { type: "boxboost", color: "#6a7179", housing: "#575e66", n: 12, phase: 0.2618, rr: 2790, y: -1310,      // rim boosters
       w: 600, d: 330, housingH: 160, h: 380, flare: 1.35, tiltOut: 0.2, fireBend: 0.5, fireSpread: 1.8 },
     { type: "boxboost", color: "#636a72", housing: "#50575e", n: 8, phase: 0.3927, rr: 1750, y: -1740,       // underside ring
-      w: 640, d: 340, housingH: 140, h: 420, flare: 1.3, tiltOut: 0.14, fireBend: 0.32, fireSpread: 1.6 },
+      w: 640, d: 340, housingH: 140, h: 420, flare: 1.3, tiltOut: 0.14, fireBend: 0.32, fireSpread: 1.6, wellGap: 0.70 }, // the 2 beside the well nudged to +-40 deg
     { type: "boxboost", color: "#5c636b", housing: "#454b51", n: 4, phase: 0.7854, rr: 760, y: -1560, align: true, // core 2x2
       w: 520, d: 520, housingH: 140, h: 600, flare: 1.35, tiltOut: -0.12, fireSpread: 1.15 },
   ];
   const FIRE_LEN = 3.6;                               // pulse-drive flame length x nozzle height
   const WELL_CUT = 5, SHAFT_OFF = 6;                  // well hole through the base (m outside the well edge)
+  // (12-11, Steven: "open it up") the hole under the Sky Well is a funnel, not a tube: from the well's own outline
+  // at the deck top it widens by FUN_GROW and leans outward (away from the city centre) by FUN_SHIFT by the
+  // bottom of tier 2, so the glass floor gets a wide view of Earth again, tilted out toward the horizon.
+  const FUN_Y0 = -600, FUN_Y1 = -1745, FUN_GROW = 400, FUN_SHIFT = 500;
+  const wl = Math.hypot(wc[0], wc[1]), FDIR = [wc[0] / wl, wc[1] / wl];
+  const funnelUV = (a, y, off) => {
+    const t = Math.min(1, Math.max(0, (FUN_Y0 - y) / (FUN_Y0 - FUN_Y1)));
+    const rr = C.wellR(a) + FUN_GROW * t + off;
+    return [wc[0] + FDIR[0] * FUN_SHIFT * t + Math.cos(a) * rr, wc[1] + FDIR[1] * FUN_SHIFT * t + Math.sin(a) * rr];
+  };
+  const funnelGLSL = `
+    float funnelMargin(vec3 p) {
+      vec2 uv = vec2(dot(p.xz, vec2(${D.x.toFixed(6)}, ${D.y.toFixed(6)})), dot(p.xz, vec2(${P.x.toFixed(6)}, ${P.y.toFixed(6)})));
+      float t = clamp((${FUN_Y0.toFixed(1)} - p.y) / ${(FUN_Y0 - FUN_Y1).toFixed(1)}, 0.0, 1.0);
+      uv -= vec2(${wc[0].toFixed(2)}, ${wc[1].toFixed(2)}) + vec2(${FDIR[0].toFixed(6)}, ${FDIR[1].toFixed(6)}) * ${FUN_SHIFT.toFixed(1)} * t;
+      return length(uv) - (wellR(atan(uv.y, uv.x)) + ${FUN_GROW.toFixed(1)} * t);
+    }`;
 
   // ---------------- geometry collection ----------------
   const Rb = new THREE.Matrix4().makeRotationY(ROT);
@@ -108,7 +125,11 @@ function buildBase(ctx) {
       plume.scale(p.d, 1, p.w);
       const o = new THREE.Object3D();
       for (let i = 0; i < p.n; i++) {
-        const a = (i / p.n) * PI2 + p.phase + OFF;
+        let a = (i / p.n) * PI2 + p.phase + OFF;
+        if (p.wellGap) {                                // push the boosters next to the well out of the funnel
+          const rel = Math.atan2(Math.sin(a - OFF), Math.cos(a - OFF));
+          if (Math.abs(rel) < p.wellGap) a = OFF + Math.sign(rel || 1) * p.wellGap;
+        }
         o.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
         o.rotation.set(0, p.align ? -OFF : -a, 0);
         if (p.tiltOut) o.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), p.tiltOut);
@@ -124,13 +145,17 @@ function buildBase(ctx) {
     }
   }
 
-  // Shaft wall through the base round the Sky Well (deck top down past the engine mount)
+  // Funnel wall through the base round the Sky Well (deck top down to the bottom of tier 2)
   {
-    const N = 96, yT = -600, yB = -1870, pos = [];
-    const at = (i) => { const [x, z] = toXZ(...C.wellPtUV((i / N) * PI2, SHAFT_OFF)); return [x, z]; };
-    for (let i = 0; i < N; i++) {
-      const [x0, z0] = at(i), [x1, z1] = at(i + 1);
-      pos.push(x0, yT, z0, x0, yB, z0, x1, yB, z1, x0, yT, z0, x1, yB, z1, x1, yT, z1);
+    const N = 96, NY = 12, pos = [];
+    const at = (i, j) => {
+      const y = FUN_Y0 + (FUN_Y1 - FUN_Y0) * (j / NY);
+      const [x, z] = toXZ(...funnelUV((i / N) * PI2, y, SHAFT_OFF));
+      return [x, y, z];
+    };
+    for (let j = 0; j < NY; j++) for (let i = 0; i < N; i++) {
+      const a0 = at(i, j), a1 = at(i + 1, j), b0 = at(i, j + 1), b1 = at(i + 1, j + 1);
+      pos.push(...a0, ...b0, ...b1, ...a0, ...b1, ...a1);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -146,8 +171,8 @@ function buildBase(ctx) {
       prev(sh, rr);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vBW;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n vBW = transformed;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vBW;\n${wellGLSL}`)
-        .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n if (wellMarginXZ(vBW.xz) < ${WELL_CUT.toFixed(1)}) discard;`);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vBW;\n${wellGLSL}\n${funnelGLSL}`)
+        .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>\n if (funnelMargin(vBW) < ${WELL_CUT.toFixed(1)}) discard;`);
     };
     m.customProgramCacheKey = () => key;
     return m;

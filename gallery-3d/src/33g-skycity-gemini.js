@@ -3476,7 +3476,7 @@
       // (Claude 12-11) new "overbuilt booster" base (33s2-base.js, designed with Steven in base-lab/); ?base=old = round-30 boosters
       C.boosters = /[?&]base=old/.test(location.search)
         ? buildBoosters({ C, root, add, farLayer, kU, cityU, toXZ, D, P, wellPtUV })
-        : buildBase({ C, root, add, farLayer, kU, D, wellGLSL, toXZ });
+        : buildBase({ C, root, add, farLayer, kU, D, P, wellGLSL, toXZ });
       if (C.clear) C.zones = buildZones({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
       if (C.clear) C.waterfall = buildWaterfall({ C, root, add, farLayer, kU, cityU, toXZ, D, P, land });
       {

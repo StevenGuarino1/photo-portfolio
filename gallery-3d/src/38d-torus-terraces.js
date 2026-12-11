@@ -117,21 +117,28 @@
 
       if (addRails) {
         for (const sgn of [-1, 1]) {
-          const rV = [], rU = [], rI = [];
-          for (let i = 0; i < n; i++) {
-            const prev = samples[Math.max(0, i - 1)], curr = samples[i], next = samples[Math.min(n - 1, i + 1)];
-            const tx = next[0] - prev[0], tz = next[1] - prev[1], len = Math.hypot(tx, tz) || 1;
-            const nx = -tz / len, nz = tx / len, ro = sgn * (halfW + 0.42);
-            posAt(xToTh(curr[0] + nx * ro), curr[1] + nz * ro, curr[2] + 0.05, vTmp); rV.push(vTmp.x, vTmp.y, vTmp.z);
-            posAt(xToTh(curr[0] + nx * ro), curr[1] + nz * ro, curr[2] + 1.05, vTmp); rV.push(vTmp.x, vTmp.y, vTmp.z);
-            rU.push(0, i * 0.2, 1, i * 0.2);
+          // Separate front & back faces with distinct vertices so normals NEVER cancel to (0,0,0)!
+          for (const faceDir of [1, -1]) {
+            const rV = [], rU = [], rI = [];
+            for (let i = 0; i < n; i++) {
+              const prev = samples[Math.max(0, i - 1)], curr = samples[i], next = samples[Math.min(n - 1, i + 1)];
+              const tx = next[0] - prev[0], tz = next[1] - prev[1], len = Math.hypot(tx, tz) || 1;
+              const nx = -tz / len, nz = tx / len, ro = sgn * (halfW + 0.42) + faceDir * 0.12;
+              posAt(xToTh(curr[0] + nx * ro), curr[1] + nz * ro, curr[2] + 0.05, vTmp); rV.push(vTmp.x, vTmp.y, vTmp.z);
+              posAt(xToTh(curr[0] + nx * ro), curr[1] + nz * ro, curr[2] + 1.05, vTmp); rV.push(vTmp.x, vTmp.y, vTmp.z);
+              rU.push(0, i * 0.2, 1, i * 0.2);
+            }
+            for (let i = 0; i < n - 1; i++) {
+              const a = i * 2, b = a + 1, d = a + 2, e = a + 3;
+              if (faceDir > 0) rI.push(a, b, e, a, e, d);
+              else rI.push(a, e, b, a, d, e);
+            }
+            const rg = new THREE.BufferGeometry();
+            rg.setAttribute("position", new THREE.Float32BufferAttribute(rV, 3));
+            rg.setAttribute("uv", new THREE.Float32BufferAttribute(rU, 2));
+            rg.setIndex(rI); rg.computeVertexNormals();
+            bronzeRailGeos.push(cleanGeo(rg));
           }
-          for (let i = 0; i < n - 1; i++) { const a = i * 2, b = a + 1, d = a + 2, e = a + 3; rI.push(a, b, e, a, e, d, a, e, b, a, d, e); }
-          const rg = new THREE.BufferGeometry();
-          rg.setAttribute("position", new THREE.Float32BufferAttribute(rV, 3));
-          rg.setAttribute("uv", new THREE.Float32BufferAttribute(rU, 2));
-          rg.setIndex(rI); rg.computeVertexNormals();
-          bronzeRailGeos.push(cleanGeo(rg));
         }
       }
     }

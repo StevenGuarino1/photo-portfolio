@@ -153,26 +153,30 @@
 
       if (addRails) {
         for (const sgn of [-1, 1]) {
-          const rVerts = [], rUvs = [], rIdx = [];
-          for (let i = 0; i < n; i++) {
-            const prev = samples[Math.max(0, i - 1)], curr = samples[i], next = samples[Math.min(n - 1, i + 1)];
-            const tx = next[0] - prev[0], tz = next[1] - prev[1], tLen = Math.hypot(tx, tz) || 1;
-            const nx = -tz / tLen, nz = tx / tLen;
-            const rOff = sgn * (halfW + 0.42);
-            const rx = curr[0] + nx * rOff, rz = curr[1] + nz * rOff;
-            posAt(xToTh(rx), rz, curr[2] + 0.05, vTmp); rVerts.push(vTmp.x, vTmp.y, vTmp.z);
-            posAt(xToTh(rx), rz, curr[2] + 1.05, vTmp); rVerts.push(vTmp.x, vTmp.y, vTmp.z);
-            rUvs.push(0, i * 0.2, 1, i * 0.2);
+          // Separate front & back faces with distinct vertices so normals NEVER cancel to (0,0,0)!
+          for (const faceDir of [1, -1]) {
+            const rVerts = [], rUvs = [], rIdx = [];
+            for (let i = 0; i < n; i++) {
+              const prev = samples[Math.max(0, i - 1)], curr = samples[i], next = samples[Math.min(n - 1, i + 1)];
+              const tx = next[0] - prev[0], tz = next[1] - prev[1], tLen = Math.hypot(tx, tz) || 1;
+              const nx = -tz / tLen, nz = tx / tLen;
+              const rOff = sgn * (halfW + 0.42) + faceDir * 0.12;
+              const rx = curr[0] + nx * rOff, rz = curr[1] + nz * rOff;
+              posAt(xToTh(rx), rz, curr[2] + 0.05, vTmp); rVerts.push(vTmp.x, vTmp.y, vTmp.z);
+              posAt(xToTh(rx), rz, curr[2] + 1.05, vTmp); rVerts.push(vTmp.x, vTmp.y, vTmp.z);
+              rUvs.push(0, i * 0.2, 1, i * 0.2);
+            }
+            for (let i = 0; i < n - 1; i++) {
+              const a = i * 2, b = a + 1, d = a + 2, e = a + 3;
+              if (faceDir > 0) rIdx.push(a, b, e, a, e, d);
+              else rIdx.push(a, e, b, a, d, e);
+            }
+            const rg = new THREE.BufferGeometry();
+            rg.setAttribute("position", new THREE.Float32BufferAttribute(rVerts, 3));
+            rg.setAttribute("uv", new THREE.Float32BufferAttribute(rUvs, 2));
+            rg.setIndex(rIdx); rg.computeVertexNormals();
+            bronzeRailGeos.push(cleanGeo(rg));
           }
-          for (let i = 0; i < n - 1; i++) {
-            const a = i * 2, b = a + 1, d = a + 2, e = a + 3;
-            rIdx.push(a, b, e, a, e, d, a, e, b, a, d, e);
-          }
-          const rg = new THREE.BufferGeometry();
-          rg.setAttribute("position", new THREE.Float32BufferAttribute(rVerts, 3));
-          rg.setAttribute("uv", new THREE.Float32BufferAttribute(rUvs, 2));
-          rg.setIndex(rIdx); rg.computeVertexNormals();
-          bronzeRailGeos.push(cleanGeo(rg));
         }
       }
     }

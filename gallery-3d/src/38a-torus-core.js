@@ -226,10 +226,17 @@
       return out.compose(_vPos, _q, _vScale);
     };
 
-    // Geometry merging helpers (shared with 38b-torus-meridian.js & 38c-torus-ring.js)
+    // Geometry merging helpers (shared with 38b-torus-meridian.js, 38c-torus-ring.js & 38d-torus-terraces.js)
     const cleanGeo = (g) => {
       const ng = g.index ? g.toNonIndexed() : g;
       if (!ng.attributes.normal) ng.computeVertexNormals();
+      // Guard against zero-length normals (normalize(0) -> NaN -> black bloom tiles!)
+      const na = ng.attributes.normal.array;
+      for (let i = 0; i < na.length; i += 3) {
+        if (!Number.isFinite(na[i]) || !Number.isFinite(na[i + 1]) || !Number.isFinite(na[i + 2]) || (na[i] * na[i] + na[i + 1] * na[i + 1] + na[i + 2] * na[i + 2] < 1e-6)) {
+          na[i] = 0; na[i + 1] = 1; na[i + 2] = 0;
+        }
+      }
       if (!ng.attributes.uv) ng.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2));
       return ng;
     };

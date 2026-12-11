@@ -63,40 +63,39 @@ try:
     if want("meridian"):
         page.eval("window.__app.WX.setTime(15.6)")
         time.sleep(2.5)
-        page.shot(os.path.join(OUT, "01-meridian-square-day.png"))
+        # 01: Frame-1 Spawn Vista (West Meridian Square -> Water Pavilion -> Arch Bridge -> East Gate -> Spoke 1)
+        page.shot(os.path.join(OUT, "01-meridian-spawn-day.png"))
 
-        # Street-level boulevard view showing arched colonnades, awnings, cafes, sedum tramway & basalt lane
-        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.048, -28, 0.22, -0.14, 0.08, false)")
+        # 02: High Aerial Overview showing S-curved boulevards, roundabouts, Arch Bridge, Halo & Twin-Blade!
+        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.22, -45, 195, -0.08, -0.18, true)")
         time.sleep(2.5)
-        page.shot(os.path.join(OUT, "02-meridian-boulevard-day.png"))
+        page.shot(os.path.join(OUT, "02-meridian-overview-day.png"))
 
-        # High flight view over Meridian Core showing split-blade atrium towers, oval towers, overpasses & spire
-        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.085, 0, 108, 0, 0.08, true)")
+        # 03: Mid-Air Flight View approaching Sky-Oculus Halo (+215 m), Twin-Blade Needle's Eye & Sky-Garden Ribbon!
+        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.18, -55, 140, 0.08, 0.14, true)")
         time.sleep(2.5)
-        page.shot(os.path.join(OUT, "03-meridian-flight-day.png"))
+        page.shot(os.path.join(OUT, "03-meridian-sky-flight.png"))
+
+        # 04: Low-Altitude Flight Threading under Grand Valley Arch Bridge (+20 m) toward East Aerial Gate (+140 m)!
+        page.eval("window.__app.regions.lobby.api.torus.setNav(0.06, 0, 12, 0.0, 0.14, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "04-arch-bridge-east-gate.png"))
 
     if want("road"):
         page.eval("window.__app.WX.setTime(15.6)")
-        # 180 deg Upside-down Deep Reservoir Twin-Arch Bridge scenic highway shot!
-        page.eval(f"window.__app.regions.lobby.api.torus.setNav({math.pi - 0.14}, 10, 12, 0.02, 0.08, true)")
+        # 05: West Cliff Hairpin & North Cliff Terrace Drive (+22 m) + West Roundabout!
+        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.33, -155, 42, -0.35, -0.12, true)")
         time.sleep(2.5)
-        page.shot(os.path.join(OUT, "04-reservoir-bridge-180.png"))
+        page.shot(os.path.join(OUT, "05-west-hairpin-cliff-drive.png"))
 
-        # Hanging Terraces Cliffside Cornice S-Curve scenic road shot (48 deg)!
-        page.eval(f"window.__app.regions.lobby.api.torus.setNav({42 * math.pi / 180}, 86, 22, -0.10, 0.04, true)")
+        # 06: South Market Curved Crescent, Cafe Piazza, P3 Living-Roof Pergola & South Hill Glass Lifts!
+        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.14, 145, 42, -0.22, -0.18, true)")
         time.sleep(2.5)
-        page.shot(os.path.join(OUT, "05-cliffside-cornice-road.png"))
-
-    if want("spire"):
-        page.eval("window.__app.WX.setTime(15.6)")
-        spoke1 = 30.0 * math.pi / 180.0
-        page.eval(f"window.__app.regions.lobby.api.torus.setNav({spoke1 - 0.065}, -48, 18, -0.25, 0.26, true)")
-        time.sleep(2.5)
-        page.shot(os.path.join(OUT, "06-spire-roundabout.png"))
+        page.shot(os.path.join(OUT, "06-south-market-pergola.png"))
 
     if want("night"):
         page.eval("window.__app.WX.setTime(22.2)")
-        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.028, -22, 0.22, -0.06, 0.10, false)")
+        page.eval("window.__app.regions.lobby.api.torus.setNav(-0.070, 0, 0.26, 0.0, 0.18, false)")
         time.sleep(3.0)
         page.shot(os.path.join(OUT, "07-meridian-night.png"))
 

@@ -292,22 +292,22 @@
     const localToWorld = (lx, ly, lz) => ({ x: cx + lx * cosY + lz * sinY, y: cy + ly, z: cz - lx * sinY + lz * cosY });
     const worldToLocal = (wx, wy, wz) => { const dx = wx - cx, dy = wy - cy, dz = wz - cz; return { x: dx * cosY - dz * sinY, y: dy, z: dx * sinY + dz * cosY }; };
 
-    function walkFloorAt(th, latZ) {
+    function walkFloorAt(th, latZ, curH = 0) {
+      // 0) Meridian Core v4 custom multi-level roads, roundabouts, hairpins, Belvedere & Grand Valley Arch Bridge!
+      if (meridian.walkFloorAt) {
+        const mh = meridian.walkFloorAt(th, latZ, curH);
+        if (mh !== null) return mh;
+      }
       // 1) Spoke Circular Ground Plazas & Roundabout Ring (R = 61 m)
       for (const sa of spokeAngles) {
         const dArc = angDist(th, sa) * Rm;
         if (Math.hypot(dArc, latZ) < 61) return 1.48;
       }
-      // 2) Full-360° Scenic Highway & Elevated Bridges/Viaducts (Reservoir Bridge, Hydro Viaduct, Cornice, Hills!)
+      // 2) Districts 1..7 Scenic Highway & Elevated Bridges/Viaducts (Reservoir Bridge, Hydro Viaduct, Cornice, Hills!)
       const rp = roadProfile(th);
       const dz = Math.abs(latZ - rp.z);
       if (Math.abs(dz - rp.splitHalf) <= rp.roadW * 0.5 + 3.2) return rp.h;
       const dist = districtAtAngle(th);
-      if (dist.type === "capital") {
-        const promHalf = Math.max(8, rp.splitHalf - rp.roadW * 0.5 - 5.6);
-        const sideIn = rp.splitHalf + rp.roadW * 0.5 + 0.8;
-        if (dz <= promHalf || (dz >= sideIn && dz <= sideIn + 14)) return 0.22;
-      }
       if (dist.type === "reservoir" && Math.abs(latZ) < 185) return -1.2;
       if (Math.abs(angDist(th, 0)) < 18 / Rm && Math.abs(latZ + 74) < 16.5) return 1.25;
       return deckElev(latZ, dist.type);
@@ -325,7 +325,8 @@
       return (deckY <= wy + 2.5 && deckY >= wy - 120) ? deckY : null;
     }
 
-    const nav = { active: false, spaceMode: false, th: -0.004, latZ: 0, h: 0.24, stride: 0, bankRoll: 0, flyBoost: 0, lastDistrict: "" };
+    const spawnTh = meridian.spawnTh ?? -0.070;
+    const nav = { active: false, spaceMode: false, th: spawnTh, latZ: 0, h: 0.26, stride: 0, bankRoll: 0, flyBoost: 0, lastDistrict: "" };
     const qRootY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), CFG.YAW);
     const qRingFrame = new THREE.Quaternion(), qLocalLook = new THREE.Quaternion(), qCamOut = new THREE.Quaternion();
     const eLocal = new THREE.Euler(0, 0, 0, "YXZ"), mCamBasis = new THREE.Matrix4();
@@ -350,8 +351,8 @@
     function enterNav(player, atSpawn = false) {
       nav.active = true; nav.spaceMode = false; nav.bankRoll = 0; nav.flyBoost = 0;
       if (atSpawn) {
-        nav.th = -0.004; nav.latZ = 0; nav.h = walkFloorAt(nav.th, nav.latZ);
-        if (player) { player.yaw = 0.0; player.pitch = 0.12; player.flying = false; }
+        nav.th = spawnTh; nav.latZ = 0; nav.h = walkFloorAt(nav.th, nav.latZ, 0.26);
+        if (player) { player.yaw = 0.0; player.pitch = 0.16; player.flying = false; }
       } else if (player) {
         const loc = worldToLocal(player.x, player.y, player.z);
         nav.th = Math.atan2(loc.x, -loc.y);
@@ -398,7 +399,7 @@
         const dH = (fwdIn * sp + upIn * 0.85) * spd * safeDt;
         nav.th = ((nav.th + dArc / Math.max(1200, Rm - nav.h)) % TWO_PI + TWO_PI) % TWO_PI;
         nav.latZ = THREE.MathUtils.clamp(nav.latZ + dLat, -304, 304);
-        const minH = Math.max(3.0, walkFloorAt(nav.th, nav.latZ) + 2.4);
+        const minH = Math.max(3.0, walkFloorAt(nav.th, nav.latZ, nav.h) + 2.4);
         nav.h = THREE.MathUtils.clamp(nav.h + dH, minH, Math.max(minH + 10, archCeilH(nav.latZ) - 10));
         const wantBank = settings.reduceMotion ? 0 : THREE.MathUtils.clamp(-rightIn * 0.16 * (0.4 + nav.flyBoost * 0.22), -0.22, 0.22);
         nav.bankRoll += (wantBank - nav.bankRoll) * Math.min(1, safeDt * 6);
@@ -410,12 +411,12 @@
         const dArc = (fN * cyaw + rN * syaw) * spd * safeDt, dLat = (-fN * syaw + rN * cyaw) * spd * safeDt;
         const nextTh = ((nav.th + dArc / Math.max(1600, Rm - nav.h)) % TWO_PI + TWO_PI) % TWO_PI;
         let nextLat = THREE.MathUtils.clamp(nav.latZ + dLat, -308, 308);
-        if (walkFloorAt(nextTh, nextLat) < -0.5) {
-          if (walkFloorAt(nextTh, nav.latZ) >= -0.5) nextLat = nav.latZ;
+        if (walkFloorAt(nextTh, nextLat, nav.h) < -0.5) {
+          if (walkFloorAt(nextTh, nav.latZ, nav.h) >= -0.5) nextLat = nav.latZ;
           else nextLat = roadProfile(nextTh).z + roadProfile(nextTh).splitHalf;
         }
         nav.th = nextTh; nav.latZ = nextLat;
-        const targetH = Math.max(-0.4, walkFloorAt(nav.th, nav.latZ));
+        const targetH = Math.max(-0.4, walkFloorAt(nav.th, nav.latZ, nav.h));
         if (nav.h > targetH + 0.6) nav.h = Math.max(targetH, nav.h - Math.max(14, (nav.h - targetH) * 2.2) * safeDt);
         else nav.h += (targetH - nav.h) * Math.min(1, safeDt * 10);
         if (moveMag > 0.05) nav.stride += Math.min(1, moveMag) * spd * safeDt;

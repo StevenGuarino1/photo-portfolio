@@ -159,13 +159,12 @@
       if (roundK > 0.01) h = THREE.MathUtils.lerp(h, 1.48, sm01(0.15, 0.85, roundK));
       if (merK > 0.01) h = THREE.MathUtils.lerp(h, 0.08, sm01(0.2, 0.9, merK));
 
-      // Half-separation between Eastbound/Westbound carriageways:
-      //  - Splits wide (+/- 29 m) around Meridian Core's central promenade & tramways
-      //  - Flares into dramatic 52 m circular roundabouts around every Glass Elevator Spire!
-      //  - Narrows into a thrilling unified 2-lane scenic highway (+/- 7.5 m) across bridges, viaducts & hills!
-      const merSplit = bell(th, 0, 23 * DEG);
-      const splitHalf = 7.2 + merSplit * 21.8 + roundK * 45.0;
-      const roadW = 11.8 + merSplit * 0.4;
+      // Half-separation between Eastbound/Westbound carriageways (Districts 1..7):
+      //  - Flares smoothly into 52 m circular roundabouts around every Glass Elevator Spire!
+      //  - Meets Meridian Core's West & East arrival gateways cleanly as a compact 2-lane avenue!
+      const merSplit = bell(th, 0, 22.5 * DEG);
+      const splitHalf = 7.2 * (1 - merSplit * 0.52) + roundK * 45.0;
+      const roadW = 11.8;
 
       return { z, h, splitHalf, roadW, roundK, kRes, kHyd, kTerr, kFnd, merSplit };
     }
@@ -755,12 +754,14 @@
     const deckMesh = regMesh(new THREE.Mesh(deckGeo, mats.deck), 0, innerGrp);
     deckMesh.receiveShadow = true;
 
-    // --- FULL 360° GRAND SCENIC DRIVEABLE HIGHWAY (13.8 km continuous loop, twin split carriageways!) ---
+    // --- DISTRICTS 1..7 GRAND SCENIC DRIVEABLE HIGHWAY (stops cleanly at ±22.5 deg for Meridian Core v4!) ---
     {
-      const SEGS = 360;
+      const MER_HALF = 22.4 * DEG;
+      const thStart = MER_HALF, thEnd = TWO_PI - MER_HALF;
+      const SEGS = 315;
       for (const side of [-1, 1]) {
         // Driveable smooth dark-basalt carriageway following roadProfile(th) elevation, bridges, viaducts & roundabouts!
-        const roadG = makeDynamicRibbon(0, TWO_PI, SEGS, (th) => {
+        const roadG = makeDynamicRibbon(thStart, thEnd, SEGS, (th) => {
           const rp = roadProfile(th);
           const mid = rp.z + side * rp.splitHalf;
           const hw = rp.roadW * 0.5;
@@ -770,15 +771,15 @@
         roadM.receiveShadow = true;
 
         // Crisp sculptural travertine deck parapets / bridge side-walls along both outer edges of the highway!
-        const edgeOut = makeDynamicRibbon(0, TWO_PI, SEGS, (th) => {
+        const edgeOut = makeDynamicRibbon(thStart, thEnd, SEGS, (th) => {
           const rp = roadProfile(th);
           const zE = rp.z + side * (rp.splitHalf + rp.roadW * 0.5 + 0.5);
           return [zE - 0.55, zE + 0.55, rp.h + 0.35, rp.h + 0.35];
         }, 12);
         regMesh(new THREE.Mesh(edgeOut, mats.travertine), 0, innerGrp);
 
-        // Flush Embedded Green-Sedum & Steel-Rail Light-Electric Tramway running ALL 360° inside the highway!
-        const tramG = makeDynamicRibbon(0, TWO_PI, SEGS, (th) => {
+        // Flush Embedded Green-Sedum & Steel-Rail Light-Electric Tramway running through Districts 1..7!
+        const tramG = makeDynamicRibbon(thStart, thEnd, SEGS, (th) => {
           const rp = roadProfile(th);
           const zT = rp.z + side * Math.max(2.6, rp.splitHalf - rp.roadW * 0.5 - 2.9);
           return [zT - 2.6, zT + 2.6, rp.h + 0.04, rp.h + 0.04];
@@ -787,10 +788,10 @@
         tramM.receiveShadow = true;
       }
 
-      // Viaduct structural bridge piers supporting all elevated stretches (Hanging Terraces, Hydro-Stacks, Reservoir Bridge, Foundry!)
+      // Viaduct structural bridge piers supporting all elevated stretches in Districts 1..7
       const pierSpecs = [];
-      for (let i = 0; i < 180; i++) {
-        const th = (i / 180) * TWO_PI;
+      for (let i = 0; i < 160; i++) {
+        const th = thStart + (i / 160) * (thEnd - thStart);
         const rp = roadProfile(th);
         if (rp.h < 2.2) continue;
         for (const side of [-1, 1]) {

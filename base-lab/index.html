@@ -91,14 +91,27 @@ const builders = {
       const b = new THREE.Group();
       const hh = p.housingH ?? p.h * 0.5;
       if (hh > 0) b.add(new THREE.Mesh(new THREE.BoxGeometry(p.d * 1.12, hh, p.w * 1.12).translate(0, -hh / 2, 0), mat(p.housing || "#5a6168")));
-      const noz = new THREE.Mesh(sq(p.w, p.d, p.flare ?? 1.35, p.h).translate(0, -hh, 0), mat(p.color));
-      b.add(noz);
+      const nozGeo = sq(p.w, p.d, p.flare ?? 1.35, p.h).translate(0, -hh, 0);
       const fl = p.flare ?? 1.35;   // dark mouth just inside the nozzle exit, so from below it reads as a hole
-      const throat = new THREE.Mesh(new THREE.BoxGeometry(p.d * fl * 0.9, 4, p.w * fl * 0.9).translate(0, -hh - p.h * 0.92, 0), mat("#101214"));
-      b.add(throat);
+      const thrGeo = new THREE.BoxGeometry(p.d * fl * 0.9, 4, p.w * fl * 0.9).translate(0, -hh - p.h * 0.92, 0);
+      // cut: slice the nozzle mouth at this angle (radians) instead of tilting the booster. + = mouth faces
+      // inward (outer lip hangs lower), - = faces outward. The booster itself stays upright.
+      if (p.cut) {
+        const k = Math.tan(p.cut);
+        const rx = p.align ? Math.cos(a) : 1, rz = p.align ? Math.sin(a) : 0;   // radial direction in local space
+        const warp = (geo, yMax) => {
+          const pa = geo.attributes.position;
+          for (let j = 0; j < pa.count; j++) if (pa.getY(j) < yMax) pa.setY(j, pa.getY(j) - k * (pa.getX(j) * rx + pa.getZ(j) * rz));
+          pa.needsUpdate = true; geo.computeVertexNormals();
+        };
+        warp(nozGeo, -hh - p.h * 0.5);
+        warp(thrGeo, 1e9);
+      }
+      b.add(new THREE.Mesh(nozGeo, mat(p.color)));
+      b.add(new THREE.Mesh(thrGeo, mat("#101214")));
       b.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
       b.rotation.y = p.align ? 0 : -a;   // align: all face the same way (a grid cluster) instead of outward
-      if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -p.tiltOut);
+      if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), p.tiltOut); // + = exhaust aims outward, - = inward (sign fixed 12-11)
       g.add(b);
     }
     return g;
@@ -112,7 +125,7 @@ const builders = {
       b.add(new THREE.Mesh(new THREE.CylinderGeometry(p.rTop, p.rBot, p.h, p.seg || 32, 1, true).translate(0, -p.h / 2, 0), mat(p.color)));
       if (p.flame) b.add(new THREE.Mesh(new THREE.ConeGeometry(p.rBot * 0.85, p.flame, p.seg || 24, 1, true).rotateX(Math.PI).translate(0, -p.h - p.flame / 2, 0), glow(p.flameColor || "#9fd0ff")));
       b.position.set(Math.cos(a) * p.rr, p.y, Math.sin(a) * p.rr);
-      if (p.tiltOut) b.rotation.set(0, 0, 0), b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), -p.tiltOut);
+      if (p.tiltOut) b.rotateOnWorldAxis(new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), p.tiltOut);
       g.add(b);
     }
     return g;
@@ -154,6 +167,7 @@ const VIEWS = {
   "from-below":    { p: [6200, -5200, 5200], t: [0, -900, 0] },
   "close-wall":    { p: [5600, -250, 2600], t: [2900, -750, 0] },
   "straight-below": { p: [0, -8500, 900], t: [0, -1000, 0] },
+  "core-side":      { p: [2300, -4300, 2300], t: [0, -1900, 0] },
 };
 window.renderViews = (spec) => {
   const info = build(spec);

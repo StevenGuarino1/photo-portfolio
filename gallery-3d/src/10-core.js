@@ -2020,14 +2020,15 @@
       const warmOk = WARMUP.settled;
       const kitOk = TORUS_ONLY || (kit?.settled ?? true); // ?torusonly=1: the city kit never streams in
       const cloudsOk = CLOUDS.settled || (now - t0 > 15000);
+      const lowWarmOk = lowWarmDone || (warmOk && !lowLights?.length); // ground-light shader variants (zoneLights)
       if (last) {
         const dt = now - last;
         win.push(dt); if (win.length > 90) win.shift();
         const med = [...win].sort((a, b) => a - b)[win.length >> 1];
-        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && warmOk && kitOk && cloudsOk && !document.hidden ? good + 1 : 0;
+        good = dt < Math.max(25, med * 1.5) && loadingEl.hidden && warmOk && kitOk && cloudsOk && lowWarmOk && !document.hidden ? good + 1 : 0;
       }
       last = now;
-      const status = !warmOk && WARMUP.stage ? WARMUP.stage : !cloudsOk ? "Loading clouds" : "Getting ready";
+      const status = !warmOk && WARMUP.stage ? WARMUP.stage : !cloudsOk ? "Loading clouds" : !lowWarmOk ? "Compiling shaders" : "Getting ready";
       if (btn.textContent !== status) btn.textContent = status;
       shown = Math.max(
         shown,
@@ -2040,7 +2041,7 @@
       fill.style.width = `${(shown * 100).toFixed(1)}%`;
       // ?torusonly=1 (dev): ready once shaders/clouds are in, without waiting for 30 steady frames (slow headless
       // browsers never get them and sat out the full 40 s every check)
-      const devReady = TORUS_ONLY && warmOk && kitOk && cloudsOk && loadingEl.hidden && now - t0 > 1200;
+      const devReady = TORUS_ONLY && warmOk && kitOk && cloudsOk && lowWarmOk && loadingEl.hidden && now - t0 > 1200;
       if ((good >= 30 && now - t0 > 1200) || now - t0 > 40000 || devReady) {
         btn.disabled = false; btn.textContent = label;
         fill.style.width = "100%"; setTimeout(() => bar.classList.add("is-done"), 350);
@@ -2302,9 +2303,13 @@
       if (lowOn === false) for (const l of list) l.visible = false; // newly built ones join the set as it stands
       lowLights = list;
     }
-    if (running && WARMUP.settled && !lowWarmed && lowLights.length && now - lowScan < 3000) {
+    // (Claude 12-10) Done on the title screen now, before Enter: started 4 s after Enter it compiled ~330 shaders while
+    // you walked (the torus was janky for ~20 s every start). The Enter button waits for it (lowWarmOk). ?torusonly=1
+    // (dev) skips it.
+    if (WARMUP.settled && !lowWarmed && lowLights.length && now - lowScan < 3000) {
       lowWarmed = true; // the ground variant of every sky-city shader, compiled off the main thread (no freeze at 5 km)
-      setTimeout(() => WARMUP.warmFlipped(regions.lobby, lowLights).finally(() => { lowWarmDone = true; }), 4000);
+      if (TORUS_ONLY) lowWarmDone = true;
+      else WARMUP.warmFlipped(regions.lobby, lowLights).finally(() => { lowWarmDone = true; });
     }
     const on = me.y < 5000;
     if (on === lowOn) return;

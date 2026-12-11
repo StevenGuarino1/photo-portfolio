@@ -2339,6 +2339,16 @@
   // itself rebuilds shaders once, so it only flips well away from both (5 km up or down the climb).
   let lowLights = null, lowScene = null, lowOn = null, lowScan = 0, lowWarmed = false, lowWarmDone = false;
   const _lowV = new THREE.Vector3();
+  // (Claude 12-10) The ground-light variants are only drawn below 5 km, where everything up at the sky city and the
+  // torus is in its far mode (close-up detail hidden). So only things on the ground, or shown right now (the title
+  // camera is up high, so the far sky objects are in far mode), get one: about half the batch. ?flipall=1 = all.
+  const FLIP_ALL = /[?&]flipall=1(?:&|$)/.test(location.search);
+  const _gsV = new THREE.Vector3();
+  function groundSeen(o) {
+    if (o.getWorldPosition(_gsV).y < 5000) return true;
+    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  }
   function zoneLights(now = performance.now()) {
     const sc = regions.lobby?.loaded ? regions.lobby.scene : null;
     if (!sc) return;
@@ -2356,7 +2366,7 @@
     if (WARMUP.settled && !lowWarmed && lowLights.length && now - lowScan < 3000) {
       lowWarmed = true; // the ground variant of every sky-city shader, compiled off the main thread (no freeze at 5 km)
       if (TORUS_ONLY) lowWarmDone = true;
-      else WARMUP.warmFlipped(regions.lobby, lowLights).finally(() => { lowWarmDone = true; });
+      else WARMUP.warmFlipped(regions.lobby, lowLights, FLIP_ALL ? null : groundSeen).finally(() => { lowWarmDone = true; });
     }
     const on = me.y < 5000;
     if (on === lowOn) return;

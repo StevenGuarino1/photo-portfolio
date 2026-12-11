@@ -179,7 +179,7 @@
       catch (e) { console.warn("WARMUP compileObject:", e && e.message); }
     }
 
-    async function warmRegion(reg, { trackMain = false, flip = null } = {}) {
+    async function warmRegion(reg, { trackMain = false, flip = null, only = null } = {}) {
       if (!reg?.loaded || !reg.scene) {
         if (trackMain) { st.progress = 1; st.settled = true; st.stage = ""; }
         return;
@@ -198,6 +198,7 @@
         if (o.isLight || o.isCamera) return;
         if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
         if (!o.material || (!o.isSprite && !o.geometry)) return;
+        if (only && !only(o)) return;
         const sig = shaderSig(o);
         if (!seenSig.has(sig)) { seenSig.add(sig); objs.push(o); }
         if (o.castShadow && o.customDepthMaterial && !seenDepth.has(o.customDepthMaterial.id)) {
@@ -299,6 +300,6 @@
       compileObject,
       start(reg) { return warmRegion(reg, { trackMain: true }); },
       warmRegionAsync(reg) { return warmRegion(reg, { trackMain: false }); },
-      warmFlipped(reg, lights) { return warmRegion(reg, { trackMain: false, flip: lights }); },
+      warmFlipped(reg, lights, only = null) { return warmRegion(reg, { trackMain: false, flip: lights, only }); },
     };
   })();

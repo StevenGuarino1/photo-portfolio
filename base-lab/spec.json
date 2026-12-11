@@ -1,14 +1,14 @@
 {
-  "_note": "Sky City base v7 (Claude 12-11; v7 = centre 4 lean in, outer boosters aim out; v8 = centre 4 recessed 300 m so their mouths line up with the ring of 8; fire: pulse drive, outer flames bend + spread outward, big thrust column under it all; v5 + core grid spaced out, bays between fins filled with machinery): overbuilt booster. 12 heavy stepped buttresses that wrap under the drum; armour panels + a belt between them; 12 rectangular rim boosters in the bays; bottom = clean order: square engine mount + 2x2 grid of big square boosters, ring of 8 rectangular ones. No round boosters. Foot r ~2960 (Edgewalk keeps its view down). Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
+  "_note": "IN GAME as gallery-3d/src/33s2-base.js (12-11; game y = lab y - 300, fire dimmer there). Sky City base v7 (Claude 12-11; v7 = centre 4 lean in, outer boosters aim out; v8 = centre 4 recessed 300 m so their mouths line up with the ring of 8; fire: pulse drive, outer flames bend + spread outward, big thrust column under it all; v5 + core grid spaced out, bays between fins filled with machinery): overbuilt booster. 12 heavy stepped buttresses that wrap under the drum; armour panels + a belt between them; 12 rectangular rim boosters in the bays; bottom = clean order: square engine mount + 2x2 grid of big square boosters, ring of 8 rectangular ones. No round boosters. Foot r ~2960 (Edgewalk keeps its view down). Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
   "city": {
     "domeR": 2500, "domeH": 1300, "lipY": -320,
     "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
   },
   "parts": [
     { "name": "deck slab", "type": "lathe", "color": "#5d646c", "seg": 24,
-      "pts": [[2480, -300], [2720, -300], [2720, -400], [2600, -440], [0, -440]] },
+      "pts": [[2480, -300], [2580, -300], [2580, -400], [2560, -440], [0, -440]] },
     { "name": "drum", "type": "lathe", "color": "#6f767e", "seg": 24,
-      "pts": [[2600, -440], [2620, -1050], [2480, -1110], [0, -1110]] },
+      "pts": [[2560, -440], [2620, -1050], [2480, -1110], [0, -1110]] },
     { "name": "belt", "type": "lathe", "color": "#4f565d", "seg": 24,
       "pts": [[2600, -820], [2690, -830], [2690, -900], [2600, -910]] },
     { "name": "tier 1", "type": "lathe", "color": "#555c63", "seg": 24,
@@ -19,14 +19,14 @@
       "y": -1500, "w": 2050, "h": 120, "d": 2050 },
 
     { "name": "buttresses", "type": "fins", "color": "#868d95", "n": 12, "phase": 0, "t": 220,
-      "shape": [[2560, -400], [2760, -400], [2900, -560], [2960, -1150], [2840, -1340], [2300, -1340], [2300, -1240], [2560, -1100]] },
+      "shape": [[2560, -400], [2650, -400], [2960, -1000], [2960, -1150], [2840, -1340], [2300, -1340], [2300, -1240], [2560, -1100]] },
     { "name": "armour panels", "type": "ring", "color": "#646b73", "n": 12, "phase": 0.2618,
       "rr": 2640, "y": -620, "w": 1000, "h": 300, "d": 60 },
     { "name": "lower panels", "type": "ring", "color": "#5a6168", "n": 12, "phase": 0.2618,
       "rr": 2650, "y": -980, "w": 700, "h": 120, "d": 60 },
 
     { "name": "bay machinery block", "type": "ring", "color": "#596068", "n": 12, "phase": 0.2618,
-      "rr": 2720, "y": -560, "w": 640, "h": 200, "d": 200 },
+      "rr": 2655, "y": -560, "w": 640, "h": 200, "d": 110 },
     { "name": "bay vent slat 1", "type": "ring", "color": "#7b828a", "n": 12, "phase": 0.2618,
       "rr": 2700, "y": -700, "w": 860, "h": 22, "d": 170 },
     { "name": "bay vent slat 2", "type": "ring", "color": "#7b828a", "n": 12, "phase": 0.2618,

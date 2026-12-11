@@ -1,0 +1,25 @@
+{
+  "_note": "Sky City base booster, rough shapes v1 (Claude 12-11). Metres. y=0 is city ground; dome radius 2500. Set \"off\": true on a part to hide it.",
+  "city": {
+    "domeR": 2500, "domeH": 1300, "lipY": -320,
+    "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
+  },
+  "parts": [
+    { "name": "collar", "type": "lathe", "color": "#5a626c",
+      "pts": [[0, -540], [1350, -540], [1500, -620], [1500, -780], [0, -780]] },
+    { "name": "body", "type": "lathe", "color": "#6c747d",
+      "pts": [[1500, -780], [1650, -900], [1800, -1150], [1850, -1400], [0, -1400]] },
+    { "name": "flare skirt", "type": "lathe", "color": "#4d545c",
+      "pts": [[1850, -1400], [2150, -1600], [2700, -1820], [3300, -1980], [3450, -2060], [3450, -2180], [2400, -2180], [2200, -2060], [0, -2060]] },
+    { "name": "belt", "type": "torus", "color": "#3c424a", "r": 1830, "tube": 70, "y": -1150 },
+    { "name": "rim band", "type": "torus", "color": "#2f343b", "r": 3440, "tube": 90, "y": -2120 },
+    { "name": "big fins", "type": "fins", "color": "#80878f", "n": 8, "phase": 0.39,
+      "r0": 1400, "r1Top": 1620, "r1Bot": 3500, "y0": -620, "y1": -2100, "t": 140 },
+    { "name": "skirt pods", "type": "ring", "color": "#565d66", "n": 16, "phase": 0.2,
+      "rr": 2650, "y": -1860, "w": 260, "h": 200, "d": 420 },
+    { "name": "rim bells", "type": "bells", "color": "#2a2e33", "n": 16, "phase": 0.2,
+      "rr": 2900, "y": -2180, "rTop": 170, "rBot": 300, "h": 420, "flame": 700 },
+    { "name": "main bell", "type": "bells", "color": "#24282d", "n": 1,
+      "rr": 0, "y": -2060, "rTop": 650, "rBot": 1150, "h": 650, "flame": 1400 }
+  ]
+}

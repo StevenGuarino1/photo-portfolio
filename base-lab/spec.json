@@ -1,30 +1,38 @@
 {
-  "_note": "Sky City base v2 (Claude 12-11), from Steven's sketch: the dome sits on a thick, wide industrial band that sticks out past it, with big chunky blocks bolted round the wall (some hanging below, stepped clusters). Metres; y=0 is city ground; dome radius 2500. \"off\": true hides a part.",
+  "_note": "Sky City base v3 (Claude 12-11): 'overbuilt booster'. Uniform 24-way rhythm, faceted (24-sided) bodies, no round lips. Heavy deck overhang -> armoured drum -> 24 buttresses flaring out to the foot -> 12 thruster pods between buttress pairs -> stepped underside -> central engine cluster. Metres; y=0 = city ground; dome radius 2500. \"off\": true hides a part.",
   "city": {
     "domeR": 2500, "domeH": 1300, "lipY": -320,
     "hull": [[2540, -380], [1900, -430], [1150, -470], [600, -567], [0, -567]]
   },
   "parts": [
-    { "name": "band", "type": "lathe", "color": "#6a7178",
-      "pts": [[2480, -280], [3150, -280], [3220, -340], [3300, -1150], [3400, -1220], [3400, -1320], [2800, -1320], [1600, -1380], [0, -1380]] },
-    { "name": "band top edge", "type": "torus", "color": "#4a5057", "r": 3160, "tube": 55, "y": -285 },
-    { "name": "band foot", "type": "torus", "color": "#3a3f45", "r": 3390, "tube": 75, "y": -1280 },
+    { "name": "deck slab", "type": "lathe", "color": "#5d646c", "seg": 24,
+      "pts": [[2480, -270], [3300, -270], [3300, -400], [3050, -440], [0, -440]] },
+    { "name": "drum", "type": "lathe", "color": "#6f767e", "seg": 24,
+      "pts": [[3050, -440], [3080, -1050], [2950, -1110], [0, -1110]] },
+    { "name": "tier 1", "type": "lathe", "color": "#555c63", "seg": 24,
+      "pts": [[2950, -1110], [2950, -1240], [2550, -1280], [0, -1280]] },
+    { "name": "tier 2", "type": "lathe", "color": "#4a5057", "seg": 24,
+      "pts": [[2350, -1280], [2350, -1400], [1900, -1440], [0, -1440]] },
+    { "name": "tier 3", "type": "lathe", "color": "#40464c", "seg": 24,
+      "pts": [[1500, -1440], [1500, -1560], [0, -1560]] },
 
-    { "name": "square blocks", "type": "ring", "color": "#575e66", "n": 7, "phase": 0.0,
-      "rr": 3420, "y": -800, "w": 620, "h": 560, "d": 420 },
-    { "name": "tall slabs", "type": "ring", "color": "#7b828a", "n": 7, "phase": 0.449,
-      "rr": 3400, "y": -720, "w": 240, "h": 800, "d": 380 },
-    { "name": "hanging wedges", "type": "fins", "color": "#4c535a", "n": 4, "phase": 0.22,
-      "r0": 3100, "r1Top": 3480, "r1Bot": 3750, "y0": -560, "y1": -1550, "t": 560 },
+    { "name": "buttresses", "type": "fins", "color": "#868d95", "n": 24, "phase": 0,
+      "r0": 2980, "r1Top": 3300, "r1Bot": 3700, "y0": -400, "y1": -1300, "t": 110 },
+    { "name": "drum armour plates", "type": "ring", "color": "#646b73", "n": 24, "phase": 0.1309,
+      "rr": 3090, "y": -700, "w": 560, "h": 380, "d": 60 },
+    { "name": "deck machinery", "type": "ring", "off": true, "color": "#4f565d", "n": 48, "phase": 0.0654,
+      "rr": 3150, "y": -240, "w": 160, "h": 70, "d": 220 },
 
-    { "name": "step cluster 1", "type": "ring", "color": "#646b73", "n": 3, "phase": 1.05,
-      "rr": 3480, "y": -820, "w": 520, "h": 820, "d": 480 },
-    { "name": "step cluster 2", "type": "ring", "color": "#5a6168", "n": 3, "phase": 1.05,
-      "rr": 3820, "y": -960, "w": 420, "h": 540, "d": 340 },
-    { "name": "step cluster 3", "type": "ring", "color": "#50575e", "n": 3, "phase": 1.05,
-      "rr": 4080, "y": -1070, "w": 320, "h": 320, "d": 280 },
+    { "name": "pod housings", "type": "ring", "color": "#575e66", "n": 12, "phase": 0.1309,
+      "rr": 3320, "y": -1080, "w": 520, "h": 380, "d": 520 },
+    { "name": "pod caps", "type": "ring", "color": "#7b828a", "n": 12, "phase": 0.1309,
+      "rr": 3300, "y": -860, "w": 400, "h": 70, "d": 420 },
+    { "name": "pod bells", "type": "bells", "color": "#2a2e33", "n": 12, "phase": 0.1309, "seg": 8,
+      "rr": 3360, "y": -1270, "rTop": 150, "rBot": 240, "h": 300, "tiltOut": 0.18, "flame": 0 },
 
-    { "name": "underside bells", "type": "bells", "color": "#2a2e33", "n": 8, "phase": 0.2, "off": true,
-      "rr": 2200, "y": -1380, "rTop": 160, "rBot": 260, "h": 300, "flame": 500 }
+    { "name": "core bells", "type": "bells", "color": "#24282d", "n": 6, "phase": 0.5236, "seg": 8,
+      "rr": 900, "y": -1560, "rTop": 230, "rBot": 380, "h": 460, "flame": 0 },
+    { "name": "centre bell", "type": "bells", "color": "#1f2327", "n": 1, "seg": 8,
+      "rr": 0, "y": -1560, "rTop": 320, "rBot": 520, "h": 600, "flame": 0 }
   ]
 }

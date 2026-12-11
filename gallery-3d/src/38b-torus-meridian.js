@@ -714,8 +714,8 @@
       if (Math.abs(px - 864) < 58) continue;
       for (const sgn of [-1, 1]) {
         const pz = sgn * 24;
-        plazaPlanters.push({ th: xToTh(px), z: pz, h: 0.22 });
-        plazaBenches.push({ th: xToTh(px + 12), z: sgn * 18, h: 0.22, yaw: sgn > 0 ? Math.PI : 0 });
+        plazaPlanters.push({ th: xToTh(px), z: pz, h: 0.58, sx: 3.4, sy: 0.72, sz: 3.4, yaw: 0, col: 0xe6ddd0 });
+        plazaBenches.push({ th: xToTh(px + 12), z: sgn * 18, h: 0.48, sx: 3.2, sy: 0.52, sz: 1.0, yaw: sgn > 0 ? Math.PI : 0 });
         trees.push({ th: xToTh(px), z: pz, h: 0.9, s: 0.96 + rand() * 0.18, col: pick(palTree) });
         shrubs.push({ th: xToTh(px + 6), z: pz, h: 0.24, s: 0.9, col: pick(palFlower) });
         lamps.push({ th: xToTh(px + 23), z: sgn * 17, h: 0.24, yaw: sgn > 0 ? Math.PI * 0.5 : -Math.PI * 0.5, pool: true });

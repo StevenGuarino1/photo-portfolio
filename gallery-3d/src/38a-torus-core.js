@@ -754,11 +754,10 @@
     const deckMesh = regMesh(new THREE.Mesh(deckGeo, mats.deck), 0, innerGrp);
     deckMesh.receiveShadow = true;
 
-    // --- DISTRICTS 1..7 GRAND SCENIC DRIVEABLE HIGHWAY (stops cleanly at ±22.5 deg for Meridian Core v4!) ---
+    // --- DISTRICTS 2..7 GRAND SCENIC DRIVEABLE HIGHWAY (D0 Meridian & D1 Hanging Terraces have bespoke road networks!) ---
     {
-      const MER_HALF = 22.4 * DEG;
-      const thStart = MER_HALF, thEnd = TWO_PI - MER_HALF;
-      const SEGS = 315;
+      const thStart = 67.4 * DEG, thEnd = TWO_PI - 22.4 * DEG;
+      const SEGS = 270;
       for (const side of [-1, 1]) {
         // Driveable smooth dark-basalt carriageway following roadProfile(th) elevation, bridges, viaducts & roundabouts!
         const roadG = makeDynamicRibbon(thStart, thEnd, SEGS, (th) => {

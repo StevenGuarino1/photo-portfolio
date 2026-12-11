@@ -26,7 +26,7 @@ flags = set(a for a in sys.argv[1:] if a.startswith("--"))
 TAG = args[0] if len(args) > 0 else "latest"
 TIER = args[1] if len(args) > 1 else "ultra"
 USE_RZ = "--rz" in flags
-ONLY = {f.lstrip("-") for f in flags if f in ("--meridian", "--road", "--spire", "--night")}
+ONLY = {f.lstrip("-") for f in flags if f in ("--meridian", "--road", "--spire", "--night", "--terraces")}
 
 OUT = os.path.join(HERE, "shots", "torus", TAG)
 os.makedirs(OUT, exist_ok=True)
@@ -55,7 +55,7 @@ try:
     while time.time() - t0 < 150 and not page.eval("!!document.getElementById('enter') && !document.getElementById('enter').disabled"):
         time.sleep(0.5)
     page.eval("document.getElementById('enter').click()")
-    time.sleep(5)
+    time.sleep(8)
 
     def want(group):
         return (not ONLY) or (group in ONLY)
@@ -92,6 +92,29 @@ try:
         page.eval("window.__app.regions.lobby.api.torus.setNav(-0.14, 145, 42, -0.22, -0.18, true)")
         time.sleep(2.5)
         page.shot(os.path.join(OUT, "06-south-market-pergola.png"))
+
+    if want("terraces"):
+        page.eval("window.__app.WX.setTime(15.6)")
+        d1c = 45.0 * math.pi / 180.0
+        # 08: High Aerial Overview of District 1 Hanging Terraces (Spoke 1 -> Cascade Gorge -> 3 Sky-Arches!)
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c - 0.24}, -40, 175, -0.05, -0.18, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "08-terraces-overview-day.png"))
+
+        # 09: Mid-Canyon Flight toward the +118 m Sky-Waterfall Arch, Cascade Lagoon & Terraced Towers!
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c - 0.14}, -18, 92, 0.0, -0.06, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "09-terraces-waterfall-arch.png"))
+
+        # 10: North Cliff Arch-Tunnel Cornice Drive (+24 m) approaching Illuminated Building-Arch Tunnel!
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c - 0.11}, -244, 30, 0.0, 0.02, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "10-terraces-cliff-tunnel.png"))
+
+        # 11: Cascade Village Square & Lagoon Waterfront looking up through the Hanging-Garden Canyon!
+        page.eval(f"window.__app.regions.lobby.api.torus.setNav({d1c + 0.03}, 78, 8, -0.45, 0.26, true)")
+        time.sleep(2.5)
+        page.shot(os.path.join(OUT, "11-terraces-village-lagoon.png"))
 
     if want("night"):
         page.eval("window.__app.WX.setTime(22.2)")

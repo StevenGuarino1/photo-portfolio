@@ -92,7 +92,10 @@
 
   // ---------- Renderer and camera ----------
 
-  const renderer = new THREE.WebGLRenderer({ antialias: tierName !== "low", stencil: true, powerPreference: "high-performance" });
+  // (Claude 12-10) ?rz=1: reversed-Z depth (float depth, far = 0). Fixes far black banding everywhere (inside the
+  // city and the torus too), where the adaptive near plane (zfix) can't help because things are close by.
+  const RZ = /[?&]rz=1(?:&|$)/.test(location.search);
+  const renderer = new THREE.WebGLRenderer({ antialias: tierName !== "low", stencil: true, powerPreference: "high-performance", reversedDepthBuffer: RZ });
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.autoClear = false;
@@ -677,7 +680,7 @@
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
         uniforms: { color: { value: new THREE.Color(0x0e0f12) } },
-        vertexShader: "void main() { gl_Position = vec4(position.xy, 0.99999, 1.0); }",
+        vertexShader: "void main() {\n#ifdef USE_REVERSED_DEPTH_BUFFER\n gl_Position = vec4(position.xy, 0.00001, 1.0);\n#else\n gl_Position = vec4(position.xy, 0.99999, 1.0);\n#endif\n}",
         fragmentShader: `
           uniform vec3 color;
           void main() {
@@ -1625,7 +1628,7 @@
       const rw = Math.max(1, Math.round(w * effPr)), rh = Math.max(1, Math.round(h * effPr));
       // No 8x MSAA at 4K: FinalUpscaleAAPass does FXAA + FSR1 RCAS sharpening in one pass.
       const rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, samples: 0, stencilBuffer: true });
-      rt.depthTexture = new THREE.DepthTexture(rw, rh, THREE.UnsignedInt248Type);
+      rt.depthTexture = new THREE.DepthTexture(rw, rh, renderer.capabilities.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedInt248Type);
       rt.depthTexture.format = THREE.DepthStencilFormat;
       const composer = new EffectComposer(renderer, rt);
       const dp = new DrawPass();

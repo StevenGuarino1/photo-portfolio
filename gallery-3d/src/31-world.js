@@ -143,6 +143,9 @@
           vDir = position;
           vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           gl_Position = p.xyww;
+          #ifdef USE_REVERSED_DEPTH_BUFFER
+          gl_Position.z = 0.0; // reversed depth: far = 0
+          #endif
         }`,
       fragmentShader: `
         uniform vec3 sunDir, moonDir, zen, hor, gnd, sunCol;

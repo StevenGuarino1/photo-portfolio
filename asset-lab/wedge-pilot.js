@@ -319,7 +319,10 @@ export function createPilot({ dom, params }) {
     pendingToggleMode = false;
 
     // Sync throttle if flightState was reset externally
-    if (flightState && flightState.grounded && flightState.throttle === 0 && !keys['KeyW']) {
+    // (Claude 12-11) check the throttle key of the CURRENT mode: it only checked W (mouse mode), so in keyboard mode
+    // (T = throttle) the throttle was zeroed every frame on the pad and the Wedge could never take off.
+    const thrKeyDown = p.kbMode ? keys['KeyT'] : keys['KeyW'];
+    if (flightState && flightState.grounded && flightState.throttle === 0 && !thrKeyDown) {
       controls.throttle = 0;
     }
   }

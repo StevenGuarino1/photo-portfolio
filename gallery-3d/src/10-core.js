@@ -9,6 +9,53 @@
   import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
   RectAreaLightUniformsLib.init(); // the lobby's light strip and door glows are area lights
 
+  // (Claude 12-10) Shader programs keyed by what they compile to, not by a per-material label. farLayer() and the
+  // wrappers built on it gave nearly every material its own customProgramCacheKey ("torusOak7", "cityStone", ...),
+  // so materials running identical shader code each compiled their own program (767 of them, ~25 ms each, which
+  // is most of the load time and the ground-light warm-up). Here a material with an onBeforeCompile hook is keyed
+  // by its hook's text + the shader its hook produces from three's own template, memoized per hook: identical
+  // code shares one program, different code never does (three reuses a program on an equal key alone, so a
+  // shared label with different code was a latent bug too). Materials without a hook keep their key. ?pkey=0 = old.
+  const PKEY = !/[?&]pkey=0(?:&|$)/.test(location.search);
+  if (PKEY) {
+    const IDS = { MeshDepthMaterial: "depth", MeshDistanceMaterial: "distance", MeshNormalMaterial: "normal", MeshBasicMaterial: "basic",
+      MeshLambertMaterial: "lambert", MeshPhongMaterial: "phong", MeshToonMaterial: "toon", MeshStandardMaterial: "physical",
+      MeshPhysicalMaterial: "physical", MeshMatcapMaterial: "matcap", LineBasicMaterial: "basic", LineDashedMaterial: "dashed",
+      PointsMaterial: "points", ShadowMaterial: "shadow", SpriteMaterial: "sprite" };
+    const baseHook = THREE.Material.prototype.onBeforeCompile;
+    const baseKey = THREE.Material.prototype.customProgramCacheKey;
+    const hash = (str) => { // two FNV-1a passes with different seeds (64 bits) + length
+      let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+      for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
+      return (a >>> 0).toString(36) + (b >>> 0).toString(36) + str.length.toString(36);
+    };
+    function contentKey() {
+      const m = this, hook = m.onBeforeCompile, own = m.__pkOwn || baseKey;
+      if (hook === baseHook) return own.call(m);
+      if (m.__pkMemo?.hook === hook) return m.__pkMemo.key;
+      let key;
+      try {
+        const id = IDS[m.type], lib = id ? THREE.ShaderLib[id] : null;
+        const sh = {
+          vertexShader: lib ? lib.vertexShader : m.vertexShader, fragmentShader: lib ? lib.fragmentShader : m.fragmentShader,
+          uniforms: lib ? THREE.UniformsUtils.clone(lib.uniforms) : { ...(m.uniforms || {}) }, defines: { ...(m.defines || {}) },
+          glslVersion: m.glslVersion ?? null, shaderID: id ?? null, shaderType: m.type, isRawShaderMaterial: !!m.isRawShaderMaterial,
+        };
+        hook.call(m, sh, null);
+        key = "pk:" + hash(String(hook) + "\u0001" + sh.vertexShader + "\u0001" + sh.fragmentShader + "\u0001" + JSON.stringify(sh.defines || {}) + "\u0001" + (sh.glslVersion || ""));
+      } catch (e) {
+        key = own.call(m); // a hook that can't run on a stand-in keeps its old key
+      }
+      m.__pkMemo = { hook, key };
+      return key;
+    }
+    Object.defineProperty(THREE.Material.prototype, "customProgramCacheKey", {
+      configurable: true,
+      get() { return contentKey; },
+      set(fn) { Object.defineProperty(this, "__pkOwn", { value: fn, writable: true, configurable: true, enumerable: false }); this.__pkMemo = null; },
+    });
+  }
+
   // ======================================================================
   // Steven Guarino: a walk-through gallery.
   //
